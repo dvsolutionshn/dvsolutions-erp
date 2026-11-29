@@ -775,6 +775,7 @@
 </main>
 
 {% include "crm/mobile_agenda_navigation.html" %}
+{% include "crm/mobile_calendar_gestures.html" %}
 
 {% if es_clinica and puede_gestionar_bloqueos and not agenda_solo_consulta %}
 <section class="sheet {% if bloqueo_editando %}open{% endif %}" id="disponibilidad-medica">
@@ -867,6 +868,7 @@
 {{ servicios_clinicos_meta|json_script:"mobileServicesMeta" }}
 {% endif %}
 
+{% if empresa.slug != "hospital_mia" and empresa.slug != "medical_spa" and empresa.slug != "luque_aestetic" and empresa.slug != "serviciosmedicos" or vista != "mes" and vista != "semana" and vista != "anio" %}
 {% for cita in citas %}
 <section class="sheet" id="actions-{{ cita.id }}">
   <div class="sheet-card"><div class="sheet-grip"></div><div class="sheet-head"><div><small>{% if agenda_solo_consulta %}Detalle de la cita{% else %}Gestionar cita{% endif %}</small><h2>{{ cita.display_cliente }}</h2></div><button class="close" type="button" data-close-sheet aria-label="Cerrar">×</button></div>
@@ -894,10 +896,10 @@
             {% for archivo in cita.fotos_cirugia.all %}
             <a class="mobile-surgery-media" href="{{ archivo.imagen.url }}" target="_blank" rel="noopener">
               {% if archivo.es_video %}
-              <video src="{{ archivo.imagen.url }}" preload="metadata" controls></video>
+              {% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}<video data-mobile-media-src="{{ archivo.imagen.url }}" preload="none" controls></video>{% else %}<video src="{{ archivo.imagen.url }}" preload="metadata" controls></video>{% endif %}
               <span>Video</span>
               {% else %}
-              <img src="{{ archivo.imagen.url }}" alt="Foto de cirugía de {{ cita.display_cliente }}">
+              {% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}<img data-mobile-media-src="{{ archivo.imagen.url }}" loading="lazy" decoding="async" alt="Foto de cirugía de {{ cita.display_cliente }}">{% else %}<img src="{{ archivo.imagen.url }}" alt="Foto de cirugía de {{ cita.display_cliente }}">{% endif %}
               <span>Foto</span>
               {% endif %}
             </a>
@@ -953,6 +955,7 @@
   </div>
 </section>
 {% endfor %}
+{% endif %}
 
 <section class="sheet" id="installSheet">
   <div class="sheet-card">
@@ -979,6 +982,8 @@
 <dialog class="patient-dialog" id="patientDialog"><div class="patient-body"><div class="sheet-head"><div><small>Nuevo expediente</small><h2>Crear paciente</h2></div><button class="close" type="button" id="closePatientDialog">×</button></div><form id="patientForm">{% csrf_token %}<div class="form-grid">{% for field in paciente_rapido_form %}<div class="field"><label>{{ field.label }}</label>{{ field }}<div class="errors" data-error="{{ field.name }}"></div></div>{% endfor %}</div><div class="patient-actions"><button class="secondary" type="button" id="cancelPatient">Cancelar</button><button class="save" style="width:auto;margin:0;padding:0 18px" type="submit">Guardar paciente</button></div></form></div></dialog>
 {% endif %}
 
+{% include "crm/mobile_calendar_media.html" %}
+
 {{ proximas_app|json_script:"upcomingAppointments" }}
 {% if not agenda_solo_consulta %}{{ agenda_contactos_busqueda|json_script:"mobilePatientsData" }}{% endif %}
 {% if not solo_tarjetas_pacientes %}{{ pacientes_app_payload|json_script:"mobileAppPatientsData" }}{% endif %}
@@ -993,6 +998,7 @@
   const editor=document.getElementById("editor");
   const agendaCentralizada={{ agenda_espejo|yesno:"true,false" }};
   const appRecovery={% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}window.mobileAppRecovery&&typeof window.mobileAppRecovery.markFeaturesReady==="function"?window.mobileAppRecovery:null{% else %}null{% endif %};
+  const mobileMediaOnDemand={% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}true{% else %}false{% endif %};
   const {open:openAppPanel,openSheet,closeSheet}=window.mobileAgendaNavigation;
   const availabilityForm=document.querySelector("[data-mobile-availability-form]");
   if(availabilityForm){const full=availabilityForm.querySelector("#id_dia_completo"),times=["#id_hora_inicio","#id_hora_inicio_periodo","#id_hora_fin","#id_hora_fin_periodo"].map(selector=>availabilityForm.querySelector(selector));const toggleAvailabilityTimes=()=>{const disabled=Boolean(full?.checked);times.forEach(field=>{if(field)field.disabled=disabled})};full?.addEventListener("change",toggleAvailabilityTimes);toggleAvailabilityTimes()}
@@ -1002,6 +1008,7 @@
   const parseJsonScript=id=>{
     try{return JSON.parse(document.getElementById(id)?.textContent||"[]")}catch(error){return []}
   };
+  {% if empresa.slug != "hospital_mia" and empresa.slug != "medical_spa" and empresa.slug != "luque_aestetic" and empresa.slug != "serviciosmedicos" %}
   const dayStrip=document.querySelector("[data-day-strip-swipe]");
   if(dayStrip){
     let stripStartX=0,stripStartY=0,stripTracking=false,stripSwiped=false;
@@ -1045,6 +1052,7 @@
     },{passive:true});
   }
 
+  {% endif %}
   let installPrompt=null;
   const installNote=document.getElementById("installNote");
   const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent),isAndroid=/android/i.test(navigator.userAgent);
@@ -1434,7 +1442,7 @@
   };
   const patientPhotoMarkup=(patient,className="premium-patient-photo")=>{
     const initial=(patient.nombre||"P").trim().charAt(0).toUpperCase()||"P";
-    return `<div class="${className}">${patient.foto?`<img src="${escapeHtml(patient.foto)}" alt="Foto de ${escapeHtml(patient.nombre||"paciente")}">`:escapeHtml(initial)}</div>`;
+    return `<div class="${className}">${patient.foto?`<img ${mobileMediaOnDemand?'data-mobile-avatar-src':'src'}="${escapeHtml(patient.foto)}"${mobileMediaOnDemand?' loading="lazy" decoding="async"':''} alt="Foto de ${escapeHtml(patient.nombre||"paciente")}">`:escapeHtml(initial)}</div>`;
   };
   const patientMatchesActiveFilter=patient=>{
     if(patientFilter==="recientes")return recentPatientIds.has(String(patient.id));
@@ -1580,6 +1588,7 @@
       card.innerHTML=`<div class="app-avatar">${escapeHtml(initial)}</div><div><strong>${escapeHtml(patient.nombre||"Paciente")}</strong><span>${escapeHtml(meta||"Expediente clínico")}</span></div><div class="app-chip">${patient.alergico?"Alerta":"Abrir"}</div>`;
       appPatientList.appendChild(card);
     });
+    if(mobileMediaOnDemand&&window.clinicalMobileMedia&&typeof window.clinicalMobileMedia.activateScope==="function")window.clinicalMobileMedia.activateScope(appPatientList.closest(".mobile-app-screen"));
   };
   appPatientSearch?.addEventListener("input",()=>{visiblePatients=16;renderAppPatients()});
   patientFilters.forEach(button=>button.addEventListener("click",()=>{

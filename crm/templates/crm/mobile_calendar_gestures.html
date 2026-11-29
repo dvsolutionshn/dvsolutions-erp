@@ -1,0 +1,142 @@
+{% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}
+<script id="mobileCalendarGestures">
+(function () {
+  var calendar = document.getElementById("agenda-app");
+  var surface = document.querySelector("[data-mobile-calendar-swipe]");
+  if (!calendar || !surface) return;
+
+  var gesture = null;
+  var suppressedStrip = null;
+  var suppressUntil = 0;
+  var navigationStartedAt = null;
+  var maxGestureDuration = 1500;
+  var navigationCooldown = 1200;
+  var controls = "button,input,select,textarea,summary,[role='button'],[contenteditable]";
+
+  function resetGesture() {
+    if (gesture && gesture.strip) gesture.strip.classList.remove("is-dragging");
+    gesture = null;
+  }
+
+  function clearClickSuppression() {
+    suppressedStrip = null;
+    suppressUntil = 0;
+  }
+
+  function resetAll() {
+    resetGesture();
+    clearClickSuppression();
+    navigationStartedAt = null;
+  }
+
+  function calendarAvailable() {
+    return calendar.classList.contains("active")
+      && !document.querySelector(".sheet.open,dialog[open]");
+  }
+
+  function changedTouch(event, identifier) {
+    for (var i = 0; i < event.changedTouches.length; i += 1) {
+      if (event.changedTouches[i].identifier === identifier) return event.changedTouches[i];
+    }
+    return null;
+  }
+
+  function destinationFor(source, next) {
+    var value = source.getAttribute(next ? "data-next-url" : "data-prev-url");
+    if (!value) return null;
+    try {
+      var destination = new URL(value, window.location.href);
+      return destination.origin === window.location.origin ? destination : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  surface.addEventListener("touchstart", function (event) {
+    // A cancelled scroll must never lend its coordinates to a later button tap.
+    resetGesture();
+    clearClickSuppression();
+    if (!calendarAvailable() || event.touches.length !== 1) return;
+    var target = event.target;
+    if (!(target instanceof Element) || !calendar.contains(target)) return;
+    var strip = target.closest("[data-day-strip-swipe]");
+    if (strip && !calendar.contains(strip)) strip = null;
+    if (target.closest(controls) || (!strip && target.closest("a,form"))) return;
+    var touch = event.touches[0];
+    gesture = {
+      identifier: touch.identifier,
+      x: touch.clientX,
+      y: touch.clientY,
+      startedAt: Date.now(),
+      strip: strip
+    };
+    if (strip) strip.classList.add("is-dragging");
+  }, {passive: true});
+
+  surface.addEventListener("touchmove", function (event) {
+    if (!gesture) return;
+    if (!calendarAvailable() || event.touches.length !== 1
+        || event.touches[0].identifier !== gesture.identifier) {
+      resetGesture();
+      return;
+    }
+    var dx = event.touches[0].clientX - gesture.x;
+    var dy = event.touches[0].clientY - gesture.y;
+    // Yield to normal vertical scrolling; do not call preventDefault().
+    if (Math.abs(dy) >= 12 && Math.abs(dy) > Math.abs(dx)) resetGesture();
+  }, {passive: true});
+
+  surface.addEventListener("touchend", function (event) {
+    var current = gesture;
+    resetGesture();
+    if (!current || !calendarAvailable() || event.touches.length) return;
+    var touch = changedTouch(event, current.identifier);
+    if (!touch) return;
+    var duration = Date.now() - current.startedAt;
+    if (duration < 0 || duration > maxGestureDuration) return;
+    var dx = touch.clientX - current.x;
+    var dy = touch.clientY - current.y;
+    var threshold = current.strip ? 48 : 65;
+    var horizontalRatio = current.strip ? 1.15 : 1.25;
+    if (Math.abs(dx) < threshold || Math.abs(dx) < Math.abs(dy) * horizontalRatio) return;
+    var destination = destinationFor(current.strip || surface, dx < 0);
+    if (!destination) return;
+
+    // Only the synthetic click following this strip swipe is suppressed.
+    // A new touchstart clears this, preserving deliberate date-link taps.
+    if (current.strip) {
+      suppressedStrip = current.strip;
+      suppressUntil = Date.now() + 600;
+    }
+    var now = Date.now();
+    var elapsed = navigationStartedAt === null ? navigationCooldown : now - navigationStartedAt;
+    if (elapsed >= 0 && elapsed < navigationCooldown) return;
+    navigationStartedAt = now;
+    try {
+      window.location.href = destination.href;
+    } catch (error) {
+      navigationStartedAt = null;
+      clearClickSuppression();
+    }
+  }, {passive: true});
+
+  surface.addEventListener("touchcancel", resetGesture, {passive: true});
+  surface.addEventListener("click", function (event) {
+    if (!suppressedStrip) return;
+    var target = event.target;
+    if (Date.now() > suppressUntil) {
+      clearClickSuppression();
+      return;
+    }
+    if (target instanceof Element && suppressedStrip.contains(target)) {
+      clearClickSuppression();
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+  document.addEventListener("visibilitychange", resetAll);
+  window.addEventListener("pagehide", resetAll);
+  window.addEventListener("pageshow", resetAll);
+})();
+</script>
+{% endif %}

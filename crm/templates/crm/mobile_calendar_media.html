@@ -1,0 +1,49 @@
+{% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}
+<script id="mobileCalendarMediaController">
+(() => {
+  // Hidden appointment details must not download every surgical image/video.
+  // Keep their original links and release decoded media when the detail closes.
+  const selector = "[data-mobile-media-src], [data-mobile-avatar-src]";
+  const visible = element => {
+    if (document.hidden) return false;
+    let scope = element.closest(".sheet, .mobile-app-screen");
+    if (!scope) return false;
+    while (scope) {
+      if (scope.classList.contains("sheet") && !scope.classList.contains("open")) return false;
+      if (scope.classList.contains("mobile-app-screen") && !scope.classList.contains("active")) return false;
+      scope = scope.parentElement && scope.parentElement.closest(".sheet, .mobile-app-screen");
+    }
+    return true;
+  };
+  const elements = scope => scope && typeof scope.querySelectorAll === "function" ? scope.querySelectorAll(selector) : [];
+  function activateScope(scope) {
+    elements(scope).forEach(element => {
+      if (!visible(element) || element.hasAttribute("src")) return;
+      const source = element.getAttribute("data-mobile-media-src") || element.getAttribute("data-mobile-avatar-src");
+      if (source) element.setAttribute("src", source);
+    });
+  }
+  function deactivateScope(scope) {
+    elements(scope).forEach(element => {
+      if (!element.hasAttribute("src")) return;
+      if (element.tagName === "VIDEO") {
+        try { element.pause(); } catch (error) { /* Navigation must remain usable. */ }
+        element.removeAttribute("src");
+        try { element.load(); } catch (error) { /* No playback is required to close. */ }
+      } else element.removeAttribute("src");
+    });
+  }
+  function refreshVisible() {
+    document.querySelectorAll(".mobile-app-screen.active, .sheet.open").forEach(activateScope);
+  }
+  window.clinicalMobileMedia = {activateScope, deactivateScope, refreshVisible};
+  window.addEventListener("pagehide", () => deactivateScope(document));
+  window.addEventListener("pageshow", refreshVisible);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) deactivateScope(document);
+    else refreshVisible();
+  });
+  refreshVisible();
+})();
+</script>
+{% endif %}

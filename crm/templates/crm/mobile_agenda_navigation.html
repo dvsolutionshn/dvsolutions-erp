@@ -7,8 +7,24 @@
   const bottomLinks = document.querySelectorAll(".bottom [data-app-open]");
   const companyMenu = document.querySelector(".mobile-company-switch");
   const deepLinks = ["pacientes-app", "factura-app", "facturas-app", "productos-app", "agenda-app", "mas-funciones-app"];
-  const openSheet = sheet => { if (sheet) sheet.classList.add("open"); };
-  const closeSheet = sheet => { if (sheet) sheet.classList.remove("open"); };
+  function updateMedia(method, scope) {
+    {% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}
+    const media = window.clinicalMobileMedia;
+    if (media && typeof media[method] === "function") {
+      try { media[method](scope); } catch (error) { /* Media is optional; navigation is not. */ }
+    }
+    {% endif %}
+  }
+  const openSheet = sheet => {
+    if (!sheet) return;
+    sheet.classList.add("open");
+    updateMedia("activateScope", sheet);
+  };
+  const closeSheet = sheet => {
+    if (!sheet) return;
+    updateMedia("deactivateScope", sheet);
+    sheet.classList.remove("open");
+  };
   const closeCompanyMenu = () => { if (companyMenu) companyMenu.removeAttribute("open"); };
 
   function updateAddress(url) {
@@ -21,7 +37,9 @@
 
   function showPanel(panel) {
     closeCompanyMenu();
+    screens.forEach(screen => { if (screen !== panel && screen.classList.contains("active")) updateMedia("deactivateScope", screen); });
     screens.forEach(screen => screen.classList.toggle("active", screen === panel));
+    updateMedia("activateScope", panel);
     bottomLinks.forEach(link => link.classList.toggle("active", link.dataset.appOpen === panel.id));
     if(appRecovery)appRecovery.scrollToElement(panel);
     else requestAnimationFrame(() => panel.scrollIntoView({behavior: "smooth", block: "start"}));
