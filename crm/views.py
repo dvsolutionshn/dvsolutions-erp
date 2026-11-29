@@ -3285,8 +3285,17 @@ def cancelar_cita_whatsapp(request, empresa_slug, cita_id):
 @login_required
 @require_POST
 def reagendar_cita_whatsapp(request, empresa_slug, cita_id):
+    from contextlib import nullcontext
+    from .mobile_rescheduling import EMPRESAS_REAGENDADO_APP, ReagendarCitaAppForm
+
     empresa = _empresa_desde_slug(empresa_slug)
     cita = get_object_or_404(CitaCliente.objects.select_related("paciente", "cliente", "servicio_clinico", "profesional_salud"), empresa=empresa, id=cita_id)
+    reagendado_app = request.POST.get("return_to") == "mobile" and empresa.slug in EMPRESAS_REAGENDADO_APP
+    if reagendado_app and (
+        not request.user.puede_acceder_empresa(empresa)
+        or not _permisos_accion_agenda(request.user, empresa)["reagendar"]
+    ):
+        raise PermissionDenied("Tu rol no tiene permiso para reagendar citas en esta empresa.")
     nueva_fecha_raw = request.POST.get("nueva_fecha_hora")
     if not nueva_fecha_raw:
         fecha_form = (request.POST.get("nueva_fecha") or "").strip()
@@ -3301,12 +3310,30 @@ def reagendar_cita_whatsapp(request, empresa_slug, cita_id):
             nueva_fecha_raw = f"{fecha_form}T{hora_num:02d}:{minuto_num:02d}"
         except (TypeError, ValueError):
             nueva_fecha_raw = ""
-    nueva_fecha = parse_datetime(nueva_fecha_raw or "")
-    if not nueva_fecha:
-        messages.error(request, "Selecciona una nueva fecha y hora valida para reagendar.")
-        return _redirect_agenda_accion(request, empresa)
-    if timezone.is_naive(nueva_fecha):
-        nueva_fecha = timezone.make_aware(nueva_fecha, timezone.get_current_timezone())
+    campos_actualizados = ["fecha_hora", "estado", "observacion"]
+    if reagendado_app:
+        datos = request.POST.copy()
+        datos["nueva_fecha_hora"] = nueva_fecha_raw or ""
+        form = ReagendarCitaAppForm(datos, cita=cita)
+        if not form.is_valid():
+            for errores in form.errors.values():
+                for error in errores:
+                    messages.error(request, error)
+            destino = reverse("agenda_mobile", args=[empresa.slug])
+            fecha_original = timezone.localtime(cita.fecha_hora).date().isoformat()
+            return redirect(f"{destino}?vista=dia&fecha={fecha_original}&app=agenda#agenda-app")
+        nueva_fecha = form.cleaned_data["nueva_fecha_hora"]
+        cita.cirugia_fin_estimada = form.cleaned_data["nueva_fecha_hora_fin"]
+        cita.duracion_minutos = form.cleaned_data["duracion_minutos"]
+        campos_actualizados.extend(["cirugia_fin_estimada", "duracion_minutos"])
+    else:
+        # Keep the existing web and other-company request contract unchanged.
+        nueva_fecha = parse_datetime(nueva_fecha_raw or "")
+        if not nueva_fecha:
+            messages.error(request, "Selecciona una nueva fecha y hora valida para reagendar.")
+            return _redirect_agenda_accion(request, empresa)
+        if timezone.is_naive(nueva_fecha):
+            nueva_fecha = timezone.make_aware(nueva_fecha, timezone.get_current_timezone())
     fecha_anterior = timezone.localtime(cita.fecha_hora)
     cita.fecha_hora = nueva_fecha
     cita.estado = "confirmada" if cita.estado == "cancelada" else cita.estado
@@ -3314,9 +3341,15 @@ def reagendar_cita_whatsapp(request, empresa_slug, cita_id):
         f"Cita reagendada desde agenda el {timezone.localtime(timezone.now()):%d/%m/%Y %I:%M %p}. "
         f"Antes: {fecha_anterior:%d/%m/%Y %I:%M %p}. Nueva: {timezone.localtime(nueva_fecha):%d/%m/%Y %I:%M %p}."
     )
+    if reagendado_app:
+        nota = (
+            f"{nota} Fin anterior: {timezone.localtime(form.fin_anterior):%d/%m/%Y %I:%M %p}. "
+            f"Nuevo fin: {timezone.localtime(cita.cirugia_fin_estimada):%d/%m/%Y %I:%M %p}."
+        )
     cita.observacion = f"{cita.observacion}\n{nota}".strip() if cita.observacion else nota
-    cita.save(update_fields=["fecha_hora", "estado", "observacion"])
-    _sincronizar_cita_clinica(cita)
+    with (transaction.atomic() if reagendado_app else nullcontext()):
+        cita.save(update_fields=campos_actualizados)
+        _sincronizar_cita_clinica(cita)
     programar_notificaciones_cita(cita)
     try:
         _enviar_aviso_cita_whatsapp(cita, aviso="cita reagendada")

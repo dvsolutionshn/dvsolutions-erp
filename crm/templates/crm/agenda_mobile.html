@@ -1,4 +1,4 @@
-﻿{% load static %}
+﻿{% load static mobile_agenda %}
 <!doctype html>
 <html lang="es">
 <head>
@@ -6,6 +6,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   {% include "crm/includes/appointment_virtual_badge.html" with badge_styles=True %}
+  {% include "crm/mobile_rescheduling.html" with rescheduling_styles=True %}
   <meta name="theme-color" content="#12324a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -923,6 +924,24 @@
       {% if agenda_permisos_accion.reagendar %}
       <details>
         <summary class="action-link">Reagendar cita</summary>
+        {% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}
+        <form class="mobile-reschedule-form" data-mobile-reschedule method="post" action="{% url 'agenda_cita_reagendar_whatsapp' cita.empresa.slug cita.id %}">
+          {% csrf_token %}
+          <input type="hidden" name="return_to" value="mobile">
+          <input type="hidden" name="vista" value="{{ vista }}">
+          <input type="hidden" name="fecha" value="{{ fecha_seleccionada|date:'Y-m-d' }}">
+          <label for="reschedule-start-{{ cita.id }}">Inicio
+            <input id="reschedule-start-{{ cita.id }}" type="datetime-local" name="nueva_fecha_hora" value="{{ cita.fecha_hora|date:'Y-m-d' }}T{{ cita.fecha_hora|date:'H:i' }}" required step="60" aria-describedby="reschedule-help-{{ cita.id }}">
+          </label>
+          {% with fin_actual=cita|fin_cita_app %}
+          <label for="reschedule-end-{{ cita.id }}">Finalización
+            <input id="reschedule-end-{{ cita.id }}" type="datetime-local" name="nueva_fecha_hora_fin" value="{{ fin_actual|date:'Y-m-d' }}T{{ fin_actual|date:'H:i' }}" required step="60" aria-describedby="reschedule-help-{{ cita.id }}">
+          </label>
+          {% endwith %}
+          <p class="mobile-reschedule-help" id="reschedule-help-{{ cita.id }}">Elegí el inicio y la finalización del mismo día. La hora final debe ser posterior al inicio.</p>
+          <button type="submit">Confirmar nueva fecha</button>
+        </form>
+        {% else %}
         <form method="post" action="{% url 'agenda_cita_reagendar_whatsapp' cita.empresa.slug cita.id %}">
           {% csrf_token %}
           <input type="hidden" name="return_to" value="mobile">
@@ -931,6 +950,7 @@
           <label>Nueva fecha y hora <input type="datetime-local" name="nueva_fecha_hora" value="{{ cita.fecha_hora|date:'Y-m-d' }}T{{ cita.fecha_hora|date:'H:i' }}" required></label>
           <button type="submit">Confirmar nueva fecha</button>
         </form>
+        {% endif %}
       </details>
       {% endif %}
       {% if agenda_permisos_accion.cancelar and cita.estado != 'cancelada' %}
@@ -983,6 +1003,7 @@
 {% endif %}
 
 {% include "crm/mobile_calendar_media.html" %}
+{% include "crm/mobile_rescheduling.html" with rescheduling_script=True %}
 
 {{ proximas_app|json_script:"upcomingAppointments" }}
 {% if not agenda_solo_consulta %}{{ agenda_contactos_busqueda|json_script:"mobilePatientsData" }}{% endif %}

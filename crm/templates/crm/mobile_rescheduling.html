@@ -1,0 +1,43 @@
+{% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}
+{% if rescheduling_styles %}
+<style id="mobileReschedulingStyles">
+  .actions-menu .mobile-reschedule-form{grid-template-columns:minmax(0,1fr);gap:12px;margin-top:12px}
+  .mobile-reschedule-form label{display:grid;gap:7px;min-width:0;color:var(--ink);font-size:12px;font-weight:800}
+  .mobile-reschedule-form input[type="datetime-local"]{width:100%;min-width:0;max-width:100%;min-height:48px;padding:10px 12px;background:#fff;color:var(--ink);font-size:16px}
+  .mobile-reschedule-form button{width:100%;min-height:48px}
+  .mobile-reschedule-help{margin:0;color:var(--muted);font-size:11px;line-height:1.5}
+</style>
+{% endif %}
+{% if rescheduling_script %}
+<script id="mobileAppointmentRescheduling">
+(() => {
+  document.querySelectorAll("form[data-mobile-reschedule]").forEach(form => {
+    const start = form.elements.namedItem("nueva_fecha_hora");
+    const end = form.elements.namedItem("nueva_fecha_hora_fin");
+    if (!start || !end || typeof end.setCustomValidity !== "function") return;
+    const validate = () => {
+      let message = "";
+      if (start.value && end.value) {
+        if (start.value.split("T")[0] !== end.value.split("T")[0]) message = "La finalización debe ser el mismo día del inicio.";
+        else if (end.value <= start.value) message = "La finalización debe ser posterior al inicio.";
+      }
+      // Validation only: never replace a manually chosen end time.
+      end.setCustomValidity(message);
+    };
+    [start, end].forEach(field => {
+      field.addEventListener("input", validate);
+      field.addEventListener("change", validate);
+    });
+    form.addEventListener("submit", event => {
+      validate();
+      if (!form.checkValidity()) {
+        event.preventDefault();
+        form.reportValidity();
+      }
+    });
+    validate();
+  });
+})();
+</script>
+{% endif %}
+{% endif %}
