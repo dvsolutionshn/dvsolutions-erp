@@ -76,6 +76,7 @@ def calcular_detalle_planilla(
     horas_extra_diurnas=0,
     horas_extra_nocturnas=0,
     horas_extra_feriado=0,
+    comisiones_previas=0,
 ):
     config = configuracion_rrhh(periodo.empresa)
     dias = Decimal(dias_pagados) if dias_pagados is not None else dias_pagables_empleado(empleado, periodo)
@@ -89,7 +90,7 @@ def calcular_detalle_planilla(
     )
 
     bonos = Decimal("0.00")
-    comisiones = Decimal("0.00")
+    comisiones = Decimal(comisiones_previas)
     prestamos = Decimal("0.00")
     otras_deducciones = Decimal("0.00")
     movimientos = list(movimientos_periodo(empleado, periodo))
@@ -179,18 +180,28 @@ def recalcular_detalle_planilla(detalle):
 
 
 @transaction.atomic
-def generar_planilla(periodo, dias_por_empleado=None):
+def generar_planilla(periodo, dias_por_empleado=None, comisiones_por_empleado=None):
     dias_por_empleado = dias_por_empleado or {}
+    comisiones_por_empleado = comisiones_por_empleado or {}
+    detalles_previos = {}
+    if periodo.empresa.slug == "hospital_mia":
+        detalles_previos = {detalle.empleado_id: detalle for detalle in periodo.detalles.all()}
     empleados = Empleado.objects.filter(empresa=periodo.empresa, estado="activo", fecha_ingreso__lte=periodo.fecha_fin)
     if periodo.fecha_inicio:
         empleados = empleados.filter(fecha_salida__isnull=True) | empleados.filter(fecha_salida__gte=periodo.fecha_inicio)
     creados = 0
     for empleado in empleados.distinct():
+        detalle_previo = detalles_previos.get(empleado.id)
+        manual_previa = detalle_previo.comision_manual if detalle_previo else 0
+        total_previo = detalle_previo.comisiones if detalle_previo else 0
+        comision_manual = comisiones_por_empleado.get(empleado.id, manual_previa)
         data = calcular_detalle_planilla(
             empleado,
             periodo,
             dias_pagados=dias_por_empleado.get(empleado.id),
+            comisiones_previas=total_previo - manual_previa + comision_manual,
         )
+        data["comision_manual"] = comision_manual
         movimientos = data.pop("movimientos")
         DetallePlanilla.objects.update_or_create(
             periodo=periodo,

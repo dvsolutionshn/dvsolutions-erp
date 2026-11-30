@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
@@ -268,6 +269,7 @@ def ver_planilla(request, empresa_slug, periodo_id):
         empleados_planilla.append({
             "empleado": empleado,
             "detalle": detalle,
+            "comision_input": f"{(detalle.comision_manual if detalle else 0):.2f}",
             "dias_sugeridos": detalle.dias_pagados if detalle else dias_pagables_empleado(empleado, periodo),
             "dias_input": f"{(detalle.dias_pagados if detalle else dias_pagables_empleado(empleado, periodo)):.2f}",
         })
@@ -276,6 +278,7 @@ def ver_planilla(request, empresa_slug, periodo_id):
         "periodo": periodo,
         "detalles": detalles,
         "empleados_planilla": empleados_planilla,
+        "capturar_comisiones": empresa.slug == "hospital_mia",
         "config_crm": config_crm,
         "cuentas_financieras": CuentaFinanciera.objects.filter(empresa=empresa, activa=True).select_related("cuenta_contable"),
         "metodos_pago_planilla": PeriodoPlanilla.METODO_PAGO_CHOICES,
@@ -316,6 +319,17 @@ def generar_planilla_view(request, empresa_slug, periodo_id):
         messages.error(request, "Una planilla cerrada o pagada no puede recalcularse.")
         return redirect("ver_planilla", empresa_slug=empresa.slug, periodo_id=periodo.id)
     dias_por_empleado = {}
+    comisiones_por_empleado = {}
+    if empresa.slug == "hospital_mia":
+        campo_comision = forms.DecimalField(min_value=0, max_digits=12, decimal_places=2)
+        try:
+            for key, value in request.POST.items():
+                if key.startswith("comision_empleado_"):
+                    empleado_id = int(key.removeprefix("comision_empleado_"))
+                    comisiones_por_empleado[empleado_id] = campo_comision.clean(value or "0")
+        except (ValidationError, ValueError):
+            messages.error(request, "Revisa las comisiones. Ingresa montos válidos en lempiras con hasta dos decimales.")
+            return redirect("ver_planilla", empresa_slug=empresa.slug, periodo_id=periodo.id)
     errores = []
     for key, value in request.POST.items():
         if not key.startswith("dias_empleado_"):
@@ -332,7 +346,9 @@ def generar_planilla_view(request, empresa_slug, periodo_id):
     if errores:
         messages.error(request, errores[0])
         return redirect("ver_planilla", empresa_slug=empresa.slug, periodo_id=periodo.id)
-    creados = generar_planilla(periodo, dias_por_empleado=dias_por_empleado)
+    creados = generar_planilla(
+        periodo, dias_por_empleado=dias_por_empleado, comisiones_por_empleado=comisiones_por_empleado
+    )
     messages.success(request, f"Planilla calculada correctamente para {creados} empleado(s).")
     return redirect("ver_planilla", empresa_slug=empresa.slug, periodo_id=periodo.id)
 

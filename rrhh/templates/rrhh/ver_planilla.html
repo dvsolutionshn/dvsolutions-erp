@@ -74,8 +74,8 @@
             {% csrf_token %}
             <div class="erp-card-header" style="margin-bottom:12px;">
                 <div>
-                    <h3>Días trabajados por colaborador</h3>
-                    <p>Ajusta ausencias o días no laborados antes de calcular. El salario base se recalcula por persona.</p>
+                    <h3>Datos por colaborador</h3>
+                    <p>Ajusta ausencias o días no laborados antes de calcular. El salario base se recalcula por persona.{% if capturar_comisiones %} Ingresa el monto de la comisión manual en lempiras. Se sumará a las comisiones registradas como movimientos.{% endif %}</p>
                 </div>
                 <button class="erp-btn" type="submit">Generar / recalcular planilla</button>
             </div>
@@ -87,6 +87,7 @@
                             <th>Puesto / área</th>
                             <th>Salario mensual</th>
                             <th>Días trabajados</th>
+                            {% if capturar_comisiones %}<th>Comisiones (L)</th>{% endif %}
                         </tr>
                     </thead>
                     <tbody>
@@ -101,9 +102,14 @@
                             <td>
                                 <input type="number" name="dias_empleado_{{ item.empleado.id }}" value="{{ item.dias_input }}" min="0" step="0.01" inputmode="decimal" style="max-width:140px;">
                             </td>
+                            {% if capturar_comisiones %}
+                            <td>
+                                <input type="number" name="comision_empleado_{{ item.empleado.id }}" value="{{ item.comision_input }}" min="0" max="9999999999.99" step="0.01" inputmode="decimal" aria-label="Comisiones de {{ item.empleado.nombre_completo }}" style="max-width:140px;">
+                            </td>
+                            {% endif %}
                         </tr>
                         {% empty %}
-                        <tr><td colspan="4" class="erp-empty">No hay colaboradores activos para este período.</td></tr>
+                        <tr><td colspan="{% if capturar_comisiones %}5{% else %}4{% endif %}" class="erp-empty">No hay colaboradores activos para este período.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>

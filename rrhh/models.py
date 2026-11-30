@@ -200,6 +200,7 @@ class DetallePlanilla(models.Model):
     monto_horas_extra = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     bonos = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     comisiones = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    comision_manual = models.DecimalField(max_digits=12, decimal_places=2, default=0, editable=False)
     decimo_tercero = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     decimo_cuarto = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     total_devengado = models.DecimalField(max_digits=12, decimal_places=2, default=0)

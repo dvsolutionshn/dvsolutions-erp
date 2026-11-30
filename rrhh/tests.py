@@ -105,6 +105,54 @@ class RRHHTests(TestCase):
         self.assertEqual(detalle.dias_pagados, Decimal("28.00"))
         self.assertEqual(detalle.salario_base, Decimal("28000.00"))
 
+    def test_comision_manual_hospital_mia_se_recalcula_y_contabiliza(self):
+        self.empresa.slug = "hospital_mia"
+        self.empresa.save(update_fields=["slug"])
+        empleado = Empleado.objects.create(
+            empresa=self.empresa,
+            codigo="EMP-COM-001",
+            nombres="Rosa",
+            apellidos="Sanchez",
+            identidad="0801199900123",
+            fecha_ingreso=date(2026, 1, 1),
+            salario_mensual=Decimal("30000.00"),
+        )
+        periodo = PeriodoPlanilla.objects.create(
+            empresa=self.empresa,
+            nombre="Planilla con comisiones",
+            frecuencia="mensual",
+            fecha_inicio=date(2026, 7, 1),
+            fecha_fin=date(2026, 7, 30),
+            fecha_pago=date(2026, 7, 30),
+        )
+        MovimientoPlanilla.objects.create(
+            empleado=empleado, periodo=periodo, tipo="comision",
+            descripcion="Comisión registrada", monto=Decimal("100.00"),
+        )
+        self.client.force_login(self.usuario)
+        args = [self.empresa.slug, periodo.id]
+        url_planilla = reverse("ver_planilla", args=args)
+        url_generar = reverse("generar_planilla", args=args)
+        campo = f"comision_empleado_{empleado.id}"
+        self.assertContains(self.client.get(url_planilla), campo)
+
+        for monto in ("250.50", "250.50", "-1"):
+            self.assertRedirects(self.client.post(url_generar, {campo: monto}), url_planilla)
+            detalle = periodo.detalles.get(empleado=empleado)
+            self.assertEqual(detalle.comisiones, Decimal("350.50"))
+            self.assertEqual(detalle.total_devengado, Decimal("30350.50"))
+            self.assertEqual(detalle.neto_pagar, detalle.total_devengado - detalle.total_deducciones)
+
+        self.assertRedirects(self.client.post(url_generar, {campo: "50.00"}), url_planilla)
+        detalle.refresh_from_db()
+        self.assertEqual(detalle.comisiones, Decimal("150.00"))
+        self.assertRedirects(self.client.post(reverse("cerrar_planilla", args=args)), url_planilla)
+        asiento = AsientoContable.objects.get(
+            empresa=self.empresa, documento_tipo="planilla", documento_id=periodo.id, evento="cierre",
+        )
+        self.assertEqual(asiento.total_debe, Decimal("30150.00"))
+        self.assertEqual(asiento.total_debe, asiento.total_haber)
+
     def test_cerrar_y_pagar_planilla_genera_asientos_balanceados(self):
         empleado = Empleado.objects.create(
             empresa=self.empresa,
