@@ -1,115 +1,163 @@
 {% extends "core/erp_base.html" %}
+{% load static %}
 
-{% block title %}{{ asiento.numero|default:"Asiento" }}{% endblock %}
-{% block header_kicker %}Contabilidad{% endblock %}
-{% block header_title %}{{ asiento.numero|default:"Asiento en borrador" }}{% endblock %}
-{% block header_description %}Detalle ejecutivo del asiento contable, con lectura de partidas y balance en una sola vista.{% endblock %}
+{% block title %}{{ asiento.numero|default:"Asiento" }} · {{ empresa.nombre }}{% endblock %}
+{% block body_class %}{{ block.super }} accounting-entry-detail-page{% endblock %}
+{% block header_kicker %}Centro financiero{% endblock %}
+{% block header_title %}Detalle del asiento{% endblock %}
+{% block header_description %}Consulta la partida, sus importes y la información de origen.{% endblock %}
+{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'contabilidad/asiento_detalle.css' %}?v=20261130">{% endblock %}
 
 {% block topbar_actions %}
-<a href="{% url 'asientos_contables' empresa.slug %}" class="erp-action-link">Volver a Asientos</a>
-{% if erp_access.reportes_contables %}<a href="{% url 'historicos_usd' empresa.slug %}" class="erp-action-link">Históricos USD</a>{% endif %}
-{% if erp_access.duplicar_asientos %}
-<form method="post" action="{% url 'duplicar_asiento_contable' empresa.slug asiento.id %}" style="display:inline;">
-    {% csrf_token %}
-    <button class="erp-action-link" type="submit">Duplicar</button>
-</form>
-{% endif %}
-{% if asiento.estado == "borrador" and erp_access.editar_asientos %}
-<a href="{% url 'editar_asiento_contable' empresa.slug asiento.id %}" class="erp-action-link">Editar</a>
-{% endif %}
-{% if asiento.estado == "borrador" and erp_access.contabilizar_asientos %}
-<form method="post" action="{% url 'contabilizar_asiento_contable' empresa.slug asiento.id %}" style="display:inline;">
-    {% csrf_token %}
-    <button class="erp-action-link" type="submit">Contabilizar</button>
-</form>
-{% endif %}
-{% if asiento.estado == "contabilizado" %}
-{% if not asiento.conversion_verificada and erp_access.regularizar_asientos %}
-<a href="{% url 'revisar_conversion_asiento' empresa.slug asiento.id %}" class="erp-action-link">{% if revision_integral %}Consultar revisión integral{% else %}Revisar todas las partidas históricas{% endif %}</a>
-{% endif %}
-{% if puede_regularizar_moneda and erp_access.regularizar_asientos %}
-<a href="{% url 'regularizar_moneda_factura' empresa.slug asiento.id %}" class="erp-action-link">Regularizar moneda de factura</a>
-{% endif %}
-{% if not revision_integral and erp_access.regresar_asientos_borrador %}
-<form method="post" action="{% url 'regresar_asiento_borrador' empresa.slug asiento.id %}" style="display:inline;">
-    {% csrf_token %}
-    <button class="erp-action-link" type="submit">Regresar a borrador</button>
-</form>
-{% endif %}
-{% if not revision_integral and erp_access.reversar_asientos %}
-<form method="post" action="{% url 'reversar_asiento_contable' empresa.slug asiento.id %}" style="display:inline;">
-    {% csrf_token %}
-    <button class="erp-action-link" type="submit">Reversar</button>
-</form>
-{% endif %}
-{% endif %}
+<a href="{% url 'asientos_contables' empresa.slug %}" class="ad-btn">Volver a asientos</a>
+{% if erp_access.reportes_contables %}<a href="{% url 'historicos_usd' empresa.slug %}" class="ad-btn">Históricos USD</a>{% endif %}
 {% endblock %}
 
 {% block content %}
-{% if revision_integral %}
-<section class="erp-card">
-    <h3 class="erp-panel-title">Revisión integral de partidas documentada</h3>
-    <p>Registrada por {{ revision_integral.creado_por.username }} el {{ revision_integral.fecha|date:"d/m/Y" }}. Los originales y sus cierres conservan su respaldo.</p>
-    <p>Motivo: {{ revision_integral.motivo }}</p>
-    {% if erp_access.contabilizar_asientos %}<a class="erp-btn-secondary" href="{% url 'revisar_conversion_asiento' empresa.slug revision_integral.origen_id %}">Ver partidas revisadas</a>{% endif %}
-    {% if revision_integral.ajuste_id %}<a class="erp-btn-secondary" href="{% url 'ver_asiento_contable' empresa.slug revision_integral.ajuste_id %}">Ver ajuste contabilizado</a>{% else %}<p>La revisión no necesitó un ajuste de importes.</p>{% endif %}
-</section>
-{% elif revision_moneda %}
-<section class="erp-card">
-    <h3 class="erp-panel-title">Saldo de cliente regularizado</h3>
-    <p>Esta revisión ajusta la cuenta por cobrar. Las demás partidas y aplicaciones históricas requieren su revisión integral.</p>
-    <p>Revisión registrada el {{ revision_moneda.fecha|date:"d/m/Y" }}, con tasa {{ revision_moneda.tipo_cambio }} HNL por USD. El asiento original conserva sus importes y su cierre.</p>
-    <p>Motivo: {{ revision_moneda.motivo }}</p>
-    {% if revision_moneda.asiento_ajuste_id %}<a href="{% url 'ver_asiento_contable' empresa.slug revision_moneda.asiento_ajuste_id %}" class="erp-btn-secondary">Ver asiento de ajuste</a>{% else %}<p class="erp-card-muted">La revisión no necesitó un asiento de ajuste.</p>{% endif %}
-</section>
-{% elif not asiento.conversion_verificada %}
-<section class="erp-card" role="alert">
-    <h3 class="erp-panel-title">Conversión histórica pendiente de revisión</h3>
-    <p>Este asiento procede de un documento en dólares anterior a la corrección de moneda. Sus importes contabilizados se conservan. Revise la conversión y registre el ajuste autorizado en un período abierto.</p>
-</section>
-{% endif %}
-<section class="erp-grid">
-    <article class="erp-card"><div class="erp-kpi-label">Fecha</div><p class="erp-stat-value" style="font-size:24px;">{{ asiento.fecha|date:"d/m/Y" }}</p></article>
-    <article class="erp-card"><div class="erp-kpi-label">Estado</div><p class="erp-stat-value" style="font-size:24px;">{{ asiento.get_estado_display }}</p></article>
-    <article class="erp-card"><div class="erp-kpi-label">Debe</div><p class="erp-stat-value">L. {{ asiento.total_debe }}</p></article>
-    <article class="erp-card"><div class="erp-kpi-label">Haber</div><p class="erp-stat-value">L. {{ asiento.total_haber }}</p></article>
-    <article class="erp-card"><div class="erp-kpi-label">Balance</div><p class="erp-stat-value">{% if asiento.esta_balanceado %}Cuadrado{% else %}Revisar{% endif %}</p></article>
-</section>
+<div class="accounting-entry-detail">
+    {% include "contabilidad/partials/dashboard_icons.html" %}
+    <header class="ad-hero">
+        <div class="ad-hero-main">
+            <span class="ad-hero-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="entry" only %}</span>
+            <div>
+                <p class="ad-eyebrow">Detalle de la partida</p>
+                <h1>{{ asiento.numero|default:"Asiento en borrador" }}</h1>
+                <p class="ad-description">Todos los detalles de este registro contable, en una sola vista.</p>
+            </div>
+        </div>
+        <div class="ad-hero-meta">
+            <span class="ad-status" data-state="{{ asiento.estado }}">{% if asiento.estado == "contabilizado" %}{% include "contabilidad/partials/dashboard_icon.html" with icon="check" only %}{% elif asiento.estado == "borrador" %}{% include "contabilidad/partials/dashboard_icon.html" with icon="clock" only %}{% else %}{% include "contabilidad/partials/dashboard_icon.html" with icon="entry" only %}{% endif %}{{ asiento.get_estado_display }}</span>
+            <span class="ad-chip">{% include "contabilidad/partials/dashboard_icon.html" with icon="calendar" only %}{{ asiento.fecha|date:"d/m/Y" }}</span>
+            <span class="ad-chip">{% include "contabilidad/partials/dashboard_icon.html" with icon="lock" only %}{{ empresa.nombre }}</span>
+        </div>
+    </header>
 
-<section class="erp-info-grid">
-    <article class="erp-info-item"><div class="erp-info-label">Descripción</div><div class="erp-info-value">{{ asiento.descripcion }}</div></article>
-    <article class="erp-info-item"><div class="erp-info-label">Referencia</div><div class="erp-info-value">{{ asiento.referencia|default:"-" }}</div></article>
-    <article class="erp-info-item"><div class="erp-info-label">Origen</div><div class="erp-info-value">{{ asiento.origen_modulo|default:"Manual" }}</div></article>
-    <article class="erp-info-item"><div class="erp-info-label">Moneda del documento</div><div class="erp-info-value">{{ asiento.get_moneda_origen_display }} ({{ asiento.moneda_origen }})</div></article>
-    <article class="erp-info-item"><div class="erp-info-label">Tipo de cambio registrado</div><div class="erp-info-value">{{ asiento.tipo_cambio }} HNL por unidad de origen</div></article>
-    <article class="erp-info-item"><div class="erp-info-label">Moneda contable</div><div class="erp-info-value">Lempiras (HNL)</div></article>
-    <article class="erp-info-item"><div class="erp-info-label">Creado por</div><div class="erp-info-value">{{ asiento.creado_por.username|default:"-" }}</div></article>
-</section>
+    {% if revision_integral %}
+    <section class="ad-alert" data-tone="teal" aria-labelledby="ad-revision-title">
+        <span class="ad-alert-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="check" only %}</span>
+        <div class="ad-alert-copy">
+            <h2 id="ad-revision-title">Revisión integral de partidas documentada</h2>
+            <p>Registrada por {{ revision_integral.creado_por.username }} el {{ revision_integral.fecha|date:"d/m/Y" }}. Los originales y sus cierres conservan su respaldo.</p>
+            <p>Motivo: {{ revision_integral.motivo }}</p>
+            <div class="ad-alert-actions">
+                {% if erp_access.contabilizar_asientos %}<a class="ad-btn" href="{% url 'revisar_conversion_asiento' empresa.slug revision_integral.origen_id %}">Ver partidas revisadas</a>{% endif %}
+                {% if revision_integral.ajuste_id %}<a class="ad-btn" href="{% url 'ver_asiento_contable' empresa.slug revision_integral.ajuste_id %}">Ver ajuste contabilizado</a>{% else %}<p>La revisión no necesitó un ajuste de importes.</p>{% endif %}
+            </div>
+        </div>
+    </section>
+    {% elif revision_moneda %}
+    <section class="ad-alert" data-tone="teal" aria-labelledby="ad-revision-title">
+        <span class="ad-alert-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="check" only %}</span>
+        <div class="ad-alert-copy">
+            <h2 id="ad-revision-title">Saldo de cliente regularizado</h2>
+            <p>Esta revisión ajusta la cuenta por cobrar. Las demás partidas y aplicaciones históricas requieren su revisión integral.</p>
+            <p>Revisión registrada el {{ revision_moneda.fecha|date:"d/m/Y" }}, con tasa {{ revision_moneda.tipo_cambio }} HNL por USD. El asiento original conserva sus importes y su cierre.</p>
+            <p>Motivo: {{ revision_moneda.motivo }}</p>
+            <div class="ad-alert-actions">{% if revision_moneda.asiento_ajuste_id %}<a href="{% url 'ver_asiento_contable' empresa.slug revision_moneda.asiento_ajuste_id %}" class="ad-btn">Ver asiento de ajuste</a>{% else %}<p>La revisión no necesitó un asiento de ajuste.</p>{% endif %}</div>
+        </div>
+    </section>
+    {% elif not asiento.conversion_verificada %}
+    <section class="ad-alert" data-tone="amber" role="alert">
+        <span class="ad-alert-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="clock" only %}</span>
+        <div class="ad-alert-copy">
+            <h2>Conversión histórica pendiente de revisión</h2>
+            <p>Este asiento procede de un documento en dólares anterior a la corrección de moneda. Sus importes contabilizados se conservan. Revisa la conversión y registra el ajuste autorizado en un período abierto.</p>
+        </div>
+    </section>
+    {% endif %}
 
-<section class="erp-card erp-table-card">
-    <div class="erp-table-wrap">
-        <table class="erp-table">
-            <thead>
-                <tr>
-                    <th>Cuenta</th>
-                    <th>Detalle</th>
-                    <th>Debe</th>
-                    <th>Haber</th>
-                    <th>Importe de origen</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for linea in asiento.lineas.all %}
-                <tr>
-                    <td>{{ linea.cuenta.codigo }} - {{ linea.cuenta.nombre }}</td>
-                    <td>{{ linea.detalle|default:"-" }}</td>
-                    <td>L. {{ linea.debe }}</td>
-                    <td>L. {{ linea.haber }}</td>
-                    <td>{% if asiento.conversion_verificada %}{{ linea.moneda_origen }} · Debe {{ linea.debe_origen }} / Haber {{ linea.haber_origen }}{% elif revision_integral %}Importe original conservado; ver detalle de la revisión integral{% elif revision_moneda %}Saldo de cliente regularizado; partida pendiente de revisión integral{% else %}Pendiente de verificar{% endif %}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <section class="ad-kpis" aria-label="Resumen de importes del asiento">
+        <article class="ad-kpi" data-tone="teal">
+            <div class="ad-kpi-top"><span class="ad-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="arrow-up" only %}</span><span class="ad-kpi-label">Total Debe</span></div>
+            <p class="ad-kpi-value">L. {{ asiento.total_debe|floatformat:"2g" }}</p>
+            <p class="ad-kpi-foot">Débitos de la partida</p>
+        </article>
+        <article class="ad-kpi" data-tone="indigo">
+            <div class="ad-kpi-top"><span class="ad-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="receipt" only %}</span><span class="ad-kpi-label">Total Haber</span></div>
+            <p class="ad-kpi-value">L. {{ asiento.total_haber|floatformat:"2g" }}</p>
+            <p class="ad-kpi-foot">Créditos de la partida</p>
+        </article>
+        <article class="ad-kpi" data-tone="{% if asiento.esta_balanceado %}teal{% else %}amber{% endif %}">
+            <div class="ad-kpi-top"><span class="ad-icon-tile">{% if asiento.esta_balanceado %}{% include "contabilidad/partials/dashboard_icon.html" with icon="check" only %}{% else %}{% include "contabilidad/partials/dashboard_icon.html" with icon="clock" only %}{% endif %}</span><span class="ad-kpi-label">Balance de la partida</span></div>
+            <p class="ad-kpi-value">{% if asiento.esta_balanceado %}Cuadrado{% else %}Revisar{% endif %}</p>
+            <p class="ad-kpi-foot">{% if asiento.esta_balanceado %}El Debe y el Haber coinciden{% else %}Revisa los importes de la partida{% endif %}</p>
+        </article>
+    </section>
+
+    <div class="ad-layout">
+        <div class="ad-main">
+            <section class="ad-panel" aria-labelledby="ad-description-title">
+                <div class="ad-panel-head"><span class="ad-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="receipt" only %}</span><div><h2 class="ad-panel-title" id="ad-description-title">Concepto del asiento</h2><p class="ad-panel-hint">Descripción y referencia de este registro.</p></div></div>
+                <p class="ad-note-copy">{{ asiento.descripcion|default:"Sin descripción" }}</p>
+                <p class="ad-note-title">Referencia</p>
+                <p class="ad-note-copy">{{ asiento.referencia|default:"Sin referencia" }}</p>
+            </section>
+
+            <section class="ad-panel ad-panel--lines" aria-labelledby="ad-lines-title">
+                <div class="ad-panel-head"><span class="ad-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="book" only %}</span><div><h2 class="ad-panel-title" id="ad-lines-title">Líneas del asiento</h2><p class="ad-panel-hint">Cuentas, detalle e importes que componen la partida.</p></div><span class="ad-count">{{ asiento.lineas.all|length }} líneas</span></div>
+                <div class="ad-table-wrap" role="region" aria-label="Líneas del asiento, con desplazamiento horizontal en pantallas pequeñas" tabindex="0">
+                    <table class="ad-table">
+                        <caption class="ad-visually-hidden">Partidas de {{ asiento.numero|default:"este asiento" }}. Importes contables en lempiras.</caption>
+                        <thead><tr><th scope="col">Cuenta contable</th><th scope="col">Detalle</th><th scope="col" class="ad-amount" data-side="debit">Debe · L</th><th scope="col" class="ad-amount" data-side="credit">Haber · L</th><th scope="col">Importe de origen</th></tr></thead>
+                        <tbody>
+                            {% for linea in asiento.lineas.all %}
+                            <tr>
+                                <td><span class="ad-account-code">{{ linea.cuenta.codigo }}</span><span class="ad-account-name">{{ linea.cuenta.nombre }}</span></td>
+                                <td>{{ linea.detalle|default:"—" }}</td>
+                                <td class="ad-amount" data-side="debit">{{ linea.debe|floatformat:"2g" }}</td>
+                                <td class="ad-amount" data-side="credit">{{ linea.haber|floatformat:"2g" }}</td>
+                                <td class="ad-origin">{% if asiento.conversion_verificada %}<span>{{ linea.moneda_origen }}</span><span>Debe {{ linea.debe_origen|floatformat:"2g" }}</span><span>Haber {{ linea.haber_origen|floatformat:"2g" }}</span>{% elif revision_integral %}Importe original conservado; ver detalle de la revisión integral{% elif revision_moneda %}Saldo de cliente regularizado; partida pendiente de revisión integral{% else %}Pendiente de verificar{% endif %}</td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="5" class="ad-empty">Este asiento no tiene líneas registradas.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot><tr><th scope="row" colspan="2">Totales del asiento</th><td class="ad-amount" data-side="debit">{{ asiento.total_debe|floatformat:"2g" }}</td><td class="ad-amount" data-side="credit">{{ asiento.total_haber|floatformat:"2g" }}</td><td>HNL · Lempiras</td></tr></tfoot>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <aside class="ad-sidebar" aria-label="Información y acciones del asiento">
+            <section class="ad-panel" aria-labelledby="ad-info-title">
+                <div class="ad-panel-head"><span class="ad-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="entry" only %}</span><div><h2 class="ad-panel-title" id="ad-info-title">Información del registro</h2><p class="ad-panel-hint">Datos de origen y trazabilidad.</p></div></div>
+                <dl class="ad-facts">
+                    <div><dt>Empresa</dt><dd>{{ empresa.nombre }}</dd></div>
+                    <div><dt>Fecha del asiento</dt><dd>{{ asiento.fecha|date:"d/m/Y" }}</dd></div>
+                    <div><dt>Estado</dt><dd><span class="ad-status" data-state="{{ asiento.estado }}">{{ asiento.get_estado_display }}</span></dd></div>
+                    <div><dt>Origen</dt><dd>{{ asiento.origen_modulo|default:"Manual" }}</dd></div>
+                    <div><dt>Moneda del documento</dt><dd>{{ asiento.get_moneda_origen_display }} ({{ asiento.moneda_origen }})</dd></div>
+                    <div><dt>Tipo de cambio registrado</dt><dd>{{ asiento.tipo_cambio }} HNL por unidad de origen</dd></div>
+                    <div><dt>Moneda contable</dt><dd>Lempiras (HNL)</dd></div>
+                    <div><dt>Creado por</dt><dd>{{ asiento.creado_por.username|default:"—" }}</dd></div>
+                </dl>
+            </section>
+
+            {% if erp_access.duplicar_asientos or asiento.estado == "borrador" and erp_access.editar_asientos or asiento.estado == "borrador" and erp_access.contabilizar_asientos or asiento.estado == "contabilizado" and not asiento.conversion_verificada and erp_access.regularizar_asientos or asiento.estado == "contabilizado" and puede_regularizar_moneda and erp_access.regularizar_asientos or asiento.estado == "contabilizado" and not revision_integral and erp_access.regresar_asientos_borrador or asiento.estado == "contabilizado" and not revision_integral and erp_access.reversar_asientos %}
+            <section class="ad-panel ad-panel--actions" aria-labelledby="ad-actions-title">
+                <div class="ad-panel-head"><span class="ad-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="settings" only %}</span><div><h2 class="ad-panel-title" id="ad-actions-title">Acciones del asiento</h2><p class="ad-panel-hint">Disponibles según tus permisos y el estado del registro.</p></div></div>
+                <div class="ad-actions">
+                    {% if asiento.estado == "borrador" and erp_access.editar_asientos %}<a href="{% url 'editar_asiento_contable' empresa.slug asiento.id %}" class="ad-btn ad-btn--primary">{% include "contabilidad/partials/dashboard_icon.html" with icon="entry" only %}Editar asiento</a>{% endif %}
+                    {% if erp_access.duplicar_asientos %}
+                    <form method="post" action="{% url 'duplicar_asiento_contable' empresa.slug asiento.id %}">{% csrf_token %}<button class="ad-btn" type="submit">{% include "contabilidad/partials/dashboard_icon.html" with icon="plus" only %}Duplicar</button></form>
+                    {% endif %}
+                    {% if asiento.estado == "borrador" and erp_access.contabilizar_asientos %}
+                    <form method="post" action="{% url 'contabilizar_asiento_contable' empresa.slug asiento.id %}">{% csrf_token %}<button class="ad-btn ad-btn--primary" type="submit">{% include "contabilidad/partials/dashboard_icon.html" with icon="check" only %}Contabilizar</button></form>
+                    {% endif %}
+                    {% if asiento.estado == "contabilizado" %}
+                    {% if not asiento.conversion_verificada and erp_access.regularizar_asientos %}<a href="{% url 'revisar_conversion_asiento' empresa.slug asiento.id %}" class="ad-btn">{% if revision_integral %}Consultar revisión integral{% else %}Revisar todas las partidas históricas{% endif %}</a>{% endif %}
+                    {% if puede_regularizar_moneda and erp_access.regularizar_asientos %}<a href="{% url 'regularizar_moneda_factura' empresa.slug asiento.id %}" class="ad-btn">Regularizar moneda de factura</a>{% endif %}
+                    {% if not revision_integral and erp_access.regresar_asientos_borrador %}
+                    <form method="post" action="{% url 'regresar_asiento_borrador' empresa.slug asiento.id %}">{% csrf_token %}<button class="ad-btn" type="submit">Regresar a borrador</button></form>
+                    {% endif %}
+                    {% if not revision_integral and erp_access.reversar_asientos %}
+                    <form method="post" action="{% url 'reversar_asiento_contable' empresa.slug asiento.id %}">{% csrf_token %}<button class="ad-btn ad-btn--danger" type="submit">Reversar</button></form>
+                    {% endif %}
+                    {% endif %}
+                </div>
+            </section>
+            {% endif %}
+        </aside>
     </div>
-</section>
+</div>
 {% endblock %}
