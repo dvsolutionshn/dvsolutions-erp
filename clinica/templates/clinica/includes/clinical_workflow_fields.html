@@ -1,0 +1,12 @@
+{% load static %}
+{% if workflow_assets %}<link rel="stylesheet" href="{% static 'clinica/clinical_workflow.css' %}"><script src="{% static 'clinica/clinical_workflow.js' %}" defer></script>{% endif %}
+<input type="hidden" name="_clinical_workflow" value="{{ workflow_initial_metadata }}">
+<span data-clinical-workflow-config hidden>{{ workflow_config|json_script }}</span>
+<div class="cw-draft" data-clinical-draft-status data-state="ready">
+  <span class="cw-draft-dot" aria-hidden="true"></span>
+  <span class="cw-draft-copy" role="status" aria-live="polite" data-clinical-draft-message>Autoguardado listo</span>
+  <button class="cw-draft-action" type="button" data-clinical-draft-retry hidden>Reintentar</button>
+  <button class="cw-draft-action" type="button" data-clinical-draft-review hidden>Recuperar borrador</button>
+  <small class="cw-draft-hint">El autoguardado conserva un borrador recuperable. Usa Guardar para registrar o finalizar el formulario.</small>
+  <small class="cw-draft-attachment" data-clinical-draft-attachments hidden>Los archivos seleccionados se adjuntan al pulsar Guardar. El autoguardado conserva el texto.</small>
+</div>

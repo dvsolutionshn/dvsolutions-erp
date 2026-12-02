@@ -34,18 +34,22 @@
   form.addEventListener('submit', event => {
     if (!event.defaultPrevented) { dirty = false; if (review) review.disabled = true; confirm.disabled = true; }
   });
-  confirm.addEventListener('click', () => {
+  confirm.addEventListener('click', async () => {
     if (!confirmSheet.open || form.dataset.submitting === 'true' || !form.reportValidity()) return;
-    confirmSheet.close(); confirmed = true; form.requestSubmit();
+    confirm.disabled = true;
+    try { await window.ClinicalWorkflow?.prepare(form); confirmSheet.close(); confirmed = true; form.requestSubmit(); }
+    catch (_) { resetConfirmation(); confirmSheet.close(); }
+    finally { if (form.dataset.submitting !== 'true') confirm.disabled = false; }
   });
   confirmSheet.addEventListener('close', () => { if (form.dataset.submitting !== 'true') resetConfirmation(); });
+  const hasUnsaved = () => window.ClinicalWorkflow?.isEnabled(form) ? window.ClinicalWorkflow.hasPending(form) : dirty;
   document.querySelectorAll('a[href]').forEach(link => link.addEventListener('click', event => {
-    if (!dirty || !unsavedSheet || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.target === '_blank') return;
+    if (!hasUnsaved() || !unsavedSheet || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.target === '_blank') return;
     event.preventDefault(); pendingURL = link.href;
     document.querySelectorAll('dialog[open]').forEach(sheet => sheet.close()); unsavedSheet.showModal();
   }));
-  document.getElementById('confirmPlanLeave')?.addEventListener('click', () => { dirty = false; location.assign(pendingURL); });
-  window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
+  document.getElementById('confirmPlanLeave')?.addEventListener('click', () => { dirty = false; window.ClinicalWorkflow?.allowLeave(form); location.assign(pendingURL); });
+  window.addEventListener('beforeunload', event => { if (hasUnsaved()) { event.preventDefault(); event.returnValue = ''; } });
   window.addEventListener('pageshow', () => { resetConfirmation(); if (review) review.disabled = false; confirm.disabled = false; });
   const firstError = form.querySelector('[data-plan-field]:has(.mi-error)');
   if (firstError) requestAnimationFrame(() => { firstError.scrollIntoView({ block: 'center' }); firstError.querySelector('textarea,input:not([type=hidden]),select')?.focus({ preventScroll: true }); });

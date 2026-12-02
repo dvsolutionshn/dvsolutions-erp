@@ -1,4 +1,5 @@
 import unicodedata
+import uuid
 from decimal import Decimal
 from pathlib import Path
 
@@ -12,6 +13,51 @@ from django.utils.text import get_valid_filename
 
 from core.models import Empresa
 from facturacion.models import Cliente, Producto
+
+
+class BorradorFormularioClinico(models.Model):
+    """Texto aún no confirmado: no es una nota ni ejecuta acciones clínicas."""
+
+    empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE)
+    paciente = models.ForeignKey("Paciente", on_delete=models.CASCADE)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    clave = models.CharField(max_length=64)
+    generacion = models.UUIDField(default=uuid.uuid4)
+    revision = models.PositiveIntegerField(default=0)
+    contenido = models.JSONField(default=dict, blank=True)
+    consumido = models.BooleanField(default=False)
+    huella_origen = models.CharField(max_length=64, blank=True)
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=("empresa", "paciente", "usuario", "clave"), name="clinica_borrador_contexto_unico",
+        )]
+
+
+class ConfirmacionGuardadoClinico(models.Model):
+    """Comprobante sin contenido clínico, ligado a un guardado real e idempotente."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE)
+    paciente = models.ForeignKey("Paciente", on_delete=models.CASCADE)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    submission = models.UUIDField()
+    contrato = models.JSONField(default=dict)
+    nombre_formulario = models.CharField(max_length=150)
+    modelo = models.CharField(max_length=100)
+    registro_id = models.PositiveBigIntegerField()
+    estado = models.CharField(max_length=30, blank=True)
+    estado_label = models.CharField(max_length=80, blank=True)
+    destino = models.CharField(max_length=1200)
+    creado = models.BooleanField(default=False)
+    fecha = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=("usuario", "submission"), name="clinica_guardado_solicitud_unica",
+        )]
 
 EMPRESAS_IDENTIDAD_PACIENTE_OBLIGATORIA = frozenset({"hospital_mia", "medical_spa"})
 

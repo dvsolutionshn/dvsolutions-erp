@@ -13,7 +13,7 @@ from .audit_context import get_audit_context
 
 logger = logging.getLogger(__name__)
 AUDITED_APPS = {"core", "facturacion", "contabilidad", "rrhh", "crm", "clinica"}
-EXCLUDED_MODELS = {"registroauditoria"}
+EXCLUDED_MODELS = {"registroauditoria", "borradorformularioclinico"}
 SENSITIVE_PARTS = {"password", "contrasena", "secret", "token", "credential", "api_key", "hash"}
 MODULE_LABELS = {
     "core": "Configuracion",

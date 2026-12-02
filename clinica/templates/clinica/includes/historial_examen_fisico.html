@@ -1,3 +1,4 @@
+{% load clinical_workflow %}
 <section class="sheet-panel clinical-form-panel" id="examen-fisico">
     <div class="panel-head">
         <div>
@@ -16,6 +17,7 @@
         {% if puede_editar_examen %}<form method="post" action="?seccion=examen_fisico#examen-fisico" class="integral-form">
             {% csrf_token %}
             <input type="hidden" name="accion" value="guardar_examen_fisico">
+{% clinical_workflow examen_form empresa paciente "evaluacion" action="guardar_examen_fisico" context_key="examen" %}
             <div class="integral-meta-grid">
                 <div class="inline-field">{% include "clinica/includes/profesional_autenticado.html" %}</div>
                 <div class="inline-field"><label for="{{ examen_form.fecha_atencion.id_for_label }}">{{ examen_form.fecha_atencion.label }}</label>{{ examen_form.fecha_atencion }}{{ examen_form.fecha_atencion.errors }}</div>
@@ -38,7 +40,7 @@
         <div class="integral-history">
             <h4>Exámenes físicos registrados</h4>
             {% for historia in historias_examen %}
-            <details class="integral-record">
+            <details class="integral-record" data-clinical-record-model="clinica.historiaclinicaespecialidad" data-clinical-record-id="{{ historia.id }}">
                 <summary><strong>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</strong><span>{% if historia.profesional %}{{ historia.profesional.nombre }}{% else %}Profesional no indicado{% endif %} · {{ historia.get_estado_display }}</span></summary>
                 <div class="integral-record-body">
                     <div class="record-grid physical-record">{% for campo in historia.examen_registrado %}<div><span>{{ campo.label }}</span><strong>{{ campo.value }}</strong></div>{% endfor %}</div>

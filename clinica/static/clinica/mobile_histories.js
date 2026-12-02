@@ -53,6 +53,7 @@
       sections.forEach(refreshSummary);
     };
     showScale(gradeRoot.dataset.initialScale || hiddenScale?.value || '', false);
+    form.addEventListener('clinical:draft-restored', () => showScale(hiddenScale?.value || '', false));
     sex.forEach(input => input.addEventListener('change', () => {
       const scale = input.value === 'femenino' ? 'ludwig' : input.value === 'masculino' ? 'hamilton_norwood' : '';
       if (hiddenScale) hiddenScale.value = scale;
@@ -65,14 +66,16 @@
   let dirty = form.dataset.historyUnsaved === '1';
   form.addEventListener('input', event => { if (!event.target.disabled) dirty = true; });
   form.addEventListener('change', event => { if (!event.target.disabled) dirty = true; });
-  form.addEventListener('submit', () => { dirty = false; });
+  form.addEventListener('submit', event => { if (!event.defaultPrevented) dirty = false; });
+  form.addEventListener('clinical:draft-restored', () => sections.forEach(refreshSummary));
   const leaveSheet = document.getElementById('historyUnsavedSheet');
   let pendingURL;
+  const hasUnsaved = () => window.ClinicalWorkflow?.isEnabled(form) ? window.ClinicalWorkflow.hasPending(form) : dirty;
   document.querySelectorAll('a[href]').forEach(link => link.addEventListener('click', event => {
-    if (!dirty || event.ctrlKey || event.metaKey || event.shiftKey || link.target === '_blank') return;
+    if (!hasUnsaved() || event.ctrlKey || event.metaKey || event.shiftKey || link.target === '_blank') return;
     event.preventDefault(); pendingURL = link.href;
     document.querySelectorAll('dialog[open]').forEach(sheet => sheet.close()); leaveSheet.showModal();
   }));
-  document.getElementById('confirmHistoryLeave')?.addEventListener('click', () => { dirty = false; location.assign(pendingURL); });
-  window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
+  document.getElementById('confirmHistoryLeave')?.addEventListener('click', () => { dirty = false; window.ClinicalWorkflow?.allowLeave(form); location.assign(pendingURL); });
+  window.addEventListener('beforeunload', event => { if (hasUnsaved()) { event.preventDefault(); event.returnValue = ''; } });
 })();

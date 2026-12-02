@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.utils import translation
+from django.urls import resolve, Resolver404
 
 from core.access import (
     gastos_adicionales_habilitados,
@@ -410,6 +411,15 @@ class EmpresaAccessMiddleware:
                 if not empresa.tiene_modulo_activo("clinica_medica"):
                     messages.error(request, "El modulo clinico no esta habilitado para esta empresa.")
                     return redirect("dashboard", slug=empresa.slug)
+
+                # El endpoint valida el contexto firmado y los permisos actuales
+                # del formulario. La resolución ocurre antes de la vista.
+                try:
+                    workflow_route = resolve(request.path_info).view_name
+                except Resolver404:
+                    workflow_route = None
+                if workflow_route in {"clinica_workflow_draft", "clinica_workflow_success"}:
+                    return self.get_response(request)
 
                 solo_lectura = _bloqueo_solo_lectura(request, empresa, "clinica", suffix)
                 if solo_lectura is not None:

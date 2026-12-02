@@ -1,5 +1,5 @@
 {% extends "core/erp_base.html" %}
-{% load static %}
+{% load static clinical_workflow %}
 
 {% block title %}{{ titulo }} - {{ paciente.nombre }}{% endblock %}
 {% block header_kicker %}{{ tipo_nombre }}{% if not erp_access.datos_paciente_limitados %} Â· {{ paciente.expediente_codigo }}{% endif %}{% endblock %}
@@ -118,6 +118,7 @@
     {% endif %}
     <form method="post" novalidate>
         {% csrf_token %}
+        {% if not bloqueada %}{% clinical_workflow form empresa paciente "especialidad" tipo=tipo instance=historia %}{% endif %}
         {% if tipo == "capilar" %}
         <div class="clinical-form-grid capilar-meta">
             <div class="clinical-field">
@@ -284,6 +285,12 @@ document.addEventListener("DOMContentLoaded",function(){
     };
     const selectedScale=()=>root.dataset.initialScale||scaleInputs.find(input=>input.checked)?.value||scaleInputs.find(input=>input.type==="hidden")?.value||"";
     showScale(selectedScale(),false);
+    root.closest('form').addEventListener('clinical:draft-restored',()=>{
+        const selectedSex=sexInputs.find(input=>input.checked)?.value;
+        const scale=scaleInputs.find(input=>input.type==='hidden')?.value||scaleForSex(selectedSex);
+        root.dataset.initialScale=scale;
+        showScale(scale,false);
+    });
     scaleInputs.forEach(input=>input.addEventListener("change",()=>showScale(input.value,true)));
     sexInputs.forEach(input=>input.addEventListener("change",()=>{
         const scale=scaleForSex(input.value);

@@ -1,0 +1,16 @@
+<section class="cw-success-overlay" data-clinical-save-confirmation role="dialog" aria-modal="true" aria-labelledby="clinicalSavedTitle" aria-describedby="clinicalSavedDescription">
+  <div class="cw-success-card">
+    <div class="cw-success-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></div>
+    <span class="cw-eyebrow">REGISTRO CLÍNICO</span>
+    <h1 id="clinicalSavedTitle">{{ success_title|default:"Guardado exitoso" }}</h1>
+    <p id="clinicalSavedDescription">Los datos se guardaron correctamente en el sistema.</p>
+    <div class="cw-success-details">
+      <div><span>Paciente</span><strong>{{ patient_name|default:paciente.nombre }}</strong></div>
+      <div><span>Formulario</span><strong>{{ receipt.nombre_formulario }}</strong></div>
+      <div><span>Estado guardado</span><strong class="cw-state-pill">{{ status_label|default:receipt.status_label }}</strong></div>
+      {% if receipt.created_at %}<div><span>Confirmado</span><strong>{{ receipt.created_at|date:"d/m/Y H:i" }}</strong></div>{% endif %}
+    </div>
+    <a class="cw-button cw-success-ok" href="{{ continue_url }}" data-clinical-save-ok>OK</a>
+    <p class="cw-success-footnote">Pulsa OK para continuar.</p>
+  </div>
+</section>

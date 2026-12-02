@@ -1,9 +1,11 @@
 from django.urls import path
 
-from . import expediente_limitado, views, views_gastos_adicionales, views_restricciones_citas
+from . import clinical_workflow, expediente_limitado, views, views_gastos_adicionales, views_restricciones_citas
 
 
 urlpatterns = [
+    path("pacientes/<int:paciente_id>/formularios/borrador/", clinical_workflow.draft_endpoint, name="clinica_workflow_draft"),
+    path("pacientes/<int:paciente_id>/formularios/guardado/<uuid:receipt_id>/", clinical_workflow.success_view, name="clinica_workflow_success"),
     path("gastos-adicionales/", views_gastos_adicionales.gastos_adicionales, name="clinica_gastos_adicionales"),
     path("gastos-adicionales/nuevo/", views_gastos_adicionales.crear, name="clinica_gasto_adicional_crear"),
     path("gastos-adicionales/pacientes/buscar/", views_gastos_adicionales.pacientes_buscar, name="clinica_gastos_adicionales_pacientes_buscar"),

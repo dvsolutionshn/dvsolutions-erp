@@ -1,5 +1,5 @@
 {% extends "facturacion/mobile_invoice_base.html" %}
-{% load static %}
+{% load static clinical_workflow %}
 {% block mobile_title %}Completar historia general{% endblock %}
 {% block mobile_page_title %}Completar historia general{% endblock %}
 {% block mobile_kicker %}Registro clínico interno{% endblock %}
@@ -18,7 +18,7 @@
 <section class="mi-card mgh-intro"><span class="mgh-private">Formulario privado</span><h2>Historia general del expediente</h2><p>Complete y revise la información del formulario original. Puede abrir cada sección para consultar o corregir sus datos.</p><p class="mgh-caption">Al guardar se actualizan el formulario general y los datos del paciente con las reglas actuales del sistema. Esta pantalla no crea una nota de consulta por especialidad.</p></section>
 {% if respuestas_paciente_recibidas %}<section class="mi-card" data-respuestas-recibidas-internas><h2>Respuestas recibidas del paciente</h2><p class="mi-muted">Envíos anteriores conservados por consulta. Las respuestas que esta pantalla no permite editar se conservan al guardar.</p>{% include "clinica/includes/respuestas_preconsulta_mobile.html" with bloques=respuestas_paciente_recibidas abrir_reciente=True %}</section>{% endif %}
 <form method="post" action="{{ app_complete_history_form_url }}" id="mobileGeneralHistoryForm" class="mgh-form" data-submit-once>
-  {% csrf_token %}<input type="hidden" name="app" value="1">
+  {% csrf_token %}{% clinical_workflow form workflow_empresa workflow_paciente "general" instance=workflow_preconsulta post_url=app_complete_history_form_url %}<input type="hidden" name="app" value="1">
   {% for field in mobile_complete_history_hidden_fields %}{{ field }}{% for error in field.errors %}<div class="mi-error-box" role="alert">{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
   {% if form.errors %}<div class="mi-error-box mgh-error-summary" role="alert" tabindex="-1"><strong>Revise los datos indicados</strong><p>Los valores ingresados se mantienen en el formulario para que pueda corregirlos.</p></div>{% endif %}
   {% if form.non_field_errors %}<div class="mi-error-box mgh-error-summary" role="alert" tabindex="-1">{{ form.non_field_errors }}</div>{% endif %}

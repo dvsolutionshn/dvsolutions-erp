@@ -1,3 +1,4 @@
+{% load clinical_workflow %}
 <section class="sheet-panel clinical-form-panel" id="funciones-organicas">
     <div class="panel-head">
         <div>
@@ -16,6 +17,7 @@
         {% if puede_editar_evaluacion %}<form method="post" action="?seccion=funciones_organicas#funciones-organicas" class="integral-form">
             {% csrf_token %}
             <input type="hidden" name="accion" value="guardar_funciones_organicas">
+{% clinical_workflow funciones_form empresa paciente "evaluacion" action="guardar_funciones_organicas" context_key="funciones" %}
             <div class="integral-meta-grid">
                 <div class="inline-field">{% include "clinica/includes/profesional_autenticado.html" %}</div>
                 <div class="inline-field"><label for="{{ funciones_form.fecha_atencion.id_for_label }}">{{ funciones_form.fecha_atencion.label }}</label>{{ funciones_form.fecha_atencion }}{{ funciones_form.fecha_atencion.errors }}</div>
@@ -44,7 +46,7 @@
         <div class="integral-history">
             <h4>Funciones orgánicas registradas</h4>
             {% for historia in historias_funciones %}
-            <details class="integral-record">
+            <details class="integral-record" data-clinical-record-model="clinica.historiaclinicaespecialidad" data-clinical-record-id="{{ historia.id }}">
                 <summary><strong>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</strong><span>{% if historia.profesional %}{{ historia.profesional.nombre }}{% else %}Profesional no indicado{% endif %} · {{ historia.get_estado_display }}</span></summary>
                 <div class="integral-record-body">
                     {% if historia.funciones_generales_registradas %}<div class="record-wide"><span>Funciones generales</span><strong>{{ historia.funciones_generales_registradas }}</strong></div>{% endif %}

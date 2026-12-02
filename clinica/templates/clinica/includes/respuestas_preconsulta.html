@@ -1,5 +1,5 @@
 {% for bloque in bloques %}
-<article class="single-note" data-preconsulta-id="{{ bloque.preconsulta.id }}">
+<article class="single-note" data-preconsulta-id="{{ bloque.preconsulta.id }}" data-clinical-record-model="clinica.preconsultaclinica" data-clinical-record-id="{{ bloque.preconsulta.id }}">
     <div class="note-title">
         <div>
             <h4>{% if bloque.registro_interno %}Registro interno del expediente{% elif bloque.registro_inicial_pendiente %}Registro inicial del paciente{% else %}Historia clínica respondida · {{ bloque.preconsulta.get_tipo_display }}{% endif %} · {{ bloque.preconsulta.fecha_completada|date:"d/m/Y H:i"|default:"Sin registro" }}</h4>

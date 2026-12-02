@@ -1,3 +1,4 @@
+{% load clinical_workflow %}
 <section class="sheet-panel clinical-form-panel" id="tricopigmentacion">
     <div class="panel-head">
         <div>
@@ -10,6 +11,7 @@
         {% if puede_editar_tricopigmentacion %}<form method="post" action="#tricopigmentacion" class="tricopig-form">
             {% csrf_token %}
             <input type="hidden" name="accion" value="guardar_tricopigmentacion">
+{% clinical_workflow tricopigmentacion_form empresa paciente "tricopigmentacion" action="guardar_tricopigmentacion" context_key="" %}
             <div class="inline-field">{% include "clinica/includes/profesional_autenticado.html" %}</div>
             <div class="tricopig-grid">
                 {% for field in tricopigmentacion_form %}
@@ -24,7 +26,7 @@
         <div class="integral-history">
             <h4>Sesiones registradas</h4>
             {% for historia in historias_tricopigmentacion %}
-            <details class="integral-record">
+            <details class="integral-record" data-clinical-record-model="clinica.historiaclinicaespecialidad" data-clinical-record-id="{{ historia.id }}">
                 <summary><strong>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</strong><span>{% if historia.profesional %}{{ historia.profesional.nombre }}{% else %}Profesional no indicado{% endif %} · {{ historia.get_estado_display }}</span></summary>
                 <div class="integral-record-body">
                     <div class="record-grid">{% for campo in historia.datos_tricopigmentacion %}<div><span>{{ campo.label }}</span><strong>{{ campo.value }}</strong></div>{% endfor %}</div>

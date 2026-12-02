@@ -48,20 +48,26 @@
     dirty = false; form.querySelectorAll('[data-control-finalize-trigger]').forEach(button => { button.disabled = true; });
   });
   const finalizeSheet = document.getElementById('controlFinalizeSheet');
-  document.getElementById('confirmControlFinalize')?.addEventListener('click', () => {
-    finalizeSheet.close();
+  document.getElementById('confirmControlFinalize')?.addEventListener('click', async event => {
     if (form.dataset.submitting === 'true' || !form.reportValidity()) { resetFinalize(); return; }
-    action.value = 'finalizar'; confirmedFinalization = true; form.requestSubmit();
+    event.currentTarget.disabled = true;
+    const button = event.currentTarget;
+    try { await window.ClinicalWorkflow?.prepare(form); finalizeSheet.close(); action.value = 'finalizar'; confirmedFinalization = true; form.requestSubmit(); }
+    catch (_) { resetFinalize(); finalizeSheet.close(); }
+    finally { if (form.dataset.submitting !== 'true') button.disabled = false; }
   });
+  form.addEventListener('clinical:submit-failed', resetFinalize);
+  form.addEventListener('clinical:draft-restored', () => sections.forEach(refresh));
   finalizeSheet?.addEventListener('close', () => { if (!confirmedFinalization && form.dataset.submitting !== 'true') resetFinalize(); });
   let pendingURL;
   const unsavedSheet = document.getElementById('controlUnsavedSheet');
+  const hasUnsaved = () => window.ClinicalWorkflow?.isEnabled(form) ? window.ClinicalWorkflow.hasPending(form) : dirty;
   document.querySelectorAll('a[href]').forEach(link => link.addEventListener('click', event => {
-    if (!dirty || event.ctrlKey || event.metaKey || event.shiftKey || link.target === '_blank') return;
+    if (!hasUnsaved() || event.ctrlKey || event.metaKey || event.shiftKey || link.target === '_blank') return;
     event.preventDefault(); pendingURL = link.href;
     document.querySelectorAll('dialog[open]').forEach(sheet => sheet.close()); unsavedSheet.showModal();
   }));
-  document.getElementById('confirmControlLeave')?.addEventListener('click', () => { dirty = false; location.assign(pendingURL); });
-  window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
+  document.getElementById('confirmControlLeave')?.addEventListener('click', () => { dirty = false; window.ClinicalWorkflow?.allowLeave(form); location.assign(pendingURL); });
+  window.addEventListener('beforeunload', event => { if (hasUnsaved()) { event.preventDefault(); event.returnValue = ''; } });
   window.addEventListener('pageshow', () => { resetFinalize(); form.querySelectorAll('[data-control-finalize-trigger]').forEach(button => { button.disabled = false; }); });
 })();

@@ -38,6 +38,7 @@ from facturacion.models import (
     TipoImpuesto,
 )
 from clinica.busqueda_pacientes import filtro_identidad_paciente
+from clinica.clinical_workflow import clinical_workflow_view
 from clinica.models import CitaClinica, Paciente, PacienteFotoEvolucion, PreconsultaClinica, ProfesionalSalud, ServicioClinico
 from clinica.restricciones_citas import mensaje_restriccion
 
@@ -1839,6 +1840,7 @@ def camara_hiperbarica(request, empresa_slug):
 
 @login_required
 @require_POST
+@clinical_workflow_view
 def guardar_control_camara_hiperbarica(request, empresa_slug, cita_id):
     empresa = _empresa_desde_slug(empresa_slug)
     autorizar_control_cita_app(request, empresa, "camara_hiperbarica", cita_id)
@@ -2082,6 +2084,7 @@ def terapias_postquirurgicas(request, empresa_slug):
 
 @login_required
 @require_POST
+@clinical_workflow_view
 def guardar_terapia_postquirurgica(request, empresa_slug, cita_id):
     empresa = _empresa_desde_slug(empresa_slug)
     autorizar_control_cita_app(request, empresa, "terapias_postquirurgicas", cita_id)

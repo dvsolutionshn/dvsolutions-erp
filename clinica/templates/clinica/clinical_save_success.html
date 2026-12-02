@@ -1,0 +1,6 @@
+{% extends "core/erp_base.html" %}
+{% load static %}
+{% block title %}Guardado exitoso{% endblock %}
+{% block header_title %}Registro clínico guardado{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'clinica/clinical_workflow.css' %}"><script src="{% static 'clinica/clinical_workflow.js' %}" defer></script>{% endblock %}
+{% block content %}{% include "clinica/includes/clinical_save_success_card.html" %}{% endblock %}

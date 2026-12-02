@@ -218,6 +218,7 @@ def render_historia_general_app(request, empresa, paciente, preconsulta, form, i
             form.fields[nombre].widget.format = "%Y-%m-%d"
     contexto = {
         **identidad, **_navegacion(request, empresa, paciente), "form": form,
+        "workflow_empresa": empresa, "workflow_paciente": paciente, "workflow_preconsulta": preconsulta,
         "modo_app": True, "registro_interno": True, "modo_doctor_completar_historia": True,
         "app_home_disponible": False, "app_base_url": "",
         "app_hide_agenda_navigation": True, "app_hide_patient_navigation": True,

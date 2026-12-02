@@ -28,13 +28,15 @@
   form.addEventListener('input', event => { if (!event.target.disabled) dirty = true; });
   form.addEventListener('change', event => { if (!event.target.disabled) dirty = true; });
   form.addEventListener('submit', event => { if (!event.defaultPrevented) dirty = false; });
+  form.addEventListener('clinical:draft-restored', () => sections.forEach(refreshSummary));
   const leaveSheet = document.getElementById('specialHistoryUnsavedSheet');
   let pendingURL;
+  const hasUnsaved = () => window.ClinicalWorkflow?.isEnabled(form) ? window.ClinicalWorkflow.hasPending(form) : dirty;
   document.querySelectorAll('a[href]').forEach(link => link.addEventListener('click', event => {
-    if (!dirty || event.ctrlKey || event.metaKey || event.shiftKey || link.target === '_blank') return;
+    if (!hasUnsaved() || event.ctrlKey || event.metaKey || event.shiftKey || link.target === '_blank') return;
     event.preventDefault(); pendingURL = link.href;
     document.querySelectorAll('dialog[open]').forEach(sheet => sheet.close()); leaveSheet.showModal();
   }));
-  document.getElementById('confirmSpecialHistoryLeave')?.addEventListener('click', () => { dirty = false; location.assign(pendingURL); });
-  window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
+  document.getElementById('confirmSpecialHistoryLeave')?.addEventListener('click', () => { dirty = false; window.ClinicalWorkflow?.allowLeave(form); location.assign(pendingURL); });
+  window.addEventListener('beforeunload', event => { if (hasUnsaved()) { event.preventDefault(); event.returnValue = ''; } });
 })();

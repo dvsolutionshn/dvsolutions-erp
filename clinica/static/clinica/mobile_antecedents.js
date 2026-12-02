@@ -31,20 +31,24 @@
     clearApproved = false;
   }, { capture: true });
   form.addEventListener('submit', event => { if (!event.defaultPrevented) dirty = false; });
-  clearButton?.addEventListener('click', () => {
+  clearButton?.addEventListener('click', async () => {
     if (confirmation.value !== 'VACIAR' || form.dataset.submitting === 'true') return;
     clearSheet.close(); text.value = ''; dirty = true;
     if (!form.reportValidity()) return;
-    clearApproved = true; form.requestSubmit();
+    clearButton.disabled = true;
+    try { await window.ClinicalWorkflow?.prepare(form); clearApproved = true; form.requestSubmit(); }
+    catch (_) { clearApproved = false; }
+    finally { if (form.dataset.submitting !== 'true') clearButton.disabled = false; }
   });
   const unsavedSheet = document.getElementById('antecedentsUnsavedSheet');
   let pendingURL;
+  const hasUnsaved = () => window.ClinicalWorkflow?.isEnabled(form) ? window.ClinicalWorkflow.hasPending(form) : dirty;
   document.querySelectorAll('a[href]').forEach(link => link.addEventListener('click', event => {
-    if (!dirty || event.ctrlKey || event.metaKey || event.shiftKey || link.target === '_blank') return;
+    if (!hasUnsaved() || event.ctrlKey || event.metaKey || event.shiftKey || link.target === '_blank') return;
     event.preventDefault(); pendingURL = link.href;
     document.querySelectorAll('dialog[open]').forEach(sheet => sheet.close()); unsavedSheet.showModal();
   }));
-  document.getElementById('confirmAntecedentsLeave')?.addEventListener('click', () => { dirty = false; location.assign(pendingURL); });
-  window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
+  document.getElementById('confirmAntecedentsLeave')?.addEventListener('click', () => { dirty = false; window.ClinicalWorkflow?.allowLeave(form); location.assign(pendingURL); });
+  window.addEventListener('beforeunload', event => { if (hasUnsaved()) { event.preventDefault(); event.returnValue = ''; } });
   window.addEventListener('pageshow', () => { clearApproved = false; });
 })();

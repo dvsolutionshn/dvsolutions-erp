@@ -1,5 +1,5 @@
 {% extends "core/erp_base.html" %}
-{% load static %}
+{% load static clinical_workflow %}
 
 {% block title %}Historia clínica completa - {{ paciente.nombre }}{% endblock %}
 {% block header_kicker %}Expediente{% if not erp_access.datos_paciente_limitados %} {{ paciente.expediente_codigo }}{% endif %} {% include "clinica/includes/estado_expediente_historia.html" %}{% endblock %}
@@ -179,6 +179,8 @@
 {% endblock %}
 
 {% block content %}
+{% load clinical_workflow %}{% clinical_workflow_assets %}
+
 <section class="clinical-sheet">
     <header class="summary-clinical-hero" id="resumen-paciente">
         <div class="summary-clinical-top">
@@ -325,6 +327,7 @@
                 <form method="post" action="?seccion=antecedentes#antecedentes-adicionales">
                     {% csrf_token %}
                     <input type="hidden" name="accion" value="guardar_antecedente_adicional">
+{% clinical_workflow antecedente_adicional_form empresa paciente "antecedente" action="guardar_antecedente_adicional" %}
                     {{ antecedente_adicional_form.contenido }}
                     {% for error in antecedente_adicional_form.contenido.errors %}<span class="inline-error">{{ error }}</span>{% endfor %}
                     <div class="additional-history-actions">
@@ -424,6 +427,7 @@
                     <form class="inline-form" method="post" action="#trabajo-{{ tipo.codigo }}">
                         {% csrf_token %}
                         <input type="hidden" name="tipo_historia" value="{{ tipo.codigo }}">
+{% clinical_workflow tipo.form empresa paciente "especialidad" tipo=tipo.codigo %}
                         {% if tipo.form.non_field_errors %}
                         <div class="inline-error">{{ tipo.form.non_field_errors }}</div>
                         {% endif %}
@@ -535,7 +539,7 @@
                     <div class="history-strip">
                         <h5>Historial guardado en {{ tipo.nombre }}</h5>
                         {% for historia in tipo.historias %}
-                        <article class="doctor-note">
+                        <article class="doctor-note" data-clinical-record-model="clinica.historiaclinicaespecialidad" data-clinical-record-id="{{ historia.id }}">
                             <div class="doctor-note-head">
                                 <div>
                                     <h5>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</h5>
@@ -574,6 +578,7 @@
                                 {% csrf_token %}
                                 <input type="hidden" name="accion" value="editar_texto_historia">
                                 <input type="hidden" name="historia_id" value="{{ historia.id }}">
+{% clinical_workflow historia.formulario_texto empresa paciente "especialidad" tipo=historia.tipo instance=historia action="editar_texto_historia" context_key="texto" %}
                                 <textarea name="texto_historia" aria-label="Editar texto de {{ tipo.nombre }}">{% if historia.plan_tratamiento %}{{ historia.plan_tratamiento }}{% else %}{{ historia.observaciones }}{% endif %}</textarea>
                                 <div class="doctor-note-edit-actions">
                                     <button class="inline-edit-btn" type="button" data-edit-cancel="historia-edit-{{ historia.id }}">Cancelar</button>

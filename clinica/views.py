@@ -48,6 +48,8 @@ from contabilidad.services import asegurar_cuenta_contable_cliente
 from facturacion.models import Cliente, Producto
 
 from .autoria import asignar_autoria_clinica, profesional_del_usuario
+from .clinical_workflow import clinical_workflow_view
+from .workflow_forms import TextoHistoriaClinicaForm
 from .forms import (
     AntecedenteAdicionalPacienteForm,
     ANTECEDENTES_FAMILIARES_CHOICES,
@@ -1759,6 +1761,7 @@ def paciente_detalle(request, empresa_slug, paciente_id):
 
 @login_required
 @transaction.atomic
+@clinical_workflow_view
 def completar_historia_clinica_paciente(request, empresa_slug, paciente_id):
     from .mobile_general_history import (
         CAMPOS_HISTORIA_GENERAL_APP, autorizar_historia_general_app, es_historia_general_app, identidad_historia_general_app,
@@ -3137,6 +3140,7 @@ def historias_especialidad(request, empresa_slug, paciente_id):
 
 
 @login_required
+@clinical_workflow_view
 def planes_tratamiento_paciente(request, empresa_slug, paciente_id):
     empresa = _empresa_desde_slug(empresa_slug)
     modo_app = es_planes_app(request, empresa)
@@ -3211,6 +3215,7 @@ def plan_tratamiento_crear_app(request, empresa_slug, paciente_id):
 
 
 @login_required
+@clinical_workflow_view
 def historial_clinico_consolidado(request, empresa_slug, paciente_id):
     from .mobile_clinical_read_scope import validar_historias_lectura_app
     from .preconsulta_respuestas import registro_inicial_sin_historia
@@ -3750,6 +3755,10 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
         if permisos_v2 and not (puede_ver_tipo or puede_editar_tipo or puede_crear_tipo):
             continue
         historias_tipo = [historia for historia in historias if historia.tipo == codigo]
+        for historia in historias_tipo:
+            historia.formulario_texto = TextoHistoriaClinicaForm(initial={
+                "texto_historia": historia.plan_tratamiento or historia.observaciones or "",
+            })
         initial_formulario = {"fecha_atencion": ahora}
         formulario = (
             form_inline
@@ -3922,6 +3931,7 @@ def _conflicto_control_especial(modelo, programa, numeros, sesion=None, *, fase=
 
 
 @login_required
+@clinical_workflow_view
 def registrar_control_especial_desde_historial(request, empresa_slug, paciente_id, tipo):
     """Registra cámara o terapia directamente en el expediente, sin exigir cita."""
     empresa = _empresa_desde_slug(empresa_slug)
@@ -4181,6 +4191,7 @@ def agregar_sesion_terapia_postquirurgica(request, empresa_slug, paciente_id):
 
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
+@clinical_workflow_view
 def crear_historia_especialidad(request, empresa_slug, paciente_id, tipo):
     from .mobile_clinical_read_scope import validar_historias_lectura_app
 
@@ -4446,6 +4457,7 @@ def _volver_nota_enfermeria_finalizada(request, empresa, paciente, historia):
 
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
+@clinical_workflow_view
 def editar_historia_especialidad(request, empresa_slug, paciente_id, historia_id):
     from .mobile_clinical_read_scope import validar_historias_lectura_app
 
