@@ -5,12 +5,13 @@ from urllib.parse import urlsplit
 
 from django import forms
 from django.core.exceptions import PermissionDenied
+from django.core import signing
 from django.http import HttpResponse, HttpResponseRedirect
 from django.test import RequestFactory, TestCase
 from django.urls import resolve, reverse
 
 from core.models import Empresa, EmpresaModulo, Modulo, Usuario
-from .clinical_workflow import build_workflow_config, clinical_workflow_view, draft_endpoint
+from .clinical_workflow import SCOPE_SALT, build_workflow_config, clinical_workflow_view, draft_endpoint
 from .forms import HistoriaClinicaEspecialidadForm
 from .models import BorradorFormularioClinico, ConfirmacionGuardadoClinico, HistoriaClinicaEspecialidad, Paciente
 
@@ -163,3 +164,30 @@ class ClinicalWorkflowBackendTests(TestCase):
         mobile = build_workflow_config(self.request("get", source + "?app=1"), form, self.empresa, dto, "especialidad", tipo="medicina_estetica")
         self.assertIsNotNone(mobile)
         self.assertEqual(config["allowed_fields"], mobile["allowed_fields"])
+
+    def test_nota_breve_no_consume_el_borrador_completo_de_la_especialidad(self):
+        full, _source = self.config()
+        full_scope = signing.loads(full['scope'], salt=SCOPE_SALT)
+        payload = {"scope": full['scope'], "lease": full['bootstrap']['lease'], "revision": 0,
+                   "fields": {"plan_tratamiento": ["Texto completo pendiente"], "estetica_motivo": ["rejuvenecimiento_facial"]}}
+        response = draft_endpoint(self.request('post', full['endpoint'], json.dumps(payload), content_type='application/json'), self.empresa.slug, self.paciente.pk)
+        self.assertEqual(response.status_code, 200)
+        short_url = reverse('clinica_historial_clinico_consolidado', args=[self.empresa.slug, self.paciente.pk]) + '?seccion=plan_tratamiento'
+        short_form = HistoriaClinicaEspecialidadForm(empresa=self.empresa, usuario=self.usuario, paciente=self.paciente,
+                                                    tipo='medicina_estetica', seccion='plan_tratamiento', prefix='historia_medicina_estetica')
+        short = build_workflow_config(self.request('get', short_url), short_form, self.empresa, self.paciente, 'especialidad', tipo='medicina_estetica')
+        self.assertIsNotNone(short)
+        short_scope = signing.loads(short['scope'], salt=SCOPE_SALT)
+        self.assertNotEqual(full_scope['key'], short_scope['key'])
+        self.assertFalse(short['bootstrap']['restored'])
+        self.client.force_login(self.usuario)
+        saved = self.client.post(short_url, {
+            'tipo_historia': 'medicina_estetica', 'historia_medicina_estetica-fecha_atencion': '2026-12-02T12:00',
+            'historia_medicina_estetica-plan_tratamiento': 'Nota breve independiente', 'historia_medicina_estetica-estado': 'borrador',
+            '_clinical_workflow': json.dumps(short['initial_metadata']),
+        })
+        self.assertEqual(saved.status_code, 302)
+        self.assertEqual(resolve(urlsplit(saved['Location']).path).url_name, 'clinica_workflow_success')
+        pending = BorradorFormularioClinico.objects.get(clave=full_scope['key'])
+        self.assertFalse(pending.consumido)
+        self.assertEqual(pending.contenido['plan_tratamiento'], ['Texto completo pendiente'])

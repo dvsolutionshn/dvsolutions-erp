@@ -2,6 +2,7 @@
 from datetime import timedelta
 from urllib.parse import parse_qs, urlencode, urlsplit
 from unittest.mock import patch
+from django.conf import settings
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection
@@ -216,12 +217,15 @@ class MobilePlansIntegrationTests(TestCase):
         other = Empresa.objects.create(nombre="Otra clínica planes", slug="other_mobile_plans", rtn="MPLAN-OTHER", tipo_solucion="clinica", estado_licencia="activa")
         EmpresaModulo.objects.create(empresa=other, modulo=self.modulo)
         self.usuario.empresas_acceso.add(other)
+        # Fuera de las cuatro clínicas se conserva el acceso legado a pacientes.
+        self.asignar_rol(other, granular=False, puede_pacientes=True)
         paciente = Paciente.objects.create(empresa=other, nombre="Paciente otra clínica", expediente_codigo="MPLAN-OTHER")
         app = self.client.get(self.url(other, paciente))
         web = self.client.get(self.url(other, paciente, mobile=False))
         self.assertEqual(app.status_code, web.status_code)
         self.assertTemplateUsed(app, "clinica/planes_tratamiento_paciente.html")
         self.assertTemplateNotUsed(app, "clinica/mobile_plan_list.html")
+        self.assertNotContains(app, "data-clinical-workflow-config")
         with self.assertRaises((PermissionDenied, Http404)):
             self.directo(other, paciente, composer=True)
 
@@ -480,7 +484,7 @@ class MobilePlansIntegrationTests(TestCase):
         self.assertEqual(protected.get(self.url(composer=True)).status_code, 200)
         self.assertIn(protected.post(self.url(), self.datos()).status_code, (302, 403))
         self.assertEqual(self.snapshot(), before)
-        token = protected.cookies["csrftoken"].value
+        token = protected.cookies[settings.CSRF_COOKIE_NAME].value
         self.assertEqual(protected.post(self.url(), self.datos(), HTTP_X_CSRFTOKEN=token).status_code, 302)
         self.client.logout()
         before = self.snapshot()

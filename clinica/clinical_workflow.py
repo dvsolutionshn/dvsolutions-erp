@@ -326,9 +326,14 @@ def build_workflow_config(request, form, empresa, paciente, kind, *, tipo="", in
              "control_context": control_context,
              "program_fingerprint": program_fingerprint,
              "name": KINDS[kind][2]}
-    scope["key"] = _hash({k: scope[k] for k in ("company", "patient", "user", "kind", "tipo", "object")}
-                         | {"context_key": str(context_key or ""), "query": query_context, "context": explicit_context,
-                            "control_context": control_context, "cita": cita_id})
+    key_context = {"context_key": str(context_key or ""), "query": query_context, "context": explicit_context,
+                   "control_context": control_context, "cita": cita_id}
+    # Estos editores crean notas breves independientes. No deben consumir el
+    # borrador completo de la especialidad con respuestas que aquí no aparecen.
+    section = getattr(main_form, "seccion", None)
+    if kind == "especialidad" and section in {"diagnostico", "plan_tratamiento"}:
+        key_context["snapshot_variant"] = section
+    scope["key"] = _hash({k: scope[k] for k in ("company", "patient", "user", "kind", "tipo", "object")} | key_context)
     try:
         _authorize(request, scope)
         row = _draft_queryset(scope, request.user).first()

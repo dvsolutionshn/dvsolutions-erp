@@ -1,6 +1,7 @@
 from copy import deepcopy
 from urllib.parse import parse_qs, urlencode, urlsplit
 from unittest.mock import patch
+from django.conf import settings
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection
@@ -586,5 +587,5 @@ class MobileAntecedentsIntegrationTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("empresa_login", args=[self.empresa.slug]))
         self.assertEqual(self.conteos(), before)
-        token = protected.cookies["csrftoken"].value
+        token = protected.cookies[settings.CSRF_COOKIE_NAME].value
         self.assertEqual(protected.post(self.url(), self.datos(), HTTP_X_CSRFTOKEN=token).status_code, 302)

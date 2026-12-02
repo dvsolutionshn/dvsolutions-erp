@@ -10,6 +10,7 @@ from itertools import count
 import re
 from urllib.parse import parse_qs, urlencode, urlsplit
 from unittest.mock import patch
+from django.conf import settings
 
 from django.apps import apps
 from django.contrib.auth.models import AnonymousUser
@@ -323,7 +324,7 @@ class MobileGeneralHistoryIntegrationTests(TestCase):
         response = self.unchanged(); self.assert_mobile(response); markup = _GeneralHistoryMarkup(response.content.decode())
         controls = [(tag, values) for tag, values in markup.nodes if tag in {"input", "textarea", "select"} and values.get("name")]
         names = {values["name"] for _, values in controls}
-        self.assertEqual(names, set(self.FIELDS)|{"app", "csrfmiddlewaretoken"}); self.assertEqual(len(set(self.FIELDS)), 66)
+        self.assertEqual(names, set(self.FIELDS)|{"app", "csrfmiddlewaretoken", "_clinical_workflow"}); self.assertEqual(len(set(self.FIELDS)), 66)
         for key in (*self.HIDDEN, "app", "csrfmiddlewaretoken"):
             self.assertEqual(len([values for _, values in controls if values["name"] == key]), 1)
         for name in self.FIELDS:
@@ -540,6 +541,6 @@ class MobileGeneralHistoryIntegrationTests(TestCase):
             expected = dict(session_before[session.pk])
             if session.pk == strict.session.session_key: expected[SESSION_EXPIRED_MESSAGE_KEY] = "Vuelve a iniciar sesion para continuar."
             self.assertEqual(session.get_decoded(), expected)
-        strict.cookies["csrftoken"] = "a"*32; before = self.snapshot(); reset_queries()
+        strict.cookies[settings.CSRF_COOKIE_NAME] = "a"*32; before = self.snapshot(); reset_queries()
         with CaptureQueriesContext(connection) as captured: response = strict.post(self.url(), {**self.data(), "csrfmiddlewaretoken": "a"*32, "estado": "completada"})
         self.assertEqual(response.status_code, 403); self.assert_no_writes(captured); self.assertEqual(self.snapshot(), before)

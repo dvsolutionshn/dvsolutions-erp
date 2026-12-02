@@ -1,5 +1,6 @@
 from urllib.parse import parse_qs, urlencode, urlsplit
 from unittest.mock import patch
+from django.conf import settings
 
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, QueryDict
@@ -606,7 +607,7 @@ class MobileControlsIntegrationTests(TestCase):
         self.assertEqual(denied.status_code, 302)
         self.assertEqual(denied.url, reverse("empresa_login", args=[self.empresa.slug]))
         self.assertEqual(self.conteos(), before)
-        token = protected.cookies["csrftoken"].value
+        token = protected.cookies[settings.CSRF_COOKIE_NAME].value
         self.assertEqual(protected.post(self.url(paciente=self.otro_paciente), self.datos(), HTTP_X_CSRFTOKEN=token).status_code, 302)
 
     def test_controls_do_not_write_histories_inventory_recipes_patients_or_appointments(self):
