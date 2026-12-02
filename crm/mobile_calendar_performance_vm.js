@@ -26,8 +26,13 @@ class Element extends Target {
     super(); this.tagName = tag.toUpperCase(); this.attrs = {...attrs}; this.parentElement = parent;
     this.children = []; if (parent) parent.children.push(this);
     const classes = new Set((attrs.class || "").split(/\s+/).filter(Boolean));
-    this.classList = {contains: value => classes.has(value), add: value => classes.add(value),
-      remove: value => classes.delete(value), toggle: (value, force) => {
+    this.classMutations = [];
+    this.classList = {contains: value => classes.has(value), add: value => {
+      this.classMutations.push({operation: "add", value}); classes.add(value);
+    }, remove: value => {
+      this.classMutations.push({operation: "remove", value}); classes.delete(value);
+    }, toggle: (value, force) => {
+        this.classMutations.push({operation: "toggle", value});
         if (force === undefined ? !classes.has(value) : force) classes.add(value); else classes.delete(value);
       }};
     this.pauses = 0; this.loads = 0;
@@ -85,6 +90,9 @@ function gestureEnvironment(payload, missing = "") {
   const navigations = [];
   let throwNavigation = false;
   const location = {origin: "https://testserver"};
+  for (const method of ["reload", "replace", "assign"]) {
+    location[method] = () => { throw new Error("Unexpected reload/alternate navigation: " + method); };
+  }
   Object.defineProperty(location, "href", {get: () => href, set: value => {
     if (throwNavigation) throw new Error("Synthetic navigation failure");
     navigations.push(value); href = value;
@@ -168,6 +176,70 @@ function testGestures(payload) {
   }
 }
 
+function testNativeDateTaps(payload) {
+  let e = gestureEnvironment(payload);
+  const originalHref = e.dayLink.getAttribute("href");
+  e.start(e.dayLink);
+  e.end(e.dayLink, 200, 150);
+  eq(e.strip.classMutations, [], "Stationary date taps must not mutate DOM classes");
+  eq(e.navigations.length, 0, "Native date tap is not replaced by scripted navigation");
+  let click = e.surface.dispatch("click", {target: e.dayLink});
+  ok(!click.prevented && !click.stopped, "First date-link click keeps its native browser action");
+  eq(e.dayLink.getAttribute("href"), originalHref, "Native date URL is unchanged");
+
+  for (const [dx, dy] of [[-47, 0], [47, 3], [0, 11]]) {
+    e = gestureEnvironment(payload);
+    e.start(e.dayLink);
+    e.surface.dispatch("touchmove", {target: e.dayLink, touches: [e.touch(200 + dx, 150 + dy)]});
+    e.end(e.dayLink, 200 + dx, 150 + dy);
+    eq(e.strip.classMutations, [], "Sub-threshold finger drift keeps the strip DOM unchanged");
+    eq(e.navigations.length, 0, "Sub-threshold finger drift does not navigate");
+    click = e.surface.dispatch("click", {target: e.dayLink});
+    ok(!click.prevented && !click.stopped, "Sub-threshold drift still allows first native date click");
+  }
+
+  e = gestureEnvironment(payload);
+  e.start(e.dayLink);
+  e.surface.dispatch("touchmove", {target: e.dayLink, touches: [e.touch(145, 152)]});
+  ok(e.strip.classList.contains("is-dragging"), "Only a qualified horizontal move marks dragging");
+  eq(e.strip.classMutations, [{operation: "add", value: "is-dragging"}], "Swipe has one deliberate drag-class mutation");
+  e.surface.dispatch("touchmove", {target: e.dayLink, touches: [e.touch(140, 151)]});
+  eq(e.strip.classMutations, [{operation: "add", value: "is-dragging"}], "Repeated horizontal moves do not rewrite the drag class");
+  e.end(e.dayLink, 145, 152);
+  eq(e.navigations.length, 1, "A real day-strip swipe still navigates exactly once");
+  eq(e.strip.classMutations.map(item => item.operation), ["add", "remove"], "Real swipe releases its drag class");
+  ok(!e.strip.classList.contains("is-dragging"), "No drag class remains after navigation");
+
+  for (const cancel of ["vertical", "touchcancel"]) {
+    e = gestureEnvironment(payload);
+    e.start(e.dayLink);
+    if (cancel === "vertical") e.surface.dispatch("touchmove", {target: e.dayLink, touches: [e.touch(203, 190)]});
+    else e.surface.dispatch("touchcancel", {target: e.dayLink});
+    e.end(e.dayLink, 200, 150);
+    eq(e.strip.classMutations, [], cancel + " must not mutate classes for an unstarted swipe");
+    eq(e.navigations.length, 0, cancel + " does not navigate");
+    click = e.surface.dispatch("click", {target: e.dayLink});
+    ok(!click.prevented && !click.stopped, cancel + " does not leave a suppressed date-link click");
+  }
+  for (const [target, event] of [["window", "pageshow"], ["window", "pagehide"], ["document", "visibilitychange"]]) {
+    e = gestureEnvironment(payload);
+    e.start(e.dayLink);
+    e[target].dispatch(event);
+    e.end(e.dayLink, 200, 150);
+    eq(e.strip.classMutations, [], event + " does not mutate an untouched date strip");
+    eq(e.navigations.length, 0, event + " does not reload/navigate the current date");
+    click = e.surface.dispatch("click", {target: e.dayLink});
+    ok(!click.prevented && !click.stopped, event + " preserves the first native date-link click");
+  }
+  e = gestureEnvironment(payload);
+  e.start(e.dayLink);
+  e.surface.dispatch("touchmove", {target: e.dayLink, touches: [e.touch(140, 150)]});
+  e.surface.dispatch("touchcancel", {target: e.dayLink});
+  e.end(e.dayLink, 140, 150);
+  eq(e.navigations.length, 0, "Cancelling an actual swipe never navigates");
+  eq(e.strip.classMutations.map(item => item.operation), ["add", "remove"], "Cancelling actual drag releases its class");
+}
+
 function testMedia(payload) {
   const e = contextFor();
   const hiddenPanel = new Element("section", {class: "mobile-app-screen"}, e.root);
@@ -211,5 +283,5 @@ function testMedia(payload) {
   eq(JSON.stringify(draft), draftBefore, "Optional media never alters unsaved clinical/form work");
 }
 
-for (const payload of payloads) { testGestures(payload); testMedia(payload); }
+for (const payload of payloads) { testNativeDateTaps(payload); testGestures(payload); testMedia(payload); }
 process.stdout.write(JSON.stringify({companies: payloads.map(item => item.company), checks, transports: 0}));

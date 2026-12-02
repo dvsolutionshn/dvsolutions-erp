@@ -14,7 +14,9 @@
   var controls = "button,input,select,textarea,summary,[role='button'],[contenteditable]";
 
   function resetGesture() {
-    if (gesture && gesture.strip) gesture.strip.classList.remove("is-dragging");
+    if (gesture && gesture.strip && gesture.strip.classList.contains("is-dragging")) {
+      gesture.strip.classList.remove("is-dragging");
+    }
     gesture = null;
   }
 
@@ -70,7 +72,8 @@
       startedAt: Date.now(),
       strip: strip
     };
-    if (strip) strip.classList.add("is-dragging");
+    // Keep a plain tap completely native. In particular, do not transform its
+    // anchor while the browser is still deciding which element was touched.
   }, {passive: true});
 
   surface.addEventListener("touchmove", function (event) {
@@ -83,7 +86,14 @@
     var dx = event.touches[0].clientX - gesture.x;
     var dy = event.touches[0].clientY - gesture.y;
     // Yield to normal vertical scrolling; do not call preventDefault().
-    if (Math.abs(dy) >= 12 && Math.abs(dy) > Math.abs(dx)) resetGesture();
+    if (Math.abs(dy) >= 12 && Math.abs(dy) > Math.abs(dx)) {
+      resetGesture();
+      return;
+    }
+    if (gesture.strip && Math.abs(dx) >= 48 && Math.abs(dx) >= Math.abs(dy) * 1.15
+        && !gesture.strip.classList.contains("is-dragging")) {
+      gesture.strip.classList.add("is-dragging");
+    }
   }, {passive: true});
 
   surface.addEventListener("touchend", function (event) {
