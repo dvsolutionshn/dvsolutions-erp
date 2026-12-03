@@ -6,7 +6,7 @@
 {% block mobile_back_url %}{{ app_appointment_control_back_url }}{% endblock %}
 {% block mobile_header_description %}<p>{% if mobile_appointment_control_cita %}{{ mobile_appointment_control_cita.display_cliente }}{% else %}{{ fecha_seleccionada|date:'d/m/Y' }}{% endif %}</p>{% endblock %}
 {% block mobile_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'crm/mobile_appointment_controls.css' %}">{% endblock %}
-{% block mobile_scripts %}{{ block.super }}<script src="{% static 'crm/mobile_appointment_controls.js' %}" defer></script>{% endblock %}
+{% block mobile_scripts %}{{ block.super }}<script src="{% static 'crm/mobile_appointment_controls.js' %}?v=cw20261202" defer></script>{% endblock %}
 {% block mobile_content %}{% load clinical_workflow %}{% clinical_workflow_assets %}
 <section class="mi-card mac-date-card" aria-labelledby="appointmentControlDateTitle">
   <h2 id="appointmentControlDateTitle">Citas del día</h2>

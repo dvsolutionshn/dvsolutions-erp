@@ -21,7 +21,8 @@ def clinical_workflow_assets(context):
         return ""
     request._clinical_workflow_assets = True
     return format_html('<link rel="stylesheet" href="{}"><script src="{}" defer></script>',
-                       static("clinica/clinical_workflow.css"), static("clinica/clinical_workflow.js"))
+                       static("clinica/clinical_workflow.css") + "?v=cw20261202",
+                       static("clinica/clinical_workflow.js") + "?v=cw20261202")
 
 
 @register.simple_tag(takes_context=True)

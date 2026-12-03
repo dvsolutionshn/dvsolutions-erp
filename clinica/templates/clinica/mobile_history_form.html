@@ -6,7 +6,7 @@
 {% block mobile_page_title %}{% if bloqueada %}Nota finalizada{% elif historia %}Editar historia{% else %}Nueva historia{% endif %}{% endblock %}
 {% block mobile_header_description %}<p>{{ paciente.nombre }}{% if not erp_access.datos_paciente_limitados %} · {{ paciente.expediente_codigo }}{% endif %}</p>{% endblock %}
 {% block mobile_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'clinica/mobile_histories.css' %}">{% endblock %}
-{% block mobile_scripts %}{{ block.super }}<script src="{% static 'clinica/mobile_histories.js' %}" defer></script>{% endblock %}
+{% block mobile_scripts %}{{ block.super }}<script src="{% static 'clinica/mobile_histories.js' %}?v=cw20261202" defer></script>{% endblock %}
 {% block mobile_content %}
 {% if respuestas_paciente_recibidas %}<section class="mi-card"><h2>Respuestas recibidas del paciente</h2><p class="mi-muted">Historia clínica general y formularios de esta área, conservados por consulta.</p><div class="mp-note-list">{% include "clinica/includes/respuestas_preconsulta_mobile.html" with bloques=respuestas_paciente_recibidas abrir_reciente=True %}</div></section>{% endif %}
 {% if mobile_history_generic_only %}<div class="mi-warning" data-history-generic-only><strong>Edición de los campos del registro</strong><p>Este formulario permite modificar los campos originales del registro y su fecha. Los datos estructurados guardados anteriormente se mantienen sin cambios; no se editan ni se reemplazan desde aquí.</p></div>{% endif %}

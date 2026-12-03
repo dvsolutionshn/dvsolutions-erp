@@ -6,7 +6,7 @@
 {% block mobile_page_title %}{{ mobile_special_history_form.nombre }}{% endblock %}
 {% block mobile_header_description %}<p>{{ paciente.nombre }} · {{ paciente.expediente_codigo }}</p>{% endblock %}
 {% block mobile_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'clinica/mobile_special_histories.css' %}">{% endblock %}
-{% block mobile_scripts %}{{ block.super }}<script src="{% static 'clinica/mobile_special_histories.js' %}" defer></script>{% endblock %}
+{% block mobile_scripts %}{{ block.super }}<script src="{% static 'clinica/mobile_special_histories.js' %}?v=cw20261202" defer></script>{% endblock %}
 {% block mobile_content %}
 <div class="mi-warning"><strong>Nuevo registro del expediente</strong><p>Se guarda un registro nuevo con los mismos campos y validaciones del sistema. No modifica los registros anteriores.</p></div>
 {% if mobile_received_answers or app_patient_answers_url %}<section class="mi-card"><h2>Respuestas recibidas del paciente</h2>{% if mobile_received_answers %}<p class="mi-muted">Información declarada en sus formularios, conservada por consulta.</p><div class="mp-note-list">{% include "clinica/includes/respuestas_preconsulta_mobile.html" with bloques=mobile_received_answers abrir_reciente=True %}</div>{% endif %}{% if app_patient_answers_url %}<a class="mi-link" href="{{ app_patient_answers_url }}">Ver todas las respuestas del paciente</a>{% endif %}</section>{% endif %}

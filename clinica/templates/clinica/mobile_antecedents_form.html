@@ -6,7 +6,7 @@
 {% block mobile_page_title %}Antecedentes adicionales{% endblock %}
 {% block mobile_header_description %}<p>{{ paciente.nombre }} · {{ paciente.expediente_codigo }}</p>{% endblock %}
 {% block mobile_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'clinica/mobile_antecedents.css' %}">{% endblock %}
-{% block mobile_scripts %}{{ block.super }}<script src="{% static 'clinica/mobile_antecedents.js' %}" defer></script>{% endblock %}
+{% block mobile_scripts %}{{ block.super }}<script src="{% static 'clinica/mobile_antecedents.js' %}?v=cw20261202" defer></script>{% endblock %}
 {% block mobile_content %}
 <div class="ma-context-note"><strong>Texto adicional del expediente</strong><p>Actualiza la información en el mismo registro del sistema. Los cambios se conservan en el historial de versiones.</p></div>
 {% if mobile_received_answers or app_patient_answers_url %}<section class="mi-card"><h2>Respuestas recibidas del paciente</h2>{% if mobile_received_answers %}<p class="mi-muted">Antecedentes declarados en sus formularios, conservados por consulta.</p><div class="mp-note-list">{% include "clinica/includes/respuestas_preconsulta_mobile.html" with bloques=mobile_received_answers abrir_reciente=True %}</div>{% endif %}{% if app_patient_answers_url %}<a class="mi-link" href="{{ app_patient_answers_url }}">Ver todas las respuestas del paciente</a>{% endif %}</section>{% endif %}

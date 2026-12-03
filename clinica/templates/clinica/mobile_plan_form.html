@@ -6,7 +6,7 @@
 {% block mobile_back_url %}{{ app_plan_back_url }}{% endblock %}
 {% block mobile_header_description %}<p>{{ paciente.nombre }}{% if not erp_access.datos_paciente_limitados %} · {{ paciente.expediente_codigo }}{% endif %}</p>{% endblock %}
 {% block mobile_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'clinica/mobile_plans.css' %}">{% endblock %}
-{% block mobile_scripts %}{{ block.super }}<script src="{% static 'clinica/mobile_plans.js' %}" defer></script>{% endblock %}
+{% block mobile_scripts %}{{ block.super }}<script src="{% static 'clinica/mobile_plans.js' %}?v=cw20261202" defer></script>{% endblock %}
 {% block mobile_content %}
 <div class="mpl-context-note"><strong>Un nuevo registro del expediente</strong><p>Cada envío agrega un plan independiente con fecha y responsable. Los planes anteriores se conservan; no se reemplazan.</p></div>
 {% if can_create_plan %}<form id="mobilePlanForm" class="mpl-form" method="post" action="{{ app_plan_form_url }}" data-submit-once data-plan-unsaved="{% if form.is_bound %}1{% else %}0{% endif %}">{% csrf_token %}{% clinical_workflow form empresa paciente "plan" post_url=app_plan_form_url %}<input type="hidden" name="app" value="1">{% for field in form.hidden_fields %}{{ field }}{% endfor %}

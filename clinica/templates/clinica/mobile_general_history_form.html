@@ -6,7 +6,7 @@
 {% block mobile_back_url %}{{ app_complete_history_back_url }}{% endblock %}
 {% block mobile_header_description %}<p class="mgh-header-description">{{ paciente.nombre }} · {{ paciente.expediente_codigo }}</p>{% endblock %}
 {% block mobile_head %}<link rel="stylesheet" href="{% static 'clinica/mobile_general_history.css' %}">{% endblock %}
-{% block mobile_scripts %}<script src="{% static 'clinica/mobile_general_history.js' %}" defer></script>{% endblock %}
+{% block mobile_scripts %}<script src="{% static 'clinica/mobile_general_history.js' %}?v=cw20261202" defer></script>{% endblock %}
 {% block mobile_navigation %}
 <nav class="mi-bottom mgh-navigation" aria-label="Navegación de la historia general">
   {% if can_view_patient and app_patient_detail_url %}<a href="{{ app_patient_detail_url }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></svg><span>Paciente</span></a>{% endif %}

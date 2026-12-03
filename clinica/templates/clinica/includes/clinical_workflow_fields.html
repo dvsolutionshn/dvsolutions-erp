@@ -1,5 +1,5 @@
 {% load static %}
-{% if workflow_assets %}<link rel="stylesheet" href="{% static 'clinica/clinical_workflow.css' %}"><script src="{% static 'clinica/clinical_workflow.js' %}" defer></script>{% endif %}
+{% if workflow_assets %}<link rel="stylesheet" href="{% static 'clinica/clinical_workflow.css' %}?v=cw20261202"><script src="{% static 'clinica/clinical_workflow.js' %}?v=cw20261202" defer></script>{% endif %}
 <input type="hidden" name="_clinical_workflow" value="{{ workflow_initial_metadata }}">
 <span data-clinical-workflow-config hidden>{{ workflow_config|json_script }}</span>
 <div class="cw-draft" data-clinical-draft-status data-state="ready">
