@@ -3,6 +3,7 @@
 <html lang="es">
 <head>
 <script src="{% static 'clinica/restricciones_citas.js' %}" defer></script>
+{% include "clinica/includes/patient_document_script.html" %}
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   {% include "crm/includes/appointment_virtual_badge.html" with badge_styles=True %}

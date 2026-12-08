@@ -278,6 +278,7 @@
 {% endblock %}
 
 {% block extra_js %}
+{% include "clinica/includes/patient_document_script.html" %}
 <script>
 (function(){
     const sections = document.querySelectorAll("[data-section-toggle]");

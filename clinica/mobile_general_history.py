@@ -21,7 +21,7 @@ from core.clinical_permissions import EMPRESAS_CLINICAS_CON_ROLES, rol_clinico_g
 # que todavía conserva su Form ni la fotografía del registro de paciente nuevo.
 SECCIONES_HISTORIA_GENERAL_APP = (
     ("generales", "Datos generales", (
-        "nombres", "apellidos", "identidad", "fecha_nacimiento", "sexo", "estado_civil",
+        "nombres", "apellidos", "tipo_id", "identidad", "fecha_nacimiento", "sexo", "estado_civil",
     )),
     ("contacto", "Datos generales de contacto", (
         "correo", "telefono_codigo_area", "telefono", "direccion", "lugar_nacimiento",

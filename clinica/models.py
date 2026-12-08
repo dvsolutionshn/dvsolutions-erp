@@ -127,6 +127,7 @@ class Paciente(models.Model):
         ("cc", "CC Cedula ciudadania"),
         ("dni", "DNI"),
         ("pasaporte", "Pasaporte"),
+        ("residente", "Carné de residente"),
         ("rtn", "RTN"),
         ("otro", "Otro"),
     ]

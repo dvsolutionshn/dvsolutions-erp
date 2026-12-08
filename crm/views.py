@@ -2951,6 +2951,11 @@ def buscar_pacientes_cita(request, empresa_slug):
     ):
         identidad = filtro_identidad_paciente(query)
     if identidad is not None:
+        if any(caracter.isalpha() for caracter in query):
+            por_nombre = Q()
+            for termino in query.split():
+                por_nombre &= Q(nombre__icontains=termino)
+            identidad |= por_nombre
         pacientes = pacientes.filter(identidad)
     else:
         for termino in query.split():

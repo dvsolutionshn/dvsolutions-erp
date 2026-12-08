@@ -49,7 +49,7 @@ class MobileGeneralHistoryIntegrationTests(TestCase):
     ROUTE = "clinica_completar_historia_clinica_paciente"
     PRIVATE = ("GENERAL-PRIVATE-TOKEN", "GENERAL-PRIVATE-PREVIEW", "GENERAL-PRIVATE-AUTHOR", "UNUSED-PRIVATE-JSON")
     GROUPS = (
-        ("nombres", "apellidos", "identidad", "fecha_nacimiento", "sexo", "estado_civil"),
+        ("nombres", "apellidos", "tipo_id", "identidad", "fecha_nacimiento", "sexo", "estado_civil"),
         ("correo", "telefono_codigo_area", "telefono", "direccion", "lugar_nacimiento", "ocupacion", "lugar_trabajo", "informante", "informante_detalle", "contacto_emergencia_completo", "referido_por", "referido_por_detalle"),
         ("motivo_categoria", "procedimientos_interes", "procedimientos_interes_otros"),
         ("funcion_apetito", "funcion_sueno", "funcion_sed", "funcion_miccion", "funcion_evacuaciones"),
@@ -320,11 +320,11 @@ class MobileGeneralHistoryIntegrationTests(TestCase):
             else: self.assertEqual(response.context["form"].data.get(key), value)
         self.token_mock.assert_not_called(); self.assertNotContains(response, "<b>literal</b>")
 
-    def test_native_nine_groups_sixty_visible_six_hidden_exact_original_widgets(self):
+    def test_native_nine_groups_include_document_type_and_preserve_original_widgets(self):
         response = self.unchanged(); self.assert_mobile(response); markup = _GeneralHistoryMarkup(response.content.decode())
         controls = [(tag, values) for tag, values in markup.nodes if tag in {"input", "textarea", "select"} and values.get("name")]
         names = {values["name"] for _, values in controls}
-        self.assertEqual(names, set(self.FIELDS)|{"app", "csrfmiddlewaretoken", "_clinical_workflow"}); self.assertEqual(len(set(self.FIELDS)), 66)
+        self.assertEqual(names, set(self.FIELDS)|{"app", "csrfmiddlewaretoken", "_clinical_workflow"}); self.assertEqual(len(set(self.FIELDS)), 67)
         for key in (*self.HIDDEN, "app", "csrfmiddlewaretoken"):
             self.assertEqual(len([values for _, values in controls if values["name"] == key]), 1)
         for name in self.FIELDS:

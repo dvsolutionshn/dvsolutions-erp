@@ -122,6 +122,7 @@ from .models import (
     asegurar_profesionales_agenda_base,
 )
 from .busqueda_pacientes import filtro_identidad_paciente
+from .services_pacientes import propagar_tipo_documento_paciente
 from .historia_completitud import (
     MENSAJE_HISTORIA_COMPLETA, anotar_estados_historia,
     contexto_estado_historia, historia_general_completada,
@@ -777,7 +778,7 @@ def _secciones_preconsulta_usuario(preconsulta, usuario, empresa):
 def _actualizar_paciente_desde_preconsulta(paciente, form):
     campos_directos = [
         "primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido",
-        "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "direccion",
+        "tipo_id", "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "direccion",
         "lugar_nacimiento", "ocupacion", "contacto_emergencia", "telefono_emergencia",
     ]
     for campo in campos_directos:
@@ -812,7 +813,7 @@ def _actualizar_paciente_desde_preconsulta(paciente, form):
 def _actualizar_paciente_basico_desde_preconsulta(paciente, form, *, identidad_anterior=None):
     campos_directos = [
         "primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido",
-        "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "direccion",
+        "tipo_id", "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "direccion",
         "lugar_nacimiento", "ocupacion", "contacto_emergencia", "telefono_emergencia",
     ]
     for campo in campos_directos:
@@ -842,6 +843,7 @@ def _crear_paciente_desde_formulario_general(
         segundo_nombre=form.cleaned_data.get("segundo_nombre"),
         primer_apellido=form.cleaned_data.get("primer_apellido"),
         segundo_apellido=form.cleaned_data.get("segundo_apellido"),
+        tipo_id=form.cleaned_data.get("tipo_id") or "cc",
         identidad=form.cleaned_data.get("identidad"),
         fecha_nacimiento=form.cleaned_data.get("fecha_nacimiento"),
         sexo=form.cleaned_data.get("sexo") or "no_indicado",
@@ -909,6 +911,7 @@ def _proximo_codigo_expediente(empresa):
 
 
 @transaction.atomic
+@propagar_tipo_documento_paciente
 def _sincronizar_cliente_facturacion_paciente(paciente, *, identidad_anterior=None):
     cliente = paciente.cliente if paciente.cliente_id and paciente.cliente.empresa_id == paciente.empresa_id else None
     identidad = (paciente.identidad or "").strip()
@@ -1136,6 +1139,8 @@ def pacientes(request, empresa_slug):
         puede_buscar_identidad = request.user.tiene_permiso_erp("puede_buscar_pacientes_por_identidad", empresa)
         identidad = filtro_identidad_paciente(q) if puede_buscar_identidad else None
         if identidad is not None:
+            if any(caracter.isalpha() for caracter in q):
+                identidad |= Q(nombre__icontains=q)
             pacientes_lista = pacientes_qs.filter(identidad)
         else:
             if q:
@@ -1237,6 +1242,8 @@ def pacientes_sugerencias(request, empresa_slug):
             filtro_identidad_paciente(q)
             if request.user.tiene_permiso_erp("puede_buscar_pacientes_por_identidad", empresa) else None
         ) or Q(nombre__icontains=q)
+        if any(caracter.isalpha() for caracter in q):
+            filtro |= Q(nombre__icontains=q)
         coincidencias = Paciente.objects.filter(filtro, empresa=empresa, activo=True).order_by(
             "nombre", "id",
         ).values("id", "nombre")[:8] if len(q) >= 2 else []

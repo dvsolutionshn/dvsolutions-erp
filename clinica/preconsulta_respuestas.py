@@ -5,7 +5,7 @@ from .forms import PreconsultaClinicaPublicaForm
 
 CAMPOS_GENERALES_LECTURA = (
     "nombres", "apellidos", "primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido",
-    "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "telefono_codigo_area", "telefono",
+    "tipo_id", "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "telefono_codigo_area", "telefono",
     "direccion", "lugar_nacimiento", "ocupacion", "lugar_trabajo", "informante", "informante_detalle",
     "contacto_emergencia_completo", "contacto_emergencia", "telefono_emergencia", "referido_por", "referido_por_detalle",
     "redes_sociales",

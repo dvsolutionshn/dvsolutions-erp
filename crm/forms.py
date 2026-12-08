@@ -1321,22 +1321,21 @@ class PacienteRapidoCitaForm(forms.ModelForm):
         )
         if self.fields["identidad"].required:
             self.fields["identidad"].error_messages["required"] = "La identidad es obligatoria."
-        self.fields["identidad"].widget.attrs.update({
-            "inputmode": "numeric",
-            "pattern": "[0-9]*",
-            "autocomplete": "off",
-            "placeholder": "Solo números, sin guiones",
-        })
+        from clinica.documentos_identidad import configurar_documento_formulario
+        configurar_documento_formulario(self)
         self.fields["telefono"].widget.attrs.update({"inputmode": "tel"})
         self.fields["whatsapp"].widget.attrs.update({"inputmode": "tel"})
 
+    def clean_tipo_id(self):
+        from clinica.documentos_identidad import tipo_documento_formulario
+        return tipo_documento_formulario(self)
+
     def clean_identidad(self):
-        identidad = (self.cleaned_data.get("identidad") or "").strip()
-        if identidad and not identidad.isdigit():
-            raise forms.ValidationError("El documento solo debe contener números, sin guiones ni espacios.")
+        from clinica.documentos_identidad import validar_documento_formulario
+        identidad = validar_documento_formulario(self, self.cleaned_data.get("identidad"))
         if identidad and self.empresa and Paciente.objects.filter(
             empresa=self.empresa,
-            identidad=identidad,
+            identidad__iexact=identidad,
             activo=True,
         ).exists():
             raise forms.ValidationError("Ya existe un paciente activo con este número de documento.")

@@ -10,6 +10,7 @@ from core.access import manuales_pdf_habilitados
 from core.clinical_permissions import EMPRESAS_CLINICAS_CON_ROLES
 from .widgets_citas import PacienteCitaSelect
 from .autoria import asignar_autoria_clinica
+from .documentos_identidad import configurar_documento_formulario, tipo_documento_formulario, validar_documento_formulario
 
 from .models import (
     AntecedenteAdicionalPaciente,
@@ -210,23 +211,21 @@ class PacienteForm(BaseClinicaForm):
         self.fields["nombre"].required = False
         self.fields["expediente_codigo"].widget.attrs["readonly"] = "readonly"
         self.fields["prefijo_telefono"].widget = forms.Select(choices=CODIGO_AREA_CHOICES)
-        self.fields["identidad"].widget.attrs.update({
-            "inputmode": "numeric",
-            "pattern": "[0-9]*",
-            "autocomplete": "off",
-            "placeholder": "Solo numeros, sin guiones",
-        })
+        configurar_documento_formulario(self)
         prefijo_actual = self.fields["prefijo_telefono"].initial or getattr(self.instance, "prefijo_telefono", "") or "504"
         self.fields["prefijo_telefono"].initial = normalize_phone_prefix(prefijo_actual)
         for field_name in ["primer_nombre", "primer_apellido", "identidad"]:
             self.fields[field_name].required = True
 
+    def clean_tipo_id(self):
+        return tipo_documento_formulario(self)
+
     def clean_identidad(self):
-        identidad = (self.cleaned_data.get("identidad") or "").strip()
-        if identidad and not identidad.isdigit():
-            raise forms.ValidationError("El No. de documento solo debe contener numeros, sin guiones ni espacios.")
-        if identidad and len(identidad) > 20:
-            raise forms.ValidationError("El No. de documento no puede superar 20 digitos.")
+        identidad = validar_documento_formulario(self, self.cleaned_data.get("identidad"))
+        if identidad and self.empresa and Paciente.objects.filter(
+            empresa=self.empresa, identidad__iexact=identidad, activo=True,
+        ).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Ya existe un paciente activo con este número de documento.")
         return identidad
 
     def clean_foto_perfil(self):
@@ -1852,7 +1851,8 @@ class PreconsultaClinicaPublicaForm(forms.ModelForm):
     segundo_nombre = forms.CharField(max_length=80, required=False, widget=forms.HiddenInput())
     primer_apellido = forms.CharField(max_length=80, required=False, widget=forms.HiddenInput())
     segundo_apellido = forms.CharField(max_length=80, required=False, widget=forms.HiddenInput())
-    identidad = forms.CharField(max_length=30, label="Numero de identidad")
+    tipo_id = forms.ChoiceField(choices=Paciente.TIPO_ID_CHOICES, required=False, initial="cc", label="Tipo de documento")
+    identidad = forms.CharField(max_length=30, label="Número de documento")
     fecha_nacimiento = forms.DateField(label="Fecha de nacimiento", widget=forms.DateInput(attrs={"type": "date"}))
     sexo = forms.ChoiceField(
         label="Sexo",
@@ -2063,7 +2063,7 @@ class PreconsultaClinicaPublicaForm(forms.ModelForm):
         model = PreconsultaClinica
         fields = [
             "nombres", "apellidos", "primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido",
-            "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "telefono_codigo_area", "telefono",
+            "tipo_id", "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "telefono_codigo_area", "telefono",
             "direccion", "lugar_nacimiento", "ocupacion", "lugar_trabajo",
             "informante", "informante_detalle", "contacto_emergencia_completo", "contacto_emergencia", "telefono_emergencia",
             "referido_por", "referido_por_detalle",
@@ -2115,7 +2115,7 @@ class PreconsultaClinicaPublicaForm(forms.ModelForm):
 
     CAMPOS_PASOS_INICIALES = {
         "nombres", "apellidos", "primer_nombre", "segundo_nombre",
-        "primer_apellido", "segundo_apellido", "identidad", "fecha_nacimiento",
+        "primer_apellido", "segundo_apellido", "tipo_id", "identidad", "fecha_nacimiento",
         "sexo", "estado_civil", "correo", "telefono_codigo_area", "telefono",
         "direccion", "lugar_nacimiento", "ocupacion", "lugar_trabajo",
         "informante", "informante_detalle", "contacto_emergencia_completo",
@@ -2169,7 +2169,7 @@ class PreconsultaClinicaPublicaForm(forms.ModelForm):
         if paciente and not self.sin_datos_previos and (not self.is_bound or self.omitir_pasos_iniciales):
             for campo in [
                 "primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido",
-                "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "direccion",
+                "tipo_id", "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "direccion",
                 "lugar_nacimiento", "ocupacion", "contacto_emergencia", "telefono_emergencia",
             ]:
                 self.fields[campo].initial = getattr(paciente, campo, None)
@@ -2184,11 +2184,6 @@ class PreconsultaClinicaPublicaForm(forms.ModelForm):
                 parte for parte in [paciente.contacto_emergencia, paciente.telefono_emergencia] if parte
             )
             self.fields["telefono"].initial = paciente.whatsapp or paciente.telefono
-        self.fields["identidad"].widget.attrs.update({
-            "inputmode": "numeric",
-            "pattern": "[0-9]*",
-            "placeholder": "Solo numeros, sin guiones",
-        })
         self.fields["telefono"].widget.attrs.update({
             "inputmode": "tel",
             "placeholder": "Ejemplo: 9999-9999",
@@ -2300,7 +2295,7 @@ class PreconsultaClinicaPublicaForm(forms.ModelForm):
             campos_paciente_nuevo = {
                 "foto_perfil",
                 "nombres", "apellidos", "primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido",
-                "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "telefono_codigo_area", "telefono",
+                "tipo_id", "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "telefono_codigo_area", "telefono",
                 "direccion", "lugar_nacimiento", "ocupacion", "lugar_trabajo",
                 "informante", "informante_detalle", "contacto_emergencia_completo", "contacto_emergencia", "telefono_emergencia",
                 "referido_por", "referido_por_detalle", "consentimiento_datos",
@@ -2346,6 +2341,7 @@ class PreconsultaClinicaPublicaForm(forms.ModelForm):
             if self.is_bound and valores == ["1"]:
                 self._campos_no_aplica.add(nombre)
                 campo.widget.attrs["data-no-aplica-selected"] = "true"
+        configurar_documento_formulario(self)
         if self.negativas_explicitas:
             # Incluso un enlace sin precarga conserva las respuestas antiguas
             # de controles retirados o cuya estructura acaba de cambiar.
@@ -2375,22 +2371,22 @@ class PreconsultaClinicaPublicaForm(forms.ModelForm):
                 campos["conservar"].append(campo)
         return campos
 
+    def clean_tipo_id(self):
+        return tipo_documento_formulario(self)
+
     def clean_identidad(self):
         identidad = (self.cleaned_data.get("identidad") or "").strip()
         if self.omitir_pasos_iniciales and not identidad:
             return (getattr(self.paciente, "identidad", None) or "").strip()
-        if not identidad.isdigit():
-            raise forms.ValidationError("Utilice solamente numeros, sin espacios ni guiones.")
+        identidad = validar_documento_formulario(self, identidad)
         if self.sin_datos_previos:
-            identidad_paciente = "".join(
-                caracter for caracter in (getattr(self.paciente, "identidad", "") or "") if caracter.isdigit()
-            )
-            if identidad_paciente and identidad != identidad_paciente:
-                raise forms.ValidationError("Verifique el número de identidad.")
+            identidad_paciente = (getattr(self.paciente, "identidad", "") or "").strip()
+            if identidad_paciente and identidad.casefold() != identidad_paciente.casefold():
+                raise forms.ValidationError("Verifique el número de documento.")
             return identidad
         if self.empresa and Paciente.objects.filter(
             empresa=self.empresa,
-            identidad=identidad,
+            identidad__iexact=identidad,
             activo=True,
         ).exclude(pk=getattr(self.paciente, "pk", None)).exists():
             raise forms.ValidationError("Este numero de identidad ya pertenece a otro expediente.")
@@ -2587,7 +2583,7 @@ class PreconsultaClinicaPublicaForm(forms.ModelForm):
     def datos_generales_limpios(self):
         campos = [
             "nombres", "apellidos", "primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido",
-            "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "telefono_codigo_area", "telefono",
+            "tipo_id", "identidad", "fecha_nacimiento", "sexo", "estado_civil", "correo", "telefono_codigo_area", "telefono",
             "direccion", "lugar_nacimiento", "ocupacion", "lugar_trabajo",
             "informante", "informante_detalle", "contacto_emergencia_completo", "contacto_emergencia", "telefono_emergencia",
             "referido_por", "referido_por_detalle",
