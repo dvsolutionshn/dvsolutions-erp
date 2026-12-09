@@ -1,4 +1,4 @@
-{% load clinical_workflow %}
+{% load clinical_workflow clinical_authorship %}
 <section class="sheet-panel clinical-form-panel" id="tricopigmentacion">
     <div class="panel-head">
         <div>
@@ -27,7 +27,7 @@
             <h4>Sesiones registradas</h4>
             {% for historia in historias_tricopigmentacion %}
             <details class="integral-record" data-clinical-record-model="clinica.historiaclinicaespecialidad" data-clinical-record-id="{{ historia.id }}">
-                <summary><strong>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</strong><span>{% if historia.profesional %}{{ historia.profesional.nombre }}{% else %}Profesional no indicado{% endif %} · {{ historia.get_estado_display }}</span></summary>
+                <summary><strong>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</strong><span>{{ historia|autor_registro }} · {{ historia.get_estado_display }}</span></summary>
                 <div class="integral-record-body">
                     <div class="record-grid">{% for campo in historia.datos_tricopigmentacion %}<div><span>{{ campo.label }}</span><strong>{{ campo.value }}</strong></div>{% endfor %}</div>
                     {% if historia.evaluacion_clinica %}<div class="record-wide"><span>Evaluación y evolución</span><strong>{{ historia.evaluacion_clinica|linebreaksbr }}</strong></div>{% endif %}

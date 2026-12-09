@@ -1,4 +1,4 @@
-{% load clinical_workflow %}
+{% load clinical_workflow clinical_authorship %}
 <section class="sheet-panel clinical-form-panel" id="examen-fisico">
     <div class="panel-head">
         <div>
@@ -41,7 +41,7 @@
             <h4>Exámenes físicos registrados</h4>
             {% for historia in historias_examen %}
             <details class="integral-record" data-clinical-record-model="clinica.historiaclinicaespecialidad" data-clinical-record-id="{{ historia.id }}">
-                <summary><strong>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</strong><span>{% if historia.profesional %}{{ historia.profesional.nombre }}{% else %}Profesional no indicado{% endif %} · {{ historia.get_estado_display }}</span></summary>
+                <summary><strong>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</strong><span>{{ historia|autor_registro }} · {{ historia.get_estado_display }}</span></summary>
                 <div class="integral-record-body">
                     <div class="record-grid physical-record">{% for campo in historia.examen_registrado %}<div><span>{{ campo.label }}</span><strong>{{ campo.value }}</strong></div>{% endfor %}</div>
                     {% if historia.examen_fisico %}<div class="record-wide"><span>Examen físico</span><strong>{{ historia.examen_fisico|linebreaksbr }}</strong></div>{% endif %}

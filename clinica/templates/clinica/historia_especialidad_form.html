@@ -1,5 +1,5 @@
 {% extends "core/erp_base.html" %}
-{% load static clinical_workflow %}
+{% load static clinical_workflow clinical_authorship %}
 
 {% block title %}{{ titulo }} - {{ paciente.nombre }}{% endblock %}
 {% block header_kicker %}{{ tipo_nombre }}{% if not erp_access.datos_paciente_limitados %} Â· {{ paciente.expediente_codigo }}{% endif %}{% endblock %}
@@ -109,7 +109,7 @@
         <div class="clinical-timeline-grid">
             {% for item in historias_previas %}
             <article class="clinical-timeline-card">
-                <div class="clinical-timeline-date">{{ item.fecha_atencion|date:"d/m/Y H:i" }} <span>{{ item.profesional.nombre|default:"Profesional no indicado" }}</span></div>
+                <div class="clinical-timeline-date">{{ item.fecha_atencion|date:"d/m/Y H:i" }} <span>{{ item|autor_registro }}</span></div>
                 <div class="clinical-timeline-note">{{ item.plan_tratamiento|linebreaksbr }}</div>
             </article>
             {% endfor %}

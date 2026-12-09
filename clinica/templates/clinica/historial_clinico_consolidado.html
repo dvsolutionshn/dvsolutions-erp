@@ -1,5 +1,5 @@
 {% extends "core/erp_base.html" %}
-{% load static clinical_workflow %}
+{% load static clinical_workflow clinical_authorship %}
 
 {% block title %}Historia clínica completa - {{ paciente.nombre }}{% endblock %}
 {% block header_kicker %}Expediente{% if not erp_access.datos_paciente_limitados %} {{ paciente.expediente_codigo }}{% endif %} {% include "clinica/includes/estado_expediente_historia.html" %}{% endblock %}
@@ -544,7 +544,7 @@
                                 <div>
                                     <h5>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</h5>
                                     <div class="doctor-note-meta">
-                                        {% if historia.profesional %}{{ historia.profesional.nombre }}{% else %}Profesional no indicado{% endif %}
+                                        {{ historia|autor_registro }}
                                         · Actualizado {{ historia.fecha_actualizacion|date:"d/m/Y H:i" }}
                                     </div>
                                 </div>

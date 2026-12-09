@@ -1,4 +1,4 @@
-{% load clinical_workflow %}
+{% load clinical_workflow clinical_authorship %}
 <section class="sheet-panel clinical-form-panel" id="funciones-organicas">
     <div class="panel-head">
         <div>
@@ -47,7 +47,7 @@
             <h4>Funciones orgánicas registradas</h4>
             {% for historia in historias_funciones %}
             <details class="integral-record" data-clinical-record-model="clinica.historiaclinicaespecialidad" data-clinical-record-id="{{ historia.id }}">
-                <summary><strong>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</strong><span>{% if historia.profesional %}{{ historia.profesional.nombre }}{% else %}Profesional no indicado{% endif %} · {{ historia.get_estado_display }}</span></summary>
+                <summary><strong>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</strong><span>{{ historia|autor_registro }} · {{ historia.get_estado_display }}</span></summary>
                 <div class="integral-record-body">
                     {% if historia.funciones_generales_registradas %}<div class="record-wide"><span>Funciones generales</span><strong>{{ historia.funciones_generales_registradas }}</strong></div>{% endif %}
                     <div class="record-grid">

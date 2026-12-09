@@ -1,4 +1,5 @@
 {% extends "core/erp_base.html" %}
+{% load clinical_authorship %}
 
 {% block title %}Historia clínica - {{ paciente.nombre }}{% endblock %}
 {% block header_kicker %}Expediente {{ paciente.expediente_codigo }} {% include "clinica/includes/estado_expediente_historia.html" %}{% endblock %}
@@ -128,7 +129,7 @@
                 {% for historia in tipo.historias %}
                 <article class="clinical-note" data-clinical-record-model="clinica.historiaclinicaespecialidad" data-clinical-record-id="{{ historia.id }}">
                     <h4>{{ historia.fecha_atencion|date:"d/m/Y H:i" }} · {{ historia.get_estado_display }}</h4>
-                    <div class="clinical-note-meta">{% if historia.profesional %}{{ historia.profesional.nombre }}{% else %}Profesional no indicado{% endif %} · Actualizado {{ historia.fecha_actualizacion|date:"d/m/Y H:i" }}</div>
+                    <div class="clinical-note-meta">{{ historia|autor_registro }} · Actualizado {{ historia.fecha_actualizacion|date:"d/m/Y H:i" }}</div>
                     <div class="clinical-note-plan">
                         {% if historia.plan_tratamiento %}
                         {{ historia.plan_tratamiento|linebreaksbr }}

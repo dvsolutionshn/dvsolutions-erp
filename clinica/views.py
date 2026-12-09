@@ -1725,7 +1725,7 @@ def paciente_detalle(request, empresa_slug, paciente_id):
         .values("categoria")
         .annotate(total=Count("id"))
     }
-    historias_especialidad = paciente.historias_especialidad.select_related("profesional", "actualizado_por")[:20] if puede_historia else []
+    historias_especialidad = paciente.historias_especialidad.select_related("profesional", "creado_por", "actualizado_por")[:20] if puede_historia else []
     ultima_historia_general = paciente.preconsultas.filter(tipo="general").order_by("-fecha_creacion").first() if puede_historia else None
     historia_clinica_pendiente_doctor = bool(
         ultima_historia_general
@@ -3096,7 +3096,7 @@ def historias_especialidad(request, empresa_slug, paciente_id):
         request, empresa, paciente, paciente.preconsultas.filter(estado="completada"),
         tipo=area_app["codigo"] if area_app else None,
     ) if modo_preconsulta_app else []
-    historias = paciente.historias_especialidad.select_related("profesional", "actualizado_por")
+    historias = paciente.historias_especialidad.select_related("profesional", "creado_por", "actualizado_por")
     preconsultas = paciente.preconsultas.filter(empresa=empresa, estado="completada").select_related("creada_por")
     if rol_clinico_v2(request.user, empresa):
         tipos_permitidos = [
@@ -3595,7 +3595,7 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
         .order_by(F("fecha_completada").desc(nulls_last=True), "-fecha_creacion", "-id")
     ) if puede_ver_formularios_paciente else []
     historias = list(
-        paciente.historias_especialidad.select_related("profesional", "actualizado_por")
+        paciente.historias_especialidad.select_related("profesional", "creado_por", "actualizado_por")
         .order_by("-fecha_atencion", "-id")
     )
     if permisos_v2:
@@ -4423,7 +4423,7 @@ def crear_historia_especialidad(request, empresa_slug, paciente_id, tipo):
             if es_historias_app(request, empresa)
             else paciente.historias_especialidad.filter(tipo=tipo).exclude(plan_tratamiento="")
         )
-        .select_related("profesional", "actualizado_por")
+        .select_related("profesional", "creado_por", "actualizado_por")
         .order_by("-fecha_atencion", "-id")[:12]
         if puede_ver_historia else []
     )
@@ -4561,7 +4561,7 @@ def editar_historia_especialidad(request, empresa_slug, paciente_id, historia_id
             if es_historias_app(request, empresa)
             else paciente.historias_especialidad.filter(tipo=historia.tipo).exclude(plan_tratamiento="")
         )
-        .select_related("profesional", "actualizado_por")
+        .select_related("profesional", "creado_por", "actualizado_por")
         .order_by("-fecha_atencion", "-id")[:12] if puede_ver_historia else []
     )
     clasificaciones_alopecia = (
