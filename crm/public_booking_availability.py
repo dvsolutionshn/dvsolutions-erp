@@ -250,7 +250,7 @@ def _busy(cita, *, start, end, using=DEFAULT_DB_ALIAS):
         row_end = row.cirugia_fin_estimada or row.fecha_hora + timedelta(
             minutes=row.duracion_minutos or getattr(row.servicio_clinico, "duracion_minutos", None) or 30)
         if row_end > start:
-            busy.append({"crm_id": row.pk, "start": row.fecha_hora, "end": row_end, "professional": row.profesional_salud_id,
+            busy.append({"start": row.fecha_hora, "end": row_end, "professional": row.profesional_salud_id,
                          "resource": service_resource(row.servicio_clinico), "strict": row.reprogramada_publicamente})
     # Direct clinical saves can commit before their CRM mirror is synchronized.
     # Include orphans AND divergent mirrors; a consistent mirror is counted once.
@@ -259,7 +259,8 @@ def _busy(cita, *, start, end, using=DEFAULT_DB_ALIAS):
     ).exclude(estado__in=["cancelada", "no_asistio"]).select_related("servicio", "cita_agenda").only(
         "id", "fecha_hora", "profesional_id", "servicio_id", "servicio__id", "servicio__nombre",
         "servicio__categoria", "servicio__duracion_minutos", "cita_agenda__id", "cita_agenda__fecha_hora",
-        "cita_agenda__profesional_salud_id", "cita_agenda__servicio_clinico_id", "cita_agenda__estado",
+        "cita_agenda__empresa_id", "cita_agenda__profesional_salud_id", "cita_agenda__servicio_clinico_id",
+        "cita_agenda__estado",
         "cita_agenda__reprogramada_publicamente", "cita_agenda__duracion_minutos", "cita_agenda__cirugia_fin_estimada",
     )
     if cita.cita_clinica_id:
@@ -271,21 +272,19 @@ def _busy(cita, *, start, end, using=DEFAULT_DB_ALIAS):
             mirror = None
         if mirror and mirror.pk == cita.pk:
             continue
+        if (mirror and mirror.empresa_id == cita.empresa_id and mirror.estado != "cancelada"
+                and mirror.fecha_hora == row.fecha_hora and mirror.profesional_salud_id == row.profesional_id
+                and mirror.servicio_clinico_id == row.servicio_id):
+            # The agenda row already supplies the authoritative range, even when it ended before start.
+            continue
         duration = timedelta(minutes=getattr(row.servicio, "duracion_minutos", None) or 60)
-        if mirror and mirror.servicio_clinico_id == row.servicio_id:
-            mirror_duration = (mirror.cirugia_fin_estimada - mirror.fecha_hora if mirror.cirugia_fin_estimada
-                               else timedelta(minutes=mirror.duracion_minutos or 60))
-            duration = max(duration, mirror_duration)
+        if mirror and mirror.empresa_id == cita.empresa_id and mirror.servicio_clinico_id == row.servicio_id:
+            if mirror.cirugia_fin_estimada:
+                duration = mirror.cirugia_fin_estimada - mirror.fecha_hora
+            else:
+                duration = max(duration, timedelta(minutes=mirror.duracion_minutos or 60))
         row_end = row.fecha_hora + duration
         if row_end > start:
-            consistent = bool(mirror and mirror.estado != "cancelada" and mirror.fecha_hora == row.fecha_hora
-                              and mirror.profesional_salud_id == row.profesional_id
-                              and mirror.servicio_clinico_id == row.servicio_id)
-            if consistent:
-                prior = next((item for item in busy if item.get("crm_id") == mirror.pk), None)
-                if prior:
-                    prior["end"] = max(prior["end"], row_end)
-                    continue
             busy.append({"start": row.fecha_hora, "end": row_end, "professional": row.profesional_id,
                          "resource": service_resource(row.servicio),
                          "strict": bool(mirror and mirror.reprogramada_publicamente)})

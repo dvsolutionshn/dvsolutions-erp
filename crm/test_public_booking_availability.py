@@ -1,5 +1,6 @@
 """Synthetic availability and shared-writer guard tests; no messaging or network."""
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest import skipUnless
 from unittest.mock import patch
 
@@ -275,6 +276,43 @@ class PublicBookingAvailabilityTests(TestCase):
             self.appointment(new_start)
         with self.assertRaises(ValidationError):
             self.appointment(new_start + timedelta(minutes=60))
+
+    def test_staff_can_book_after_saved_end_of_synced_consultation(self):
+        from facturacion.services_clientes_compartidos import suspender_sincronizacion_clientes_compartidos
+        from .forms import CitaClienteForm
+        from .views import _guardar_cita_formulario, _sincronizar_cita_clinica
+
+        self.company.tipo_solucion = "clinica"
+        self.company.save(update_fields=["tipo_solucion"])
+        with suspender_sincronizacion_clientes_compartidos():
+            patients = [Paciente.objects.create(
+                empresa=self.company, nombre=f"Paciente QA {index}",
+                expediente_codigo=f"QA-END-{index}", identidad=f"QA-SAVED-END-{index}",
+            ) for index in range(3)]
+
+        start = timezone.make_aware(datetime(2026, 12, 18, 14, 0))
+        earlier = self.appointment(start, paciente=patients[0], cirugia_fin_estimada=start + timedelta(minutes=15))
+        simultaneous = self.appointment(start, paciente=patients[1], provider=self.second_provider)
+        _sincronizar_cita_clinica(earlier)
+        _sincronizar_cita_clinica(simultaneous)
+
+        data = {
+            "paciente": patients[2].pk, "servicio_clinico": self.service.pk,
+            "fecha_cita": "2026-12-18", "hora_cita": "02:30", "periodo_cita": "PM",
+            "cirugia_hora_fin": "02:45", "cirugia_periodo_fin": "PM", "estado": "pendiente",
+        }
+        other_provider = CitaClienteForm({**data, "profesional_salud": self.second_provider.pk}, empresa=self.company)
+        self.assertFalse(other_provider.is_valid())
+        self.assertIn("Ese horario se cruza", other_provider.errors.as_text())
+
+        form = CitaClienteForm({**data, "profesional_salud": self.provider.pk}, empresa=self.company)
+        self.assertTrue(form.is_valid(), form.errors.as_text())
+        with patch("crm.views._programar_whatsapp_cita"):
+            appointment, _ = _guardar_cita_formulario(SimpleNamespace(user=None), self.company, form)
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.fecha_hora, start + timedelta(minutes=30))
+        self.assertEqual(appointment.cirugia_fin_estimada, start + timedelta(minutes=45))
+        self.assertTrue(clinical_mirror_matches(appointment))
 
     def test_consistent_clinical_mirror_is_counted_once_for_shared_resource(self):
         from facturacion.services_clientes_compartidos import suspender_sincronizacion_clientes_compartidos
