@@ -1,0 +1,78 @@
+{
+  "contract_version": "1.0.0-read-only",
+  "reviewed_at": "2026-12-10",
+  "implementation": "clinica_native_api",
+  "status": "implemented_default_disabled_pending_controlled_activation",
+  "base_path": "/api/clinica/mobile/v1/",
+  "endpoints_registered": true,
+  "endpoints_live": false,
+  "production_connection_enabled": false,
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "feature_flags": {
+    "django": "CLINICA_NATIVE_API_ENABLED defaults false",
+    "flutter": "CLINICA_LIVE_ENABLED=true AND CLINICA_API_ORIGIN=https://approved-origin at build time; default remains disconnected",
+    "activation_note": "Publishing the branch does not deploy/enable the API or distribute an iPhone application."
+  },
+  "authentication": {
+    "audience": "clinica-native-v1",
+    "authorization": "Bearer cln_<32 lowercase alphanumeric Django DB session key>",
+    "session_lifetime_hours": 8,
+    "persistence": "Only clinical-prefixed metadata and Django password-state hash in the existing Session table. No _auth_user_* keys, raw passwords, approval codes or device secrets. No new models/migrations.",
+    "web_cookie_reuse": false,
+    "onix_reuse": false,
+    "browser_transport": "Cookies, Origin/Referer and Sec-Fetch browser headers are rejected. No CORS. HTTPS required; a separate DEBUG-only test flag is never enabled in production.",
+    "per_request": "Current backend user/password state, active/non-retired account, company membership/license, native audience/expiry and approved device gate are rechecked.",
+    "device_headers": {
+      "X-Clinica-Device": "Approved credential for the selected company, exactly43 URL-safe characters.",
+      "X-Clinica-Source-Device": "Separate Hospital Mía credential when the existing central-agenda policy requires it."
+    },
+    "source_policy": "Selected-company and source approvals are separate. Source security versions are captured only after the same user authenticates at login; GET never refreshes them. No own_only fallback. If source policy is inactive, preserve the existing mirror authorization rather than adding owner membership requirements.",
+    "source_failures": "source_authentication_required/source_access_denied/source_device_authorization_required/source_password_change_required affect only the shared-agenda page, not the authorized selected-company patient directory. Selected-company failures remain session-wide.",
+    "throttle": "Existing ERP throttle, segregated by company+HMAC normalized identifier+socket address. Arbitrary forwarded IP headers are not trusted. Review perimeter rate limiting/trusted proxy setup before activation.",
+    "logout": "Explicit POST deletes only the presented clinical-audience session, including after device/password revocation; cannot delete a normal web session.",
+    "native_storage": "Session bearer in RAM only. Device approval secret only in platform protected storage partitioned by origin, normalized login identifier and company; iOS ThisDeviceOnly/non-synchronizable, separate Android namespace/backups disabled. No PHI cache. Username/email aliases are not linked automatically."
+  },
+  "device_dependency": {
+    "production_readonly_verification": "2026-12-10: runtime service path and only these two source hashes were read. No account/data query, policy change or deployment.",
+    "core.device_access": "494d4915e85c7ebb85fe9c48bd82472954780fe1f1c327cea9f6802abcbab88d",
+    "core.device_gate": "6706434478a19bed19fd82e599130f7b2ee188f0dfcb59cd3e7e5e7fe6d045b5",
+    "normalization": "SHA256 UTF-8 source bytes with CRLF normalized to LF; checked together with helper signatures and model fields.",
+    "source_scope": "The reviewed existing policy targets Hospital Mía and Medical Spa. Do not invent device-policy settings for the other two clinics.",
+    "absent_or_changed": "503 device_policy_unavailable, no clinical data. The Git baseline lacks these production-only helpers/schema; they must not be copied from unrelated work or replaced by a permissive stub.",
+    "enrollment": "Optional login device_code consumes only a pre-issued authorization code through the existing service. No auto-approval, new account/permission or password-change flow. A pending password change is rejected before consuming the code."
+  },
+  "response_envelopes": {
+    "success": {"ok": true, "company": {"slug": "hospital_mia", "name": "Hospital Mía", "initial": "H"}, "data": {}, "meta": {}},
+    "list_data": {"items": []},
+    "pagination_meta": {"page": 1, "page_size": 25, "total": 0, "has_more": false, "next_page": null, "projection": "general"},
+    "error": {"ok": false, "code": "permission_denied", "error": "Safe public message"},
+    "error_note": "The error envelope is FLAT. Never display arbitrary server exception text, redirects, SQL errors or HTML. All responses no-store."
+  },
+  "routes": [
+    {"method": "POST", "path": "auth/login/", "body": ["company_slug", "username", "password", "optional:device_credential", "optional:device_code", "optional:device_name"], "response": ["ok", "token", "expires_at", "company", "user{id,display_name}", "companies", "optional:new device_credential"]},
+    {"method": "POST", "path": "auth/logout/", "response": ["ok"]},
+    {"method": "GET", "path": "bootstrap/", "response": ["ok", "company", "user{id,display_name}", "companies", "capabilities{patients_list,patient_detail,agenda_read}"]},
+    {"method": "GET", "path": "patients/", "query": ["q<=200", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta"]},
+    {"method": "GET", "path": "patients/<id>/", "response": ["ok", "company", "data", "meta"]},
+    {"method": "GET", "path": "agenda/", "query": ["date=YYYY-MM-DD", "q<=200", "period=all|past|future", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta{pagination,projection,timezone,selected_date,source_company_slug,search_scope}"]},
+    {"method": "GET", "path": "agenda/<id>/", "response": ["ok", "company", "data", "meta{projection,timezone,source_company_slug}"]}
+  ],
+  "data_projections": {
+    "patient_summary": ["id", "name", "can_view_detail", "record_code only general"],
+    "patient_detail_general": ["id", "name", "record_code", "document_number", "birth_date", "sex", "phone", "whatsapp", "email", "address"],
+    "patient_limits": "Reuse cards_only before limited-data classification, identity-search permission and original general-detail permission. No notes, medical files, restrictions, public tokens or contact fields in a limited directory projection.",
+    "appointment_basic": ["id", "patient_name", "starts_at", "ends_at", "status", "virtual"],
+    "appointment_optional": ["paid/courtesy only when existing read policy allows", "service/professional/service_color/professional_color only with existing clinical-detail authorization"],
+    "missing_fields": "Omitted fields are NOT false, unpaid, zero, empty clinical facts or inferred permissions.",
+    "dates": "Appointment ISO strings are clinic WALL CLOCK without UTC offset; meta.timezone identifies the server clinic timezone. Keep calendar components unchanged on the device. q empty restricts to selected_date; q nonempty searches all dates, with past/future filtering on the server.",
+    "isolation": "Selected-company directory and record IDs; explicit authorized agenda-source projection; foreign/orphaned linked company rows excluded before serializing.",
+    "cost_bounds": "Response/page max50. Other companies use SQL count/slice. Services mirror streams candidates in chunks200 with the existing full Unicode eligibility predicate and retains only page+1; exact total still costs O(candidates), not constant time. Review PostgreSQL server-side cursor/pool configuration."
+  },
+  "not_in_this_block": ["Clinical writes or new/edit patients", "Create/edit/reschedule appointments", "Invoices/PDF/sends", "Inventory writes", "User/role management", "Clinical files/media", "App Store/TestFlight publishing", "Automatic real-device approval", "Unattended production activation"],
+  "activation_requirements": [
+    "Controlled review of actual active release and approved policy/schema, preserving all unpublished changes.",
+    "Explicit activation plan, rollback and HTTPS/proxy configuration; no broad git pull/restart against an unrelated checkout.",
+    "Suppress/redact native API query strings, credentials, tokens and bodies in Nginx/proxy/APM logs before real patient searches. Standard combined access logs expose q names.",
+    "Native signing/build and physical iPhone/Android validation. Windows widget tests do not verify Keychain, UIKit cover or real device authorization UX."
+  ]
+}

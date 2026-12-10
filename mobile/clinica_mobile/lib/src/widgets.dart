@@ -166,6 +166,7 @@ Future<void> showClinicPreview(
   BuildContext context, {
   required String title,
   String message = 'Esta función todavía no está conectada al sistema. La vista previa no guarda cambios ni genera documentos.',
+  bool isPreview = true,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -179,14 +180,19 @@ Future<void> showClinicPreview(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const ClinicStatusChip(
-              label: 'Vista previa · sin guardar',
+            ClinicStatusChip(
+              label: isPreview
+                  ? 'Vista previa · sin guardar'
+                  : 'Adaptación nativa pendiente',
               icon: Icons.info_outline,
             ),
             const SizedBox(height: 16),
             Text(title, style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 12),
-            Text(message, style: const TextStyle(height: 1.5)),
+            Text(
+              isPreview ? message : 'Esta operación no está implementada en el cliente nativo. No se guardan cambios ni se generan documentos.',
+              style: const TextStyle(height: 1.5),
+            ),
             const SizedBox(height: 22),
             SizedBox(
               width: double.infinity,
@@ -202,14 +208,111 @@ Future<void> showClinicPreview(
   );
 }
 
-String clinicTime(DateTime value) {
-  final local = value.toLocal();
+String clinicTime(DateTime value, {bool wallClock = false}) {
+  final local = wallClock ? value : value.toLocal();
   final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
   return '${hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')} ${local.hour < 12 ? 'AM' : 'PM'}';
 }
 
 String clinicShortDate(DateTime value) =>
     '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
+
+class ClinicReadStatus {
+  const ClinicReadStatus({
+    this.loading = false,
+    this.error,
+    this.page,
+    this.total,
+    this.onRetry,
+    this.onNext,
+    this.onPrevious,
+  });
+  final bool loading;
+  final String? error;
+  final int? page;
+  final int? total;
+  final VoidCallback? onRetry;
+  final VoidCallback? onNext;
+  final VoidCallback? onPrevious;
+  bool get ready => !loading && error == null && page != null;
+}
+
+class ClinicReadFeedback extends StatelessWidget {
+  const ClinicReadFeedback({super.key, required this.status});
+  final ClinicReadStatus status;
+  @override
+  Widget build(BuildContext context) {
+    if (status.loading) {
+      return const Padding(
+        padding: EdgeInsets.all(20),
+        child: Column(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 12),
+            Text('Consultando datos…'),
+          ],
+        ),
+      );
+    }
+    if (status.error != null) {
+      return ClinicCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              status.error!,
+              style: const TextStyle(color: ClinicColors.danger, height: 1.5),
+            ),
+            const SizedBox(height: 12),
+            if (status.onRetry != null)
+              OutlinedButton(
+                onPressed: status.onRetry,
+                child: const Text('Volver a intentar'),
+              ),
+          ],
+        ),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+}
+
+class ClinicReadPager extends StatelessWidget {
+  const ClinicReadPager({super.key, required this.status});
+  final ClinicReadStatus status;
+  @override
+  Widget build(BuildContext context) {
+    if (!status.ready) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 18),
+      child: Column(
+        children: [
+          Text(
+            'Página ${status.page} · ${status.total} en total',
+            style: const TextStyle(color: ClinicColors.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 9),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              if (status.onPrevious != null)
+                OutlinedButton(
+                  onPressed: status.onPrevious,
+                  child: const Text('Anterior'),
+                ),
+              if (status.onNext != null)
+                FilledButton(
+                  onPressed: status.onNext,
+                  child: const Text('Ver siguientes'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 String clinicLongDate(DateTime value, {bool withWeekday = true}) {
   const months = [

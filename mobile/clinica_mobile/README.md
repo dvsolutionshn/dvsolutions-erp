@@ -1,4 +1,4 @@
-# Cliente clínico nativo — primera base visual
+# Cliente clínico nativo — acceso y consulta
 
 Proyecto Flutter separado para iOS y Android. No contiene una WebView ni abre
 la PWA para sustituir pantallas. **No es todavía la aplicación clínica completa
@@ -6,21 +6,25 @@ ni una versión apta para uso con pacientes.**
 
 ## Estado real
 
-- Implementado: entrada segura sin credenciales, navegación nativa de muestra,
-  selector de las cuatro empresas, Inicio, directorio ficticio de pacientes y
-  agenda diaria con selección de fecha local y detalle de ejemplo sólo lectura.
+- Implementado: modo offline explícito y modo conectado controlado, login,
+  selección de empresa, permisos actuales, Inicio, pacientes y agenda de sólo
+  lectura con búsqueda, paginación, detalles y fechas locales.
 - Se conserva la paleta y el orden de accesos de la PWA como referencia. No se ha
   certificado paridad visual exacta: faltan pantallas, variantes, tipografía,
   logos y revisión comparativa con la doctora.
 - Los demás módulos muestran su estado pendiente. No emiten facturas, generan
   enlaces, comparten documentos, guardan citas ni alteran existencias.
-- Todos los datos son sintéticos y están en memoria. No hay inicio de sesión,
-  peticiones al servidor, tokens, almacenamiento de pacientes ni telemetría.
-- La PWA, la web, Django, Onix, permisos y producción no se modifican.
+- El modo offline usa exclusivamente datos ficticios. El modo conectado nunca
+  los usa como sustituto de una respuesta real o de un error del servidor.
+- El acceso real exige dos flags de build y la activación revisada de la API.
+  Ambos están desactivados por defecto; publicar la rama no activa producción.
+- La API Django nueva es aditiva. La PWA, web, Onix y operaciones de facturación
+  conservan su código. No se crearon modelos, migraciones, cuentas o permisos.
 
 Empresas de referencia: `hospital_mia`, `medical_spa`, `luque_aestetic` y
-`serviciosmedicos`. Su selector offline no equivale a una autorización. En la
-conexión futura, el servidor deberá resolver pertenencia y permisos por acción.
+`serviciosmedicos`. El selector offline no equivale a una autorización. En modo
+conectado el servidor resuelve pertenencia, licencia, permisos y equipo en cada
+consulta. Cambiar empresa pide un login nuevo; no se retargetea el token.
 
 ## Ejecutar la vista previa
 
@@ -40,11 +44,32 @@ flutter analyze
 flutter test
 ```
 
+Para un entorno HTTPS aprobado que tenga la API instalada y activada (el host
+siguiente es sólo un ejemplo reservado, no el servidor real):
+
+```sh
+flutter run --dart-define=CLINICA_LIVE_ENABLED=true --dart-define=CLINICA_API_ORIGIN=https://clinica.example
+```
+
+No modificar el código para saltar la autorización de equipos. Si se solicita,
+se usa un código preemitido por el administrador mediante el servicio existente.
+La app no copia cookies de Safari ni aprueba equipos automáticamente. Contraseñas
+pendientes se resuelven mediante el flujo existente, no desde este bloque.
+
+El token clínico dura ocho horas y queda sólo en RAM. Sólo la credencial de equipo
+se guarda protegida por plataforma, separada por origen, identificador de login
+normalizado y empresa. No se almacenan contraseñas, pacientes, búsquedas ni PDFs.
+Los alias correo/username no se enlazan automáticamente; usar el mismo identificador
+o el proceso autorizado de código. Logout/expiración invalidan el ámbito; al pasar
+a segundo plano se ocultan datos y se comprueba el acceso antes de volver a mostrarlos.
+
 El destino iOS requiere macOS y Xcode. No se ha compilado ni firmado un IPA en
 este entorno Windows, ni probado esta base en un iPhone físico. Los identificadores
 de paquete, iconos de launcher y firma son de desarrollo, no de publicación.
 Android no configura una firma release; no distribuir un build de prueba como
 si fuera la aplicación de producción. El launcher se identifica como preview.
+Se compiló un APK Android de depuración con la conexión desactivada; no se instaló
+en un teléfono ni se distribuyó como sustituto de la app actual.
 
 ## Contratos y alcance pendiente
 
@@ -52,10 +77,15 @@ si fuera la aplicación de producción. El launcher se identifica como preview.
   identificados en el código de la PWA; todos siguen `pending_native`. Una
   familia agrupa recorridos, no representa una pantalla nativa terminada.
 - [Propuesta de API](docs/api_contract.json): siete contratos iniciales propuestos,
-  **ninguna ruta registrada o habilitada**. No llamar esas URLs como si existieran.
-- [Validación de esta base](docs/validation_report.json): 34 pruebas locales y
+  conservada como documento histórico, no como contrato runtime actual.
+- [Contrato implementado](docs/api_v1_contract.json): siete rutas registradas de
+  acceso y consulta, desactivadas por defecto. No son operaciones clínicas de escritura.
+- [Validación histórica offline](docs/validation_report.json): 34 pruebas locales y
   dos pruebas de renderizado aprobadas, con 32 capturas sintéticas generadas.
   No equivalen a pruebas en teléfonos ni a todas las pantallas terminadas.
+- [Validación de acceso y consulta](docs/validation_connection_report.json):
+  76 pruebas Flutter, 69 de la API, regresiones y una suite aislada de la política
+  real de equipos; detalla el APK de prueba y las limitaciones de iOS y despliegue.
 
 `preview_navigation.dart` contiene únicamente una referencia offline del menú.
 Una prueba compara sus 33 entradas con el inventario para detectar omisiones;
@@ -64,17 +94,24 @@ no se usa para resolver autorizaciones. La herramienta
 local; necesita `FLUTTER_ROOT` y `CLINICA_QA_DIR` definidos. Sus PNG no se publican
 ni se incluyen en el binario.
 
-La primera conexión real necesita adaptadores Django sobre las funciones actuales,
-sin duplicar reglas clínicas, fiscales o de inventario en Dart. Antes de habilitar
-el acceso se debe revisar la política `device_access` del release productivo,
-que no está publicada íntegramente en el commit fuente de este inventario. Una
-API nueva no hereda automáticamente las restricciones de las páginas HTML.
-No reutilizar el piloto ni el login de Onix como acceso clínico.
+Los adaptadores Django reutilizan los modelos, permisos y helpers actuales, sin
+duplicar reglas clínicas, fiscales o de inventario en Dart. Las dos fuentes de
+`device_access` aprobadas se contrastaron con el servidor activo sólo mediante
+lectura de hashes el 10/12/2026. No se consultaron cuentas ni datos clínicos y no
+se desplegó ni activó la API. Dependencias ausentes o distintas bloquean con `503`.
+El Git baseline no contiene esa política no publicada: no copiar trabajo ajeno ni
+sustituirla por un mock para habilitar una instalación. Ver el [README API](../../clinica_native_api/README.md).
 
-También quedan pendientes autenticación/revocación, almacenamiento seguro y
-políticas de respaldo iOS/Android, manejo de archivos protegidos, concurrencia,
-auditoría, recuperación sin repetir escrituras y pruebas por rol en ambas
-plataformas. No habilitar login ni transportar datos clínicos antes de cubrirlos.
+La autenticación, revocación y almacenamiento protegido están implementados y
+probados con datos sintéticos. Faltan la validación física de Keychain/almacenamiento,
+la compilación iOS y las pruebas reales autorizadas. Archivos protegidos, clínica de
+escritura y demás módulos siguen pendientes. No habilitar una distribución real sin
+revisar el logging del proxy: las búsquedas GET no deben registrar nombres de pacientes.
+
+Privacidad nativa: iOS añade una cobertura opaca «Clínica» al pasar a segundo plano.
+Android 33+ excluye capturas de Recientes; Android 24–32 usa `FLAG_SECURE`, que también
+restringe capturas, grabación y pantallas no seguras en primer plano. Las firmas se
+verificaron contra los SDK locales, pero no se afirma una prueba física de estas protecciones.
 
 El orden de migración es acceso/empresa, pacientes y agenda; clínica y documentos
 existentes; productos/inventario y operación; configuración autorizada. Se
@@ -83,7 +120,10 @@ contabilidad ni incorporar el borrado de nota clínica excluido por el usuario.
 
 ## Despliegue
 
-Este bloque sólo añade `mobile/clinica_mobile`. **No requiere comandos en el
-servidor, migraciones ni reinicios.** No reemplazar la PWA actual con esta vista
-previa. Firma iOS, TestFlight y una eventual publicación son etapas posteriores;
-no hay una app publicada en App Store ni se adquirió una membresía.
+Este bloque añade el cliente y `clinica_native_api`, más el registro aditivo de
+URL/flag. No hay migraciones nuevas. Para una conexión real se necesita un despliegue
+revisado que preserve el release activo y configure HTTPS/logging/activación;
+un `git pull` en otro checkout no actualiza necesariamente el servicio. No se ejecutó
+ese despliegue en este bloque ni se reemplazó la app actual. Firma iOS, TestFlight y
+una eventual publicación son etapas posteriores; no hay una app publicada en App Store
+ni se adquirió una membresía.

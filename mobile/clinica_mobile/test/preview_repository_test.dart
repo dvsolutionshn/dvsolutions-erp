@@ -75,7 +75,7 @@ void main() {
   });
 
   test(
-    'El cliente no contiene un navegador ni transporte de negocio oculto',
+    'El cliente no contiene navegador; el modo preview no usa transporte',
     () {
       final sources = Directory('lib')
           .listSync(recursive: true)
@@ -87,11 +87,15 @@ void main() {
         'dart:html',
         'package:webview',
         'package:url_launcher',
-        'package:http',
         'dart:io',
       ]) {
         expect(sources.contains(forbidden), isFalse, reason: forbidden);
       }
+      final preview = File('lib/src/preview_repository.dart')
+          .readAsStringSync();
+      expect(preview.contains('package:http'), isFalse);
+      expect(preview.contains('ClinicalApiClient'), isFalse);
+      expect(preview.contains('ClinicalTransport'), isFalse);
     },
   );
 }

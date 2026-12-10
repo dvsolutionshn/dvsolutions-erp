@@ -4,11 +4,12 @@
   "source_commit": "dc32b75038334bfad844b6ed9709938f3bc273d9",
   "product": "clinica_mobile",
   "pending": true,
-  "status": "proposal_only_not_implemented",
+  "status": "historical_proposal_superseded_by_api_v1_contract",
+  "superseded_by": "api_v1_contract.json",
   "endpoints_live": false,
   "production_connection_enabled": false,
   "proposed_base_path": "/api/clinica/mobile/v1/",
-  "warning": "These are proposed contracts, not registered routes or a working API. The Flutter foundation must not attempt these requests.",
+  "warning": "Historical proposal only. Read api_v1_contract.json for implemented routes and the still-disabled production activation state; do not use this file as the current runtime contract.",
   "scope": {
     "allowed_company_slugs": [
       "hospital_mia",

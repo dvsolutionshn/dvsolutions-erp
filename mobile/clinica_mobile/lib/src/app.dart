@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'models.dart';
+import 'clinical_api.dart';
+import 'clinical_state.dart';
+import 'connected_app.dart';
 import 'preview_repository.dart';
 import 'screens/agenda_screen.dart';
 import 'screens/home_screen.dart';
@@ -10,11 +13,18 @@ import 'screens/functions_screen.dart';
 import 'screens/pending_screen.dart';
 import 'theme.dart';
 
-/// A separate native client. Until the clinical API is approved, the default
-/// entry deliberately collects no credentials and performs no server requests.
+/// Default remains offline. Live mode needs both an explicit HTTPS origin and
+/// the compile-time enable flag; synthetic data is never a network fallback.
 class ClinicNativeApp extends StatefulWidget {
-  const ClinicNativeApp({super.key, this.previewEnabled = false});
+  const ClinicNativeApp({
+    super.key,
+    this.previewEnabled = false,
+    this.config,
+    this.session,
+  });
   final bool previewEnabled;
+  final ClinicalApiConfig? config;
+  final ClinicalSessionController? session;
 
   @override
   State<ClinicNativeApp> createState() => _ClinicNativeAppState();
@@ -22,10 +32,38 @@ class ClinicNativeApp extends StatefulWidget {
 
 class _ClinicNativeAppState extends State<ClinicNativeApp> {
   late bool _preview = widget.previewEnabled;
+  late final ClinicalApiConfig _config;
+  ClinicalSessionController? _session;
+  bool _ownsSession = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _config = widget.config ?? ClinicalApiConfig.fromEnvironment();
+    if (_config.enabled && !_preview) {
+      _session = widget.session;
+      if (_session == null) {
+        _ownsSession = true;
+        _session = ClinicalSessionController(
+          ClinicalApiClient(
+            config: _config,
+            transport: HttpClinicalTransport(),
+            vault: SecureDeviceCredentialVault(),
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_ownsSession) _session?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Clínica · Vista previa',
+    title: _preview || !_config.enabled ? 'Clínica · Vista previa' : 'Clínica',
     debugShowCheckedModeBanner: false,
     theme: buildClinicTheme(),
     locale: const Locale('es'),
@@ -33,6 +71,8 @@ class _ClinicNativeAppState extends State<ClinicNativeApp> {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     home: _preview
         ? const ClinicPreviewShell()
+        : _session != null
+        ? ClinicalConnectedEntry(session: _session!)
         : Scaffold(
             body: SafeArea(
               child: Center(

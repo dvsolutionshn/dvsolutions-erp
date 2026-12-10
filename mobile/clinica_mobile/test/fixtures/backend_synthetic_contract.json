@@ -1,0 +1,766 @@
+{
+  "hospital_mia": {
+    "login": {
+      "ok": true,
+      "expires_at": "2026-12-10T23:29:39.269307+00:00",
+      "company": {
+        "slug": "hospital_mia",
+        "name": "hospital_mia",
+        "initial": "H"
+      },
+      "user": {
+        "id": 1,
+        "display_name": "native-device-example"
+      },
+      "companies": [
+        {
+          "slug": "hospital_mia",
+          "name": "hospital_mia",
+          "initial": "H"
+        },
+        {
+          "slug": "luque_aestetic",
+          "name": "luque_aestetic",
+          "initial": "L"
+        },
+        {
+          "slug": "medical_spa",
+          "name": "medical_spa",
+          "initial": "M"
+        },
+        {
+          "slug": "serviciosmedicos",
+          "name": "serviciosmedicos",
+          "initial": "S"
+        }
+      ],
+      "token": "cln_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "bootstrap": {
+      "ok": true,
+      "company": {
+        "slug": "hospital_mia",
+        "name": "hospital_mia",
+        "initial": "H"
+      },
+      "user": {
+        "id": 1,
+        "display_name": "native-device-example"
+      },
+      "companies": [
+        {
+          "slug": "hospital_mia",
+          "name": "hospital_mia",
+          "initial": "H"
+        },
+        {
+          "slug": "luque_aestetic",
+          "name": "luque_aestetic",
+          "initial": "L"
+        },
+        {
+          "slug": "medical_spa",
+          "name": "medical_spa",
+          "initial": "M"
+        },
+        {
+          "slug": "serviciosmedicos",
+          "name": "serviciosmedicos",
+          "initial": "S"
+        }
+      ],
+      "capabilities": {
+        "patients_list": true,
+        "patient_detail": true,
+        "agenda_read": true
+      }
+    },
+    "patients": {
+      "ok": true,
+      "company": {
+        "slug": "hospital_mia",
+        "name": "hospital_mia",
+        "initial": "H"
+      },
+      "data": {
+        "items": [
+          {
+            "id": 1,
+            "name": "Paciente sintético",
+            "can_view_detail": true,
+            "record_code": "D-0"
+          }
+        ]
+      },
+      "meta": {
+        "page": 1,
+        "page_size": 25,
+        "has_more": false,
+        "next_page": null,
+        "total": 1,
+        "projection": "general"
+      }
+    },
+    "agenda": {
+      "ok": true,
+      "company": {
+        "slug": "hospital_mia",
+        "name": "hospital_mia",
+        "initial": "H"
+      },
+      "data": {
+        "items": [
+          {
+            "id": 1,
+            "patient_name": "Paciente sintético",
+            "starts_at": "2026-12-10T09:29:39",
+            "ends_at": "2026-12-10T10:29:39",
+            "status": "pendiente",
+            "virtual": true,
+            "paid": true,
+            "courtesy": false,
+            "service": "Consulta sintética",
+            "professional": "Dr Luis Gonzales",
+            "service_color": "#2878d0",
+            "professional_color": "#2878d0"
+          }
+        ]
+      },
+      "meta": {
+        "page": 1,
+        "page_size": 25,
+        "has_more": false,
+        "next_page": null,
+        "total": 1,
+        "projection": "clinical",
+        "selected_date": "2026-12-10",
+        "timezone": "America/Tegucigalpa",
+        "source_company_slug": "hospital_mia",
+        "search_scope": "date"
+      }
+    },
+    "patient_detail": {
+      "ok": true,
+      "company": {
+        "slug": "hospital_mia",
+        "name": "hospital_mia",
+        "initial": "H"
+      },
+      "data": {
+        "id": 1,
+        "name": "Paciente sintético",
+        "record_code": "D-0",
+        "document_number": "",
+        "birth_date": null,
+        "sex": "no_indicado",
+        "phone": "",
+        "whatsapp": "",
+        "email": "",
+        "address": ""
+      },
+      "meta": {
+        "projection": "general"
+      }
+    },
+    "appointment_detail": {
+      "ok": true,
+      "company": {
+        "slug": "hospital_mia",
+        "name": "hospital_mia",
+        "initial": "H"
+      },
+      "data": {
+        "id": 1,
+        "patient_name": "Paciente sintético",
+        "starts_at": "2026-12-10T09:29:39",
+        "ends_at": "2026-12-10T10:29:39",
+        "status": "pendiente",
+        "virtual": true,
+        "paid": true,
+        "courtesy": false,
+        "service": "Consulta sintética",
+        "professional": "Dr Luis Gonzales",
+        "service_color": "#2878d0",
+        "professional_color": "#2878d0"
+      },
+      "meta": {
+        "projection": "clinical",
+        "timezone": "America/Tegucigalpa",
+        "source_company_slug": "hospital_mia"
+      }
+    }
+  },
+  "medical_spa": {
+    "login": {
+      "ok": true,
+      "expires_at": "2026-12-10T23:29:39.404568+00:00",
+      "company": {
+        "slug": "medical_spa",
+        "name": "medical_spa",
+        "initial": "M"
+      },
+      "user": {
+        "id": 1,
+        "display_name": "native-device-example"
+      },
+      "companies": [
+        {
+          "slug": "hospital_mia",
+          "name": "hospital_mia",
+          "initial": "H"
+        },
+        {
+          "slug": "luque_aestetic",
+          "name": "luque_aestetic",
+          "initial": "L"
+        },
+        {
+          "slug": "medical_spa",
+          "name": "medical_spa",
+          "initial": "M"
+        },
+        {
+          "slug": "serviciosmedicos",
+          "name": "serviciosmedicos",
+          "initial": "S"
+        }
+      ],
+      "token": "cln_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "bootstrap": {
+      "ok": true,
+      "company": {
+        "slug": "medical_spa",
+        "name": "medical_spa",
+        "initial": "M"
+      },
+      "user": {
+        "id": 1,
+        "display_name": "native-device-example"
+      },
+      "companies": [
+        {
+          "slug": "hospital_mia",
+          "name": "hospital_mia",
+          "initial": "H"
+        },
+        {
+          "slug": "luque_aestetic",
+          "name": "luque_aestetic",
+          "initial": "L"
+        },
+        {
+          "slug": "medical_spa",
+          "name": "medical_spa",
+          "initial": "M"
+        },
+        {
+          "slug": "serviciosmedicos",
+          "name": "serviciosmedicos",
+          "initial": "S"
+        }
+      ],
+      "capabilities": {
+        "patients_list": true,
+        "patient_detail": true,
+        "agenda_read": true
+      }
+    },
+    "patients": {
+      "ok": true,
+      "company": {
+        "slug": "medical_spa",
+        "name": "medical_spa",
+        "initial": "M"
+      },
+      "data": {
+        "items": [
+          {
+            "id": 2,
+            "name": "Paciente sintético",
+            "can_view_detail": true,
+            "record_code": "D-1"
+          }
+        ]
+      },
+      "meta": {
+        "page": 1,
+        "page_size": 25,
+        "has_more": false,
+        "next_page": null,
+        "total": 1,
+        "projection": "general"
+      }
+    },
+    "agenda": {
+      "ok": true,
+      "company": {
+        "slug": "medical_spa",
+        "name": "medical_spa",
+        "initial": "M"
+      },
+      "data": {
+        "items": [
+          {
+            "id": 1,
+            "patient_name": "Paciente sintético",
+            "starts_at": "2026-12-10T09:29:39",
+            "ends_at": "2026-12-10T10:29:39",
+            "status": "pendiente",
+            "virtual": true,
+            "paid": true,
+            "courtesy": false,
+            "service": "Consulta sintética",
+            "professional": "Dr Luis Gonzales",
+            "service_color": "#2878d0",
+            "professional_color": "#2878d0"
+          }
+        ]
+      },
+      "meta": {
+        "page": 1,
+        "page_size": 25,
+        "has_more": false,
+        "next_page": null,
+        "total": 1,
+        "projection": "clinical",
+        "selected_date": "2026-12-10",
+        "timezone": "America/Tegucigalpa",
+        "source_company_slug": "hospital_mia",
+        "search_scope": "date"
+      }
+    },
+    "patient_detail": {
+      "ok": true,
+      "company": {
+        "slug": "medical_spa",
+        "name": "medical_spa",
+        "initial": "M"
+      },
+      "data": {
+        "id": 2,
+        "name": "Paciente sintético",
+        "record_code": "D-1",
+        "document_number": "",
+        "birth_date": null,
+        "sex": "no_indicado",
+        "phone": "",
+        "whatsapp": "",
+        "email": "",
+        "address": ""
+      },
+      "meta": {
+        "projection": "general"
+      }
+    },
+    "appointment_detail": {
+      "ok": true,
+      "company": {
+        "slug": "medical_spa",
+        "name": "medical_spa",
+        "initial": "M"
+      },
+      "data": {
+        "id": 1,
+        "patient_name": "Paciente sintético",
+        "starts_at": "2026-12-10T09:29:39",
+        "ends_at": "2026-12-10T10:29:39",
+        "status": "pendiente",
+        "virtual": true,
+        "paid": true,
+        "courtesy": false,
+        "service": "Consulta sintética",
+        "professional": "Dr Luis Gonzales",
+        "service_color": "#2878d0",
+        "professional_color": "#2878d0"
+      },
+      "meta": {
+        "projection": "clinical",
+        "timezone": "America/Tegucigalpa",
+        "source_company_slug": "hospital_mia"
+      }
+    }
+  },
+  "luque_aestetic": {
+    "login": {
+      "ok": true,
+      "expires_at": "2026-12-10T23:29:39.534959+00:00",
+      "company": {
+        "slug": "luque_aestetic",
+        "name": "luque_aestetic",
+        "initial": "L"
+      },
+      "user": {
+        "id": 1,
+        "display_name": "native-device-example"
+      },
+      "companies": [
+        {
+          "slug": "hospital_mia",
+          "name": "hospital_mia",
+          "initial": "H"
+        },
+        {
+          "slug": "luque_aestetic",
+          "name": "luque_aestetic",
+          "initial": "L"
+        },
+        {
+          "slug": "medical_spa",
+          "name": "medical_spa",
+          "initial": "M"
+        },
+        {
+          "slug": "serviciosmedicos",
+          "name": "serviciosmedicos",
+          "initial": "S"
+        }
+      ],
+      "token": "cln_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "bootstrap": {
+      "ok": true,
+      "company": {
+        "slug": "luque_aestetic",
+        "name": "luque_aestetic",
+        "initial": "L"
+      },
+      "user": {
+        "id": 1,
+        "display_name": "native-device-example"
+      },
+      "companies": [
+        {
+          "slug": "hospital_mia",
+          "name": "hospital_mia",
+          "initial": "H"
+        },
+        {
+          "slug": "luque_aestetic",
+          "name": "luque_aestetic",
+          "initial": "L"
+        },
+        {
+          "slug": "medical_spa",
+          "name": "medical_spa",
+          "initial": "M"
+        },
+        {
+          "slug": "serviciosmedicos",
+          "name": "serviciosmedicos",
+          "initial": "S"
+        }
+      ],
+      "capabilities": {
+        "patients_list": true,
+        "patient_detail": true,
+        "agenda_read": true
+      }
+    },
+    "patients": {
+      "ok": true,
+      "company": {
+        "slug": "luque_aestetic",
+        "name": "luque_aestetic",
+        "initial": "L"
+      },
+      "data": {
+        "items": [
+          {
+            "id": 3,
+            "name": "Paciente sintético",
+            "can_view_detail": true,
+            "record_code": "D-2"
+          }
+        ]
+      },
+      "meta": {
+        "page": 1,
+        "page_size": 25,
+        "has_more": false,
+        "next_page": null,
+        "total": 1,
+        "projection": "general"
+      }
+    },
+    "agenda": {
+      "ok": true,
+      "company": {
+        "slug": "luque_aestetic",
+        "name": "luque_aestetic",
+        "initial": "L"
+      },
+      "data": {
+        "items": [
+          {
+            "id": 1,
+            "patient_name": "Paciente sintético",
+            "starts_at": "2026-12-10T09:29:39",
+            "ends_at": "2026-12-10T10:29:39",
+            "status": "pendiente",
+            "virtual": true,
+            "paid": true,
+            "courtesy": false,
+            "service": "Consulta sintética",
+            "professional": "Dr Luis Gonzales",
+            "service_color": "#2878d0",
+            "professional_color": "#2878d0"
+          }
+        ]
+      },
+      "meta": {
+        "page": 1,
+        "page_size": 25,
+        "has_more": false,
+        "next_page": null,
+        "total": 1,
+        "projection": "clinical",
+        "selected_date": "2026-12-10",
+        "timezone": "America/Tegucigalpa",
+        "source_company_slug": "hospital_mia",
+        "search_scope": "date"
+      }
+    },
+    "patient_detail": {
+      "ok": true,
+      "company": {
+        "slug": "luque_aestetic",
+        "name": "luque_aestetic",
+        "initial": "L"
+      },
+      "data": {
+        "id": 3,
+        "name": "Paciente sintético",
+        "record_code": "D-2",
+        "document_number": "",
+        "birth_date": null,
+        "sex": "no_indicado",
+        "phone": "",
+        "whatsapp": "",
+        "email": "",
+        "address": ""
+      },
+      "meta": {
+        "projection": "general"
+      }
+    },
+    "appointment_detail": {
+      "ok": true,
+      "company": {
+        "slug": "luque_aestetic",
+        "name": "luque_aestetic",
+        "initial": "L"
+      },
+      "data": {
+        "id": 1,
+        "patient_name": "Paciente sintético",
+        "starts_at": "2026-12-10T09:29:39",
+        "ends_at": "2026-12-10T10:29:39",
+        "status": "pendiente",
+        "virtual": true,
+        "paid": true,
+        "courtesy": false,
+        "service": "Consulta sintética",
+        "professional": "Dr Luis Gonzales",
+        "service_color": "#2878d0",
+        "professional_color": "#2878d0"
+      },
+      "meta": {
+        "projection": "clinical",
+        "timezone": "America/Tegucigalpa",
+        "source_company_slug": "hospital_mia"
+      }
+    }
+  },
+  "serviciosmedicos": {
+    "login": {
+      "ok": true,
+      "expires_at": "2026-12-10T23:29:39.650012+00:00",
+      "company": {
+        "slug": "serviciosmedicos",
+        "name": "serviciosmedicos",
+        "initial": "S"
+      },
+      "user": {
+        "id": 1,
+        "display_name": "native-device-example"
+      },
+      "companies": [
+        {
+          "slug": "hospital_mia",
+          "name": "hospital_mia",
+          "initial": "H"
+        },
+        {
+          "slug": "luque_aestetic",
+          "name": "luque_aestetic",
+          "initial": "L"
+        },
+        {
+          "slug": "medical_spa",
+          "name": "medical_spa",
+          "initial": "M"
+        },
+        {
+          "slug": "serviciosmedicos",
+          "name": "serviciosmedicos",
+          "initial": "S"
+        }
+      ],
+      "token": "cln_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "bootstrap": {
+      "ok": true,
+      "company": {
+        "slug": "serviciosmedicos",
+        "name": "serviciosmedicos",
+        "initial": "S"
+      },
+      "user": {
+        "id": 1,
+        "display_name": "native-device-example"
+      },
+      "companies": [
+        {
+          "slug": "hospital_mia",
+          "name": "hospital_mia",
+          "initial": "H"
+        },
+        {
+          "slug": "luque_aestetic",
+          "name": "luque_aestetic",
+          "initial": "L"
+        },
+        {
+          "slug": "medical_spa",
+          "name": "medical_spa",
+          "initial": "M"
+        },
+        {
+          "slug": "serviciosmedicos",
+          "name": "serviciosmedicos",
+          "initial": "S"
+        }
+      ],
+      "capabilities": {
+        "patients_list": true,
+        "patient_detail": true,
+        "agenda_read": true
+      }
+    },
+    "patients": {
+      "ok": true,
+      "company": {
+        "slug": "serviciosmedicos",
+        "name": "serviciosmedicos",
+        "initial": "S"
+      },
+      "data": {
+        "items": [
+          {
+            "id": 4,
+            "name": "Paciente sintético",
+            "can_view_detail": true,
+            "record_code": "D-3"
+          }
+        ]
+      },
+      "meta": {
+        "page": 1,
+        "page_size": 25,
+        "has_more": false,
+        "next_page": null,
+        "total": 1,
+        "projection": "general"
+      }
+    },
+    "agenda": {
+      "ok": true,
+      "company": {
+        "slug": "serviciosmedicos",
+        "name": "serviciosmedicos",
+        "initial": "S"
+      },
+      "data": {
+        "items": [
+          {
+            "id": 1,
+            "patient_name": "Paciente sintético",
+            "starts_at": "2026-12-10T09:29:39",
+            "ends_at": "2026-12-10T10:29:39",
+            "status": "pendiente",
+            "virtual": true,
+            "paid": true,
+            "courtesy": false,
+            "service": "Consulta sintética",
+            "professional": "Dr Luis Gonzales",
+            "service_color": "#2878d0",
+            "professional_color": "#2878d0"
+          }
+        ]
+      },
+      "meta": {
+        "page": 1,
+        "page_size": 25,
+        "has_more": false,
+        "next_page": null,
+        "total": 1,
+        "projection": "clinical",
+        "selected_date": "2026-12-10",
+        "timezone": "America/Tegucigalpa",
+        "source_company_slug": "hospital_mia",
+        "search_scope": "date"
+      }
+    },
+    "patient_detail": {
+      "ok": true,
+      "company": {
+        "slug": "serviciosmedicos",
+        "name": "serviciosmedicos",
+        "initial": "S"
+      },
+      "data": {
+        "id": 4,
+        "name": "Paciente sintético",
+        "record_code": "D-3",
+        "document_number": "",
+        "birth_date": null,
+        "sex": "no_indicado",
+        "phone": "",
+        "whatsapp": "",
+        "email": "",
+        "address": ""
+      },
+      "meta": {
+        "projection": "general"
+      }
+    },
+    "appointment_detail": {
+      "ok": true,
+      "company": {
+        "slug": "serviciosmedicos",
+        "name": "serviciosmedicos",
+        "initial": "S"
+      },
+      "data": {
+        "id": 1,
+        "patient_name": "Paciente sintético",
+        "starts_at": "2026-12-10T09:29:39",
+        "ends_at": "2026-12-10T10:29:39",
+        "status": "pendiente",
+        "virtual": true,
+        "paid": true,
+        "courtesy": false,
+        "service": "Consulta sintética",
+        "professional": "Dr Luis Gonzales",
+        "service_color": "#2878d0",
+        "professional_color": "#2878d0"
+      },
+      "meta": {
+        "projection": "clinical",
+        "timezone": "America/Tegucigalpa",
+        "source_company_slug": "hospital_mia"
+      }
+    }
+  }
+}

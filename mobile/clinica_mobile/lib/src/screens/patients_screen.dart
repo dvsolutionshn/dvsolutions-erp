@@ -1,30 +1,60 @@
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../theme.dart';
+import '../widgets.dart';
 
 class PatientsScreen extends StatefulWidget {
   const PatientsScreen({
     super.key,
     required this.snapshot,
     required this.onBack,
+    this.readStatus,
+    this.onSearch,
+    this.onOpenPatient,
+    this.initialQuery = '',
   });
   final ClinicSnapshot snapshot;
   final VoidCallback onBack;
+  final ClinicReadStatus? readStatus;
+  final ValueChanged<String>? onSearch;
+  final ValueChanged<PatientSummary>? onOpenPatient;
+  final String initialQuery;
   @override
   State<PatientsScreen> createState() => _PatientsScreenState();
 }
 
 class _PatientsScreenState extends State<PatientsScreen> {
-  String _search = '';
+  late String _search;
+  late final TextEditingController _searchController;
+  @override
+  void initState() {
+    super.initState();
+    _search = widget.initialQuery;
+    _searchController = TextEditingController(text: _search);
+  }
+
+  @override
+  void dispose() {
+    _searchController.clear();
+    _searchController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final patients = widget.snapshot.patients
-        .where(
-          (patient) => '${patient.name} ${patient.code}'.toLowerCase().contains(
-            _search.toLowerCase(),
-          ),
-        )
-        .toList();
+    final preview = widget.snapshot.isPreview;
+    final status = widget.readStatus;
+    final patients = preview
+        ? widget.snapshot.patients
+              .where(
+                (patient) => '${patient.name} ${patient.code ?? ''}'
+                    .toLowerCase()
+                    .contains(_search.toLowerCase()),
+              )
+              .toList()
+        : widget.snapshot.patients;
+    final ready = preview || status?.ready == true;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -42,7 +72,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(26),
             gradient: const LinearGradient(
-              colors: [Color(0xFF12324A), Color(0xFF185D68)],
+              colors: [ClinicColors.navy, ClinicColors.navy2],
             ),
           ),
           child: Column(
@@ -82,40 +112,66 @@ class _PatientsScreenState extends State<PatientsScreen> {
         const SizedBox(height: 12),
         TextField(
           key: const Key('patient-search'),
-          onChanged: (value) => setState(() => _search = value),
+          controller: _searchController,
+          maxLength: 100,
+          onChanged: (value) {
+            setState(() => _search = value);
+            widget.onSearch?.call(value);
+          },
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.search),
             hintText: 'Buscar paciente...',
+            counterText: '',
           ),
         ),
         const SizedBox(height: 14),
         Text(
-          '${patients.length} pacientes · Datos ficticios',
-          style: const TextStyle(color: Color(0xFF6E8191)),
+          preview
+              ? '${patients.length} pacientes · Datos ficticios'
+              : status?.ready == true
+              ? '${status!.total} pacientes'
+              : 'Directorio de la empresa activa',
+          style: const TextStyle(color: ClinicColors.muted),
         ),
-        for (final patient in patients)
-          Card(
-            margin: const EdgeInsets.only(top: 12),
-            child: ListTile(
-              contentPadding: const EdgeInsets.all(14),
-              leading: CircleAvatar(
-                backgroundColor: const Color(0xFFE6F6F3),
-                child: Text(patient.name[0]),
+        if (status != null) ClinicReadFeedback(status: status),
+        if (ready)
+          for (final patient in patients)
+            Card(
+              key: ValueKey('patient-card-${patient.id}'),
+              margin: const EdgeInsets.only(top: 12),
+              child: ListTile(
+                contentPadding: const EdgeInsets.all(14),
+                leading: CircleAvatar(
+                  backgroundColor: const Color(0xFFE6F6F3),
+                  child: Text(
+                    patient.name.characters.isEmpty
+                        ? 'P'
+                        : patient.name.characters.first,
+                  ),
+                ),
+                title: Text(
+                  patient.name,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+                subtitle: patient.code == null ? null : Text(patient.code!),
+                trailing:
+                    patient.canViewDetail &&
+                        (preview || widget.onOpenPatient != null)
+                    ? const Icon(Icons.chevron_right)
+                    : null,
+                onTap:
+                    patient.canViewDetail &&
+                        (preview || widget.onOpenPatient != null)
+                    ? () => _open(patient)
+                    : null,
               ),
-              title: Text(
-                patient.name,
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-              subtitle: Text(patient.code),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _showPatient(patient),
             ),
-          ),
-        if (patients.isEmpty)
+        if (ready && patients.isEmpty)
           const Padding(
             padding: EdgeInsets.all(24),
             child: Text('No encontramos pacientes con esos datos.'),
           ),
+        if (status != null) ClinicReadPager(status: status),
         const SizedBox(height: 22),
         FilledButton.icon(
           onPressed: () => _notice('Crear paciente'),
@@ -126,49 +182,48 @@ class _PatientsScreenState extends State<PatientsScreen> {
     );
   }
 
-  void _showPatient(PatientSummary patient) => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (context) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              patient.name,
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22),
-            ),
-            Text(patient.code),
-            const SizedBox(height: 16),
-            const Text(
-              'Ejemplo de ficha nativa. No corresponde a un paciente real.',
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: () => _notice('Editar paciente'),
-              child: const Text('Editar paciente · Pendiente de conexión'),
-            ),
-          ],
+  void _open(PatientSummary patient) {
+    if (!widget.snapshot.isPreview) {
+      widget.onOpenPatient?.call(patient);
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                patient.name,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 22,
+                ),
+              ),
+              if (patient.code != null) Text(patient.code!),
+              const SizedBox(height: 16),
+              const Text(
+                'Ejemplo de ficha nativa. No corresponde a un paciente real.',
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton(
+                onPressed: () => _notice('Editar paciente'),
+                child: const Text('Editar paciente · Pendiente de conexión'),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
-  void _notice(String title) => showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: const Text(
-        'Función inventariada para la adaptación nativa. Esta vista previa no guarda pacientes ni genera enlaces reales.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Entendido'),
-        ),
-      ],
-    ),
+  void _notice(String title) => showClinicPreview(
+    context,
+    title: title,
+    isPreview: widget.snapshot.isPreview,
   );
 }

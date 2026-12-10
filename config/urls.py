@@ -24,6 +24,7 @@ urlpatterns.append(re_path(
 urlpatterns += [
     path('mero/', include('mero.urls')),
     path('api/onix/mobile/v1/', include('onix_mobile.urls')),
+    path('api/clinica/mobile/v1/', include('clinica_native_api.urls')),
     path('formularios/clinica/', include('clinica.public_urls')),
     path('confirmacion/', include('crm.public_urls')),
     path('<slug:empresa_slug>/tecnicentro/', include('tecnicentro.public_urls')),

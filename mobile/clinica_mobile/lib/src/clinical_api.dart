@@ -1,0 +1,847 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+import 'models.dart';
+
+/// No embedded production URL. The preview cannot create an HTTP client.
+class ClinicalApiConfig {
+  const ClinicalApiConfig.disabled() : origin = null;
+  const ClinicalApiConfig._(this.origin);
+  final Uri? origin;
+  bool get enabled => origin != null;
+
+  factory ClinicalApiConfig.fromEnvironment() => ClinicalApiConfig.parse(
+    const String.fromEnvironment('CLINICA_API_ORIGIN'),
+    enabled: const bool.fromEnvironment('CLINICA_LIVE_ENABLED'),
+  );
+
+  factory ClinicalApiConfig.parse(String value, {required bool enabled}) {
+    if (!enabled || kIsWeb) return const ClinicalApiConfig.disabled();
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        (uri.path.isNotEmpty && uri.path != '/')) {
+      return const ClinicalApiConfig.disabled();
+    }
+    return ClinicalApiConfig._(
+      Uri(scheme: 'https', host: uri.host, port: uri.hasPort ? uri.port : null),
+    );
+  }
+
+  Uri endpoint(String path, [Map<String, String> query = const {}]) {
+    if (!enabled ||
+        path.startsWith('/') ||
+        path.contains('..') ||
+        path.contains(':') ||
+        path.contains('?') ||
+        path.contains('#')) {
+      throw const ClinicalFailure('configuration_unavailable');
+    }
+    final uri = origin!.replace(
+      path: '/api/clinica/mobile/v1/$path',
+      queryParameters: query.isEmpty ? null : query,
+    );
+    if (uri.origin != origin!.origin) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return uri;
+  }
+}
+
+class ClinicalFailure implements Exception {
+  const ClinicalFailure(this.code, {this.status = 0, this.retryAfterSeconds});
+  final String code;
+  final int status;
+  final int? retryAfterSeconds;
+  bool get endsSession =>
+      !const {
+        'source_device_authorization_required',
+        'source_password_change_required',
+        'source_access_denied',
+        'source_authentication_required',
+      }.contains(code) &&
+      (status == 401 ||
+          status == 403 ||
+          code == 'security_policy_unavailable' ||
+          code == 'device_policy_unavailable' ||
+          code == 'native_session_unavailable' ||
+          code == 'invalid_response');
+  String get message => switch (code) {
+    'invalid_credentials' => 'No se pudo iniciar sesión con esos datos.',
+    'password_change_required' => 'Tu contraseña debe actualizarse en el sistema. Contactá al administrador; la app no puede omitir este control.',
+    'device_authorization_required' || 'device_revoked' => 'Este dispositivo necesita autorización. Solicitá al administrador el código correspondiente; no se otorgan permisos desde la app.',
+    'source_device_authorization_required' ||
+    'source_password_change_required' ||
+    'source_access_denied' ||
+    'source_authentication_required' => 'Hospital Mía necesita una autorización vigente para consultar esta agenda. Podés seguir usando las secciones autorizadas de tu empresa. Contactá al administrador para autorizar el acceso de origen.',
+    'security_policy_unavailable' ||
+    'device_policy_unavailable' ||
+    'native_session_unavailable' => 'La política de acceso no está disponible. No se cargaron datos clínicos.',
+    'configuration_unavailable' =>
+      'La conexión clínica no está habilitada en esta instalación.',
+    'secure_storage_unavailable' => 'No se pudo acceder al almacenamiento protegido del dispositivo. No se abrirá la sesión clínica.',
+    'rate_limited' || 'login_throttled' =>
+      'Hay demasiados intentos. Esperá antes de volver a intentar.',
+    'authentication_required' ||
+    'session_expired' => 'La sesión terminó. Volvé a ingresar para continuar.',
+    'access_denied' || 'permission_denied' => 'El acceso ya no está autorizado. Los datos de la sesión se quitaron de la pantalla.',
+    'not_found' => 'El registro no está disponible para esta sesión.',
+    'invalid_request' => 'Revisá los datos de la consulta.',
+    'network_unavailable' => 'No se pudo conectar. Podés volver a intentar; no se mostraron datos de otra consulta.',
+    'invalid_response' =>
+      'La respuesta del servicio no es válida. No se cargaron datos clínicos.',
+    'cancelled' => 'La operación se canceló.',
+    _ =>
+      'El servicio clínico no está disponible. Intentá nuevamente más tarde.',
+  };
+
+  @override
+  String toString() => 'ClinicalFailure(status: $status)';
+}
+
+class ClinicalRequest {
+  const ClinicalRequest(this.method, this.uri, this.headers, this.body);
+  final String method;
+  final Uri uri;
+  final Map<String, String> headers;
+  final String? body;
+  // Intentionally no body/header/URL toString implementation.
+}
+
+class ClinicalResponse {
+  const ClinicalResponse(this.status, this.headers, this.bytes);
+  final int status;
+  final Map<String, String> headers;
+  final List<int> bytes;
+}
+
+abstract interface class ClinicalTransport {
+  Future<ClinicalResponse> send(ClinicalRequest request);
+}
+
+class HttpClinicalTransport implements ClinicalTransport {
+  HttpClinicalTransport({http.Client Function()? clientFactory})
+    : _clientFactory = clientFactory ?? http.Client.new;
+  final http.Client Function() _clientFactory;
+  static const maximumBytes = 1024 * 1024;
+
+  @override
+  Future<ClinicalResponse> send(ClinicalRequest request) async {
+    final client = _clientFactory();
+    try {
+      return await (() async {
+        final outgoing = http.Request(request.method, request.uri)
+          ..followRedirects = false
+          ..headers.addAll(request.headers);
+        if (request.body != null) outgoing.body = request.body!;
+        final incoming = await client.send(outgoing);
+        if (incoming.contentLength != null &&
+            incoming.contentLength! > maximumBytes) {
+          throw const ClinicalFailure('invalid_response');
+        }
+        final bytes = <int>[];
+        await for (final chunk in incoming.stream) {
+          if (bytes.length + chunk.length > maximumBytes) {
+            throw const ClinicalFailure('invalid_response');
+          }
+          bytes.addAll(chunk);
+        }
+        return ClinicalResponse(incoming.statusCode, incoming.headers, bytes);
+      })().timeout(const Duration(seconds: 15));
+    } on ClinicalFailure {
+      rethrow;
+    } catch (_) {
+      throw const ClinicalFailure('network_unavailable');
+    } finally {
+      client.close();
+    }
+  }
+}
+
+abstract interface class DeviceCredentialVault {
+  Future<String?> read(Uri origin, String username, String company);
+  Future<void> write(Uri origin, String username, String company, String value);
+}
+
+class SecureDeviceCredentialVault implements DeviceCredentialVault {
+  SecureDeviceCredentialVault({FlutterSecureStorage? storage})
+    : _storage =
+          storage ??
+          const FlutterSecureStorage(
+            aOptions: AndroidOptions(
+              storageNamespace: 'clinica_native_device_v1',
+              resetOnError: false,
+              migrateWithBackup: false,
+            ),
+            iOptions: IOSOptions(
+              accountName: 'clinica_native_device_v1',
+              accessibility: KeychainAccessibility.unlocked_this_device,
+              synchronizable: false,
+            ),
+          );
+  final FlutterSecureStorage _storage;
+
+  String _key(Uri origin, String username, String company) {
+    final account = sha256.convert(
+      utf8.encode('${origin.origin}\u0000${username.trim().toLowerCase()}'),
+    );
+    return 'clinica.device.v1.$account.$company';
+  }
+
+  @override
+  Future<String?> read(Uri origin, String username, String company) async {
+    try {
+      return await _storage.read(key: _key(origin, username, company));
+    } catch (_) {
+      throw const ClinicalFailure('secure_storage_unavailable');
+    }
+  }
+
+  @override
+  Future<void> write(
+    Uri origin,
+    String username,
+    String company,
+    String value,
+  ) async {
+    try {
+      await _storage.write(key: _key(origin, username, company), value: value);
+    } catch (_) {
+      throw const ClinicalFailure('secure_storage_unavailable');
+    }
+  }
+}
+
+class ClinicalCapabilities {
+  const ClinicalCapabilities({
+    required this.patientsList,
+    required this.patientDetail,
+    required this.agendaRead,
+  });
+  final bool patientsList;
+  final bool patientDetail;
+  final bool agendaRead;
+}
+
+class ClinicalBootstrap {
+  const ClinicalBootstrap({
+    required this.company,
+    required this.userName,
+    required this.companies,
+    required this.capabilities,
+  });
+  final ClinicCompany company;
+  final String userName;
+  final List<ClinicCompany> companies;
+  final ClinicalCapabilities capabilities;
+}
+
+class ClinicalPage<T> {
+  const ClinicalPage({
+    required this.items,
+    required this.page,
+    required this.pageSize,
+    required this.total,
+    required this.hasMore,
+    required this.nextPage,
+    this.timezone,
+    this.selectedDate,
+    this.sourceCompany,
+  });
+  final List<T> items;
+  final int page;
+  final int pageSize;
+  final int total;
+  final bool hasMore;
+  final int? nextPage;
+  final String? timezone;
+  final String? selectedDate;
+  final String? sourceCompany;
+}
+
+class ClinicalLoginGrant {
+  ClinicalLoginGrant._(
+    this._token,
+    this.expiresAt,
+    this.company,
+    this._device,
+    this._source,
+    this._origin,
+  );
+  final String _token;
+  final DateTime expiresAt;
+  final ClinicCompany company;
+  final String? _device;
+  final String? _source;
+  final String _origin;
+}
+
+class ClinicalApiClient {
+  ClinicalApiClient({
+    required this.config,
+    required this.transport,
+    required this.vault,
+    DateTime Function()? now,
+  }) : now = now ?? DateTime.now;
+  final ClinicalApiConfig config;
+  final ClinicalTransport transport;
+  final DeviceCredentialVault vault;
+  final DateTime Function() now;
+  ClinicalLoginGrant? _session;
+  bool get hasSession => _session != null;
+  DateTime? get expiresAt => _session?.expiresAt;
+  ClinicCompany? get company => _session?.company;
+  void clearSession() {
+    _session = null;
+  }
+
+  void clearSourceContext() {
+    final current = _session;
+    if (current != null) {
+      _session = ClinicalLoginGrant._(
+        current._token,
+        current.expiresAt,
+        current.company,
+        current._device,
+        null,
+        current._origin,
+      );
+    }
+  }
+
+  Future<ClinicalLoginGrant> login({
+    required String company,
+    required String username,
+    required String password,
+    String deviceCode = '',
+    String deviceName = 'App clínica nativa',
+    required bool Function() isCurrent,
+  }) async {
+    if (!config.enabled || !_allowed(company)) {
+      throw const ClinicalFailure('configuration_unavailable');
+    }
+    final account = username.trim();
+    if (account.isEmpty ||
+        password.isEmpty ||
+        account.length > 254 ||
+        password.length > 4096 ||
+        deviceCode.length > 256 ||
+        deviceName.length > 120) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    final device = await vault.read(config.origin!, account, company);
+    final source = company == 'hospital_mia'
+        ? device
+        : await vault.read(config.origin!, account, 'hospital_mia');
+    if (!isCurrent()) throw const ClinicalFailure('cancelled');
+    if ((device != null && !_credential(device)) ||
+        (source != null && !_credential(source))) {
+      throw const ClinicalFailure('secure_storage_unavailable');
+    }
+    final result = await _request(
+      'POST',
+      'auth/login/',
+      body: {
+        'company_slug': company,
+        'username': account,
+        'password': password,
+        'device_credential': ?device,
+        'source_device_credential': ?source,
+        if (deviceCode.trim().isNotEmpty) 'device_code': deviceCode.trim(),
+        'device_name': deviceName,
+      },
+      expectedCompany: company,
+    );
+    final token = _string(result, 'token');
+    final expiry = DateTime.tryParse(_string(result, 'expires_at'));
+    if (!RegExp(r'^cln_[a-z0-9]{32}$').hasMatch(token) ||
+        expiry == null ||
+        !expiry.isUtc ||
+        !expiry.isAfter(now().toUtc())) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    _userName(result);
+    final returnedCompany = _company(result['company']);
+    _companies(result, returnedCompany.slug);
+    String? issuedDevice;
+    if (result.containsKey('device_credential')) {
+      issuedDevice = _string(result, 'device_credential');
+      if (!_credential(issuedDevice)) {
+        throw const ClinicalFailure('invalid_response');
+      }
+    }
+    final grant = ClinicalLoginGrant._(
+      token,
+      expiry,
+      returnedCompany,
+      issuedDevice ?? device,
+      company == 'hospital_mia' ? issuedDevice ?? source : source,
+      config.origin!.origin,
+    );
+    if (issuedDevice != null && isCurrent()) {
+      try {
+        await vault.write(config.origin!, account, company, issuedDevice);
+      } catch (_) {
+        await revokeGrant(grant);
+        throw const ClinicalFailure('secure_storage_unavailable');
+      }
+    }
+    return grant;
+  }
+
+  void activate(ClinicalLoginGrant grant) {
+    if (!config.enabled ||
+        grant._origin != config.origin!.origin ||
+        !grant.expiresAt.isAfter(now().toUtc())) {
+      throw const ClinicalFailure('session_expired', status: 401);
+    }
+    _session = grant;
+  }
+
+  Future<void> revokeGrant(ClinicalLoginGrant grant) async {
+    try {
+      await _request(
+        'POST',
+        'auth/logout/',
+        headers: _headers(grant),
+        expectedCompany: null,
+      );
+    } catch (_) {
+      /* Local logout is unconditional; never retry a POST. */
+    }
+  }
+
+  Future<void> logout() async {
+    final previous = _session;
+    clearSession();
+    if (previous != null) await revokeGrant(previous);
+  }
+
+  Future<ClinicalBootstrap> bootstrap() async {
+    final scope = _active();
+    final json = await _request(
+      'GET',
+      'bootstrap/',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+    );
+    final caps = _object(json['capabilities']);
+    return ClinicalBootstrap(
+      company: _company(json['company']),
+      userName: _userName(json),
+      companies: _companies(json, scope.company.slug),
+      capabilities: ClinicalCapabilities(
+        patientsList: _capability(caps, 'patients_list'),
+        patientDetail: _capability(caps, 'patient_detail'),
+        agendaRead: _capability(caps, 'agenda_read'),
+      ),
+    );
+  }
+
+  Future<ClinicalPage<PatientSummary>> patients({
+    String query = '',
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    final scope = _active();
+    final json = await _request(
+      'GET',
+      'patients/',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+      query: _query(query, page, pageSize),
+    );
+    final parsed = _page<PatientSummary>(
+      json,
+      (item) => PatientSummary(
+        id: _id(item),
+        name: _string(item, 'name'),
+        code: _optionalString(item, 'record_code'),
+        canViewDetail: _boolean(item, 'can_view_detail'),
+      ),
+    );
+    if (parsed.page != page || parsed.pageSize != pageSize) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return parsed;
+  }
+
+  Future<Map<String, dynamic>> patientDetail(String id) async {
+    final scope = _active();
+    _validateId(id);
+    final json = await _request(
+      'GET',
+      'patients/$id/',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+    );
+    final data = _object(json['data']);
+    if (_id(data) != id) throw const ClinicalFailure('invalid_response');
+    _string(data, 'name');
+    const fields = {
+      'id',
+      'name',
+      'record_code',
+      'document_number',
+      'birth_date',
+      'sex',
+      'phone',
+      'whatsapp',
+      'email',
+      'address',
+    };
+    final projected = <String, dynamic>{};
+    for (final entry in data.entries) {
+      if (fields.contains(entry.key)) {
+        if (entry.key != 'id' &&
+            entry.value != null &&
+            entry.value is! String) {
+          throw const ClinicalFailure('invalid_response');
+        }
+        projected[entry.key] = entry.value;
+      }
+    }
+    return Map.unmodifiable(projected);
+  }
+
+  Future<ClinicalPage<AppointmentSummary>> agenda({
+    required String date,
+    String query = '',
+    String period = 'all',
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    final scope = _active();
+    _day(date);
+    if (!{'all', 'past', 'future'}.contains(period)) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    final json = await _request(
+      'GET',
+      'agenda/',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+      query: {..._query(query, page, pageSize), 'date': date, 'period': period},
+    );
+    final parsed = _page(json, _appointment);
+    if (parsed.selectedDate != date ||
+        parsed.timezone == null ||
+        parsed.sourceCompany == null ||
+        !{scope.company.slug, 'hospital_mia'}.contains(parsed.sourceCompany) ||
+        parsed.page != page ||
+        parsed.pageSize != pageSize ||
+        (query.trim().isEmpty &&
+            parsed.items.any(
+              (item) => clinicDate(item.displayStart) != date,
+            ))) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return parsed;
+  }
+
+  Future<AppointmentSummary> appointmentDetail(String id) async {
+    final scope = _active();
+    _validateId(id);
+    final json = await _request(
+      'GET',
+      'agenda/$id/',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+    );
+    final appointment = _appointment(_object(json['data']));
+    if (appointment.id != id) throw const ClinicalFailure('invalid_response');
+    return appointment;
+  }
+
+  ClinicalLoginGrant _active() {
+    final session = _session;
+    if (session == null || !session.expiresAt.isAfter(now().toUtc())) {
+      throw const ClinicalFailure('session_expired', status: 401);
+    }
+    return session;
+  }
+
+  Map<String, String> _headers(ClinicalLoginGrant grant) => {
+    'Authorization': 'Bearer ${grant._token}',
+    if (grant._device != null) 'X-Clinica-Device': grant._device,
+    if (grant._source != null && grant.company.slug != 'hospital_mia')
+      'X-Clinica-Source-Device': grant._source,
+  };
+
+  Map<String, String> _query(String query, int page, int pageSize) {
+    if (query.runes.length > 100 || page < 1 || pageSize < 1 || pageSize > 50) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    return {'q': query, 'page': '$page', 'page_size': '$pageSize'};
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, String> headers = const {},
+    Map<String, dynamic>? body,
+    Map<String, String> query = const {},
+    String? expectedCompany,
+  }) async {
+    final uri = config.endpoint(path, query);
+    ClinicalResponse response;
+    try {
+      response = await transport.send(
+        ClinicalRequest(method, uri, {
+          'Accept': 'application/json',
+          if (body != null) 'Content-Type': 'application/json; charset=utf-8',
+          ...headers,
+        }, body == null ? null : jsonEncode(body)),
+      );
+    } on ClinicalFailure {
+      rethrow;
+    } catch (_) {
+      throw const ClinicalFailure('network_unavailable');
+    }
+    if (response.status >= 300 && response.status < 400 ||
+        response.bytes.length > HttpClinicalTransport.maximumBytes) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    if ((response.headers['content-type'] ?? '')
+            .split(';')
+            .first
+            .trim()
+            .toLowerCase() !=
+        'application/json') {
+      throw const ClinicalFailure('invalid_response');
+    }
+    Map<String, dynamic> json;
+    try {
+      json = _object(jsonDecode(utf8.decode(response.bytes)));
+    } catch (_) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    if (response.status < 200 || response.status >= 300 || json['ok'] != true) {
+      const known = {
+        'invalid_credentials',
+        'password_change_required',
+        'device_authorization_required',
+        'source_device_authorization_required',
+        'source_password_change_required',
+        'source_access_denied',
+        'source_authentication_required',
+        'device_revoked',
+        'security_policy_unavailable',
+        'device_policy_unavailable',
+        'native_session_unavailable',
+        'login_throttled',
+        'rate_limited',
+        'authentication_required',
+        'session_expired',
+        'access_denied',
+        'permission_denied',
+        'not_found',
+        'invalid_request',
+      };
+      final raw = json['code'];
+      final code = raw is String && known.contains(raw)
+          ? raw
+          : switch (response.status) {
+              401 => 'authentication_required',
+              403 => 'access_denied',
+              404 => 'not_found',
+              429 => 'rate_limited',
+              503 => 'security_policy_unavailable',
+              _ => 'service_unavailable',
+            };
+      final retry = int.tryParse(response.headers['retry-after'] ?? '');
+      throw ClinicalFailure(
+        code,
+        status: response.status,
+        retryAfterSeconds: retry?.clamp(1, 3600),
+      );
+    }
+    if (expectedCompany != null &&
+        _company(json['company']).slug != expectedCompany) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return json;
+  }
+}
+
+Map<String, dynamic> _object(dynamic value) {
+  if (value is! Map<String, dynamic>) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return value;
+}
+
+String _string(Map<String, dynamic> map, String key) {
+  final value = map[key];
+  if (value is! String || value.trim().isEmpty || value.length > 10000) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return value;
+}
+
+String? _optionalString(Map<String, dynamic> map, String key) {
+  if (!map.containsKey(key) || map[key] == null) return null;
+  if (map[key] is! String || (map[key] as String).length > 10000) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return map[key] as String;
+}
+
+bool _boolean(Map<String, dynamic> map, String key) {
+  if (map[key] is! bool) throw const ClinicalFailure('invalid_response');
+  return map[key] as bool;
+}
+
+bool _capability(Map<String, dynamic> map, String key) =>
+    map.containsKey(key) ? _boolean(map, key) : false;
+bool? _optionalBool(Map<String, dynamic> map, String key) =>
+    map.containsKey(key) ? _boolean(map, key) : null;
+bool _allowed(String slug) =>
+    clinicCompanies.any((company) => company.slug == slug);
+bool _credential(String value) =>
+    RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(value);
+void _validateId(String id) {
+  if (!RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(id)) {
+    throw const ClinicalFailure('invalid_request');
+  }
+}
+
+String _id(Map<String, dynamic> map) {
+  final value = map['id'];
+  if (value is! int || value < 1) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return '$value';
+}
+
+ClinicCompany _company(dynamic value) {
+  final map = _object(value);
+  final slug = _string(map, 'slug');
+  if (!_allowed(slug)) throw const ClinicalFailure('invalid_response');
+  return ClinicCompany(slug, _string(map, 'name'), _string(map, 'initial'));
+}
+
+List<ClinicCompany> _companies(Map<String, dynamic> json, String selected) {
+  final values = json['companies'];
+  if (values is! List || values.isEmpty || values.length > 4) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  final parsed = values.map(_company).toList();
+  if (parsed.map((item) => item.slug).toSet().length != parsed.length ||
+      !parsed.any((item) => item.slug == selected)) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return List.unmodifiable(parsed);
+}
+
+String _userName(Map<String, dynamic> json) {
+  final user = _object(json['user']);
+  _id(user);
+  return _string(user, 'display_name');
+}
+
+DateTime _day(String value) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  final result = DateTime.tryParse(value);
+  if (result == null || clinicDate(result) != value) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return result;
+}
+
+DateTime _wallTime(String value) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?$')
+      .hasMatch(value)) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  _day(value.substring(0, 10));
+  final hour = int.parse(value.substring(11, 13)),
+      minute = int.parse(value.substring(14, 16));
+  // UTC is only a container for wall-clock components; UI must not convert it.
+  final result = DateTime.tryParse('${value}Z');
+  if (result == null || result.hour != hour || result.minute != minute) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return result;
+}
+
+int? _color(Map<String, dynamic> map, String key) {
+  if (!map.containsKey(key) || map[key] == null) return null;
+  final value = map[key];
+  if (value is int && value >= 0 && value <= 0xFFFFFFFF) {
+    return value <= 0xFFFFFF ? 0xFF000000 | value : value;
+  }
+  if (value is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value)) {
+    return 0xFF000000 | int.parse(value.substring(1), radix: 16);
+  }
+  throw const ClinicalFailure('invalid_response');
+}
+
+AppointmentSummary _appointment(Map<String, dynamic> map) {
+  final start = _wallTime(_string(map, 'starts_at')),
+      end = _wallTime(_string(map, 'ends_at'));
+  if (!end.isAfter(start)) throw const ClinicalFailure('invalid_response');
+  return AppointmentSummary(
+    id: _id(map),
+    patientName: _string(map, 'patient_name'),
+    startsAt: start,
+    endsAt: end,
+    status: _string(map, 'status'),
+    virtual: _boolean(map, 'virtual'),
+    paid: _optionalBool(map, 'paid'),
+    courtesy: _optionalBool(map, 'courtesy'),
+    service: _optionalString(map, 'service'),
+    professional: _optionalString(map, 'professional'),
+    serviceColor: _color(map, 'service_color'),
+    professionalColor: _color(map, 'professional_color'),
+    wallClock: true,
+  );
+}
+
+ClinicalPage<T> _page<T>(
+  Map<String, dynamic> json,
+  T Function(Map<String, dynamic>) decode,
+) {
+  final data = _object(json['data']), meta = _object(json['meta']);
+  final items = data['items'],
+      page = meta['page'],
+      size = meta['page_size'],
+      total = meta['total'],
+      next = meta['next_page'];
+  final more = _boolean(meta, 'has_more');
+  if (items is! List ||
+      page is! int ||
+      page < 1 ||
+      size is! int ||
+      size < 1 ||
+      size > 50 ||
+      items.length > size ||
+      total is! int ||
+      total < items.length ||
+      (more && (next is! int || next != page + 1 || items.isEmpty)) ||
+      (!more && next != null)) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return ClinicalPage(
+    items: List.unmodifiable(items.map((item) => decode(_object(item)))),
+    page: page,
+    pageSize: size,
+    total: total,
+    hasMore: more,
+    nextPage: next as int?,
+    timezone: _optionalString(meta, 'timezone'),
+    selectedDate: _optionalString(meta, 'selected_date'),
+    sourceCompany: _optionalString(meta, 'source_company_slug'),
+  );
+}

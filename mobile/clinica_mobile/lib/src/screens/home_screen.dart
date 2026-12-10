@@ -10,16 +10,20 @@ class HomeScreen extends StatelessWidget {
     required this.snapshot,
     required this.onOpen,
     required this.onCompanyTap,
+    this.showPatients = true,
+    this.showAgenda = true,
   });
 
   final ClinicSnapshot snapshot;
   final ValueChanged<ClinicSection> onOpen;
   final VoidCallback onCompanyTap;
+  final bool showPatients;
+  final bool showAgenda;
 
   @override
   Widget build(BuildContext context) {
     final dayAppointments = snapshot.appointments.where(
-      (item) => DateUtils.isSameDay(item.startsAt.toLocal(), snapshot.date),
+      (item) => DateUtils.isSameDay(item.displayStart, snapshot.date),
     );
     final pending = dayAppointments
         .where(
@@ -43,8 +47,12 @@ class HomeScreen extends StatelessWidget {
             children: [
               _HomeHero(
                 snapshot: snapshot,
-                appointments: dayAppointments.length,
-                pending: pending,
+                appointments: snapshot.isPreview
+                    ? dayAppointments.length
+                    : snapshot.appointmentTotal,
+                pending: snapshot.isPreview
+                    ? pending
+                    : snapshot.pendingAppointmentTotal,
                 dayLabel: isToday
                     ? 'Citas programadas hoy'
                     : 'Citas del día seleccionado',
@@ -60,18 +68,23 @@ class HomeScreen extends StatelessWidget {
                       title: '¿Qué desea hacer ahora?',
                     ),
                     const SizedBox(height: 18),
-                    _HomeAction(
-                      section: ClinicSection.patients,
-                      description: 'Buscar expedientes, revisar historial y entrar rápido a la información clínica.',
-                      badge: '${snapshot.patientTotal} pacientes',
-                      colors: const [ClinicColors.teal, ClinicColors.blue],
-                      onOpen: onOpen,
-                    ),
+                    if (showPatients)
+                      _HomeAction(
+                        section: ClinicSection.patients,
+                        description: 'Buscar expedientes, revisar historial y entrar rápido a la información clínica.',
+                        badge: snapshot.patientTotal == null
+                            ? 'Ver pacientes'
+                            : '${snapshot.patientTotal} pacientes',
+                        colors: const [ClinicColors.teal, ClinicColors.blue],
+                        onOpen: onOpen,
+                      ),
                     const SizedBox(height: 12),
                     _HomeAction(
                       section: ClinicSection.quickInvoice,
                       description: 'Revisar el flujo de factura y PDF, sin emitir documentos.',
-                      badge: 'Vista previa · PDF',
+                      badge: snapshot.isPreview
+                          ? 'Vista previa · PDF'
+                          : 'Adaptación nativa pendiente',
                       colors: const [ClinicColors.pink, Color(0xFF9858EA)],
                       onOpen: onOpen,
                     ),
@@ -80,7 +93,9 @@ class HomeScreen extends StatelessWidget {
                       section: ClinicSection.invoices,
                       description:
                           'Consultar las facturas de la empresa activa.',
-                      badge: '${snapshot.invoiceTotal} facturas · vista previa',
+                      badge: snapshot.isPreview
+                          ? '${snapshot.invoiceTotal} facturas · vista previa'
+                          : 'Adaptación nativa pendiente',
                       colors: const [Color(0xFF168B65), ClinicColors.navy2],
                       onOpen: onOpen,
                     ),
@@ -88,30 +103,41 @@ class HomeScreen extends StatelessWidget {
                     _HomeAction(
                       section: ClinicSection.inventory,
                       description: 'Consultar existencias, bodegas, lotes y próximos vencimientos.',
-                      badge:
-                          '${snapshot.productTotal} productos · vista previa',
+                      badge: snapshot.isPreview
+                          ? '${snapshot.productTotal} productos · vista previa'
+                          : 'Adaptación nativa pendiente',
                       colors: const [Color(0xFF1B8E96), ClinicColors.navy],
                       onOpen: onOpen,
                     ),
                     const SizedBox(height: 12),
-                    _HomeAction(
-                      section: ClinicSection.agenda,
-                      title: 'Calendario de citas',
-                      description: 'Ver la agenda y revisar el detalle de las citas de demostración.',
-                      badge: '${dayAppointments.length} en el día',
-                      colors: const [ClinicColors.navy, ClinicColors.blue],
-                      onOpen: onOpen,
-                    ),
+                    if (showAgenda)
+                      _HomeAction(
+                        section: ClinicSection.agenda,
+                        title: 'Calendario de citas',
+                        description: snapshot.isPreview
+                            ? 'Ver la agenda y revisar el detalle de las citas de demostración.'
+                            : 'Consultar las citas autorizadas de la empresa activa.',
+                        badge: snapshot.isPreview
+                            ? '${dayAppointments.length} en el día'
+                            : snapshot.appointmentTotal == null
+                            ? 'Ver agenda'
+                            : '${snapshot.appointmentTotal} en el día',
+                        colors: const [ClinicColors.navy, ClinicColors.blue],
+                        onOpen: onOpen,
+                      ),
                     const SizedBox(height: 12),
                     _HomeAction(
                       section: ClinicSection.functions,
                       description: 'Clínica, operación y configuración, organizadas como en la app.',
-                      badge: 'Accesos de demostración',
+                      badge: snapshot.isPreview
+                          ? 'Accesos de demostración'
+                          : 'Cliente nativo · sólo consulta',
                       colors: const [ClinicColors.navy2, ClinicColors.teal],
                       onOpen: onOpen,
                     ),
                     const SizedBox(height: 20),
-                    _RecentPatients(snapshot: snapshot, onOpen: onOpen),
+                    if (showPatients)
+                      _RecentPatients(snapshot: snapshot, onOpen: onOpen),
                   ],
                 ),
               ),
@@ -132,8 +158,8 @@ class _HomeHero extends StatelessWidget {
     required this.onCompanyTap,
   });
   final ClinicSnapshot snapshot;
-  final int appointments;
-  final int pending;
+  final int? appointments;
+  final int? pending;
   final String dayLabel;
   final VoidCallback onCompanyTap;
 
@@ -216,8 +242,11 @@ class _HomeHero extends StatelessWidget {
                     ),
                     IconButton(
                       tooltip: 'Notificaciones · vista previa',
-                      onPressed: () =>
-                          showClinicPreview(context, title: 'Notificaciones'),
+                      onPressed: () => showClinicPreview(
+                        context,
+                        title: 'Notificaciones',
+                        isPreview: snapshot.isPreview,
+                      ),
                       icon: const Icon(
                         Icons.notifications_none_rounded,
                         color: Colors.white,
@@ -355,7 +384,7 @@ class _HomeHero extends StatelessWidget {
 
 class _HeroStat extends StatelessWidget {
   const _HeroStat({required this.value, required this.label});
-  final int value;
+  final int? value;
   final String label;
 
   @override
@@ -370,7 +399,7 @@ class _HeroStat extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '$value',
+          value?.toString() ?? '—',
           style: const TextStyle(
             color: Colors.white,
             fontSize: 30,
@@ -501,8 +530,12 @@ class _RecentPatients extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(17, 17, 17, 10),
           child: ClinicSectionHeader(
-            eyebrow: 'Pacientes recientes',
-            title: '${snapshot.patientTotal} en total',
+            eyebrow: snapshot.isPreview
+                ? 'Pacientes recientes'
+                : 'Directorio de pacientes',
+            title: snapshot.patientTotal == null
+                ? 'Directorio clínico'
+                : '${snapshot.patientTotal} en total',
             trailing: TextButton(
               onPressed: () => onOpen(ClinicSection.patients),
               child: const Text('Ver todos'),
@@ -510,11 +543,15 @@ class _RecentPatients extends StatelessWidget {
           ),
         ),
         if (snapshot.patients.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(18),
             child: Text(
-              'No hay pacientes de demostración en esta empresa.',
-              style: TextStyle(color: ClinicColors.muted),
+              snapshot.isPreview
+                  ? 'No hay pacientes de demostración en esta empresa.'
+                  : snapshot.patientTotal == null
+                  ? 'El directorio todavía no se ha cargado.'
+                  : 'No hay pacientes en esta selección.',
+              style: const TextStyle(color: ClinicColors.muted),
             ),
           ),
         for (final patient in snapshot.patients.take(4)) ...[
@@ -534,13 +571,14 @@ class _RecentPatients extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 5),
-                  Text(
-                    patient.code,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: ClinicColors.muted,
+                  if (patient.code != null)
+                    Text(
+                      patient.code!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: ClinicColors.muted,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

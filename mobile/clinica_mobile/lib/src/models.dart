@@ -35,11 +35,13 @@ class PatientSummary {
   const PatientSummary({
     required this.id,
     required this.name,
-    required this.code,
+    this.code,
+    this.canViewDetail = true,
   });
   final String id;
   final String name;
-  final String code;
+  final String? code;
+  final bool canViewDetail;
 }
 
 class AppointmentSummary {
@@ -48,27 +50,33 @@ class AppointmentSummary {
     required this.patientName,
     required this.startsAt,
     required this.endsAt,
-    required this.service,
-    required this.professional,
+    this.service,
+    this.professional,
     this.serviceColor = 0xFF7C55D9,
     this.professionalColor = 0xFF2269B3,
     this.virtual = false,
     this.paid = false,
     this.courtesy = false,
     this.status = 'Confirmada',
+    this.wallClock = false,
   });
   final String id;
   final String patientName;
   final DateTime startsAt;
   final DateTime endsAt;
-  final String service;
-  final String professional;
-  final int serviceColor;
-  final int professionalColor;
+  final String? service;
+  final String? professional;
+  final int? serviceColor;
+  final int? professionalColor;
   final bool virtual;
-  final bool paid;
-  final bool courtesy;
+  final bool? paid;
+  final bool? courtesy;
   final String status;
+
+  /// API values are clinic wall-clock components, never device-zone instants.
+  final bool wallClock;
+  DateTime get displayStart => wallClock ? startsAt : startsAt.toLocal();
+  DateTime get displayEnd => wallClock ? endsAt : endsAt.toLocal();
 }
 
 class ClinicSnapshot {
@@ -81,13 +89,19 @@ class ClinicSnapshot {
     this.patientTotal = 0,
     this.productTotal = 0,
     this.invoiceTotal = 0,
+    this.isPreview = true,
+    this.appointmentTotal,
+    this.pendingAppointmentTotal,
   });
   final ClinicCompany company;
   final DateTime date;
   final String userName;
   final List<PatientSummary> patients;
   final List<AppointmentSummary> appointments;
-  final int patientTotal;
-  final int productTotal;
-  final int invoiceTotal;
+  final int? patientTotal;
+  final int? productTotal;
+  final int? invoiceTotal;
+  final bool isPreview;
+  final int? appointmentTotal;
+  final int? pendingAppointmentTotal;
 }

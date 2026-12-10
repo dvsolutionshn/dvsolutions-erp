@@ -31,10 +31,22 @@ class AgendaScreen extends StatefulWidget {
     required this.snapshot,
     required this.onDateChanged,
     required this.onBack,
+    this.readStatus,
+    this.onSearch,
+    this.onPeriod,
+    this.onOpenAppointment,
+    this.initialQuery = '',
+    this.initialPeriod = 'all',
   });
   final ClinicSnapshot snapshot;
   final ValueChanged<DateTime> onDateChanged;
   final VoidCallback onBack;
+  final ClinicReadStatus? readStatus;
+  final ValueChanged<String>? onSearch;
+  final ValueChanged<String>? onPeriod;
+  final ValueChanged<AppointmentSummary>? onOpenAppointment;
+  final String initialQuery;
+  final String initialPeriod;
 
   @override
   State<AgendaScreen> createState() => _AgendaScreenState();
@@ -50,6 +62,11 @@ class _AgendaScreenState extends State<AgendaScreen> {
   void initState() {
     super.initState();
     _selectedDate = DateUtils.dateOnly(widget.snapshot.date);
+    _search.text = widget.initialQuery;
+    _period = _SearchPeriod.values.firstWhere(
+      (item) => item.name == widget.initialPeriod,
+      orElse: () => _SearchPeriod.all,
+    );
   }
 
   @override
@@ -102,10 +119,11 @@ class _AgendaScreenState extends State<AgendaScreen> {
   }
 
   List<AppointmentSummary> get _appointments {
+    if (!widget.snapshot.isPreview) return widget.snapshot.appointments;
     final query = _normalize(_search.text.trim());
     final today = DateUtils.dateOnly(DateTime.now());
     final result = widget.snapshot.appointments.where((item) {
-      final start = item.startsAt.toLocal();
+      final start = item.displayStart;
       if (query.isEmpty && !DateUtils.isSameDay(start, _selectedDate)) {
         return false;
       }
@@ -125,6 +143,7 @@ class _AgendaScreenState extends State<AgendaScreen> {
   Widget build(BuildContext context) {
     final appointments = _appointments;
     final searching = _search.text.trim().isNotEmpty;
+    final ready = widget.snapshot.isPreview || widget.readStatus?.ready == true;
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -185,10 +204,17 @@ class _AgendaScreenState extends State<AgendaScreen> {
                       backgroundColor: Colors.white,
                       foregroundColor: ClinicColors.navy2,
                     ),
-                    onPressed: () =>
-                        showClinicPreview(context, title: 'Nueva cita'),
+                    onPressed: () => showClinicPreview(
+                      context,
+                      title: 'Nueva cita',
+                      isPreview: widget.snapshot.isPreview,
+                    ),
                     icon: const Icon(Icons.add, size: 19),
-                    label: const Text('Nueva cita · vista previa'),
+                    label: Text(
+                      widget.snapshot.isPreview
+                          ? 'Nueva cita · vista previa'
+                          : 'Nueva cita · pendiente',
+                    ),
                   ),
                 ],
               ),
@@ -203,9 +229,11 @@ class _AgendaScreenState extends State<AgendaScreen> {
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'Búsqueda en los datos de demostración disponibles; el historial real no está conectado.',
-                    style: TextStyle(
+                  Text(
+                    widget.snapshot.isPreview
+                        ? 'Búsqueda en los datos de demostración disponibles; el historial real no está conectado.'
+                        : 'Consultá las citas autorizadas por nombre, incluidas las anteriores y futuras. Horarios de la clínica.',
+                    style: const TextStyle(
                       fontSize: 12,
                       color: ClinicColors.muted,
                       height: 1.5,
@@ -215,7 +243,11 @@ class _AgendaScreenState extends State<AgendaScreen> {
                   TextField(
                     key: const ValueKey('agenda-patient-search'),
                     controller: _search,
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (value) {
+                      setState(() {});
+                      widget.onSearch?.call(value);
+                    },
+                    maxLength: 100,
                     textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
                       labelText: 'Nombre del paciente',
@@ -225,7 +257,10 @@ class _AgendaScreenState extends State<AgendaScreen> {
                           ? null
                           : IconButton(
                               tooltip: 'Limpiar búsqueda',
-                              onPressed: () => setState(_search.clear),
+                              onPressed: () {
+                                setState(_search.clear);
+                                widget.onSearch?.call('');
+                              },
                               icon: const Icon(Icons.close),
                             ),
                     ),
@@ -250,7 +285,10 @@ class _AgendaScreenState extends State<AgendaScreen> {
                         ),
                     ],
                     onChanged: (value) {
-                      if (value != null) setState(() => _period = value);
+                      if (value != null) {
+                        setState(() => _period = value);
+                        widget.onPeriod?.call(value.name);
+                      }
                     },
                   ),
                 ],
@@ -325,6 +363,7 @@ class _AgendaScreenState extends State<AgendaScreen> {
             if (_view != _CalendarView.day)
               _ViewPreview(
                 view: _view,
+                isPreview: widget.snapshot.isPreview,
                 onDay: () => setState(() => _view = _CalendarView.day),
               )
             else ...[
@@ -332,24 +371,29 @@ class _AgendaScreenState extends State<AgendaScreen> {
               const SizedBox(height: 20),
               ClinicSectionHeader(
                 eyebrow: searching ? 'Citas por paciente' : 'Agenda del día',
-                title:
-                    '${appointments.length} cita${appointments.length == 1 ? '' : 's'}',
+                title: ready
+                    ? '${widget.readStatus?.total ?? appointments.length} cita${(widget.readStatus?.total ?? appointments.length) == 1 ? '' : 's'}'
+                    : 'Consultar citas',
               ),
               const SizedBox(height: 12),
-              if (appointments.isEmpty)
-                const ClinicCard(
+              if (widget.readStatus != null)
+                ClinicReadFeedback(status: widget.readStatus!),
+              if (ready && appointments.isEmpty)
+                ClinicCard(
                   child: Column(
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.event_available_outlined,
                         size: 34,
                         color: ClinicColors.muted,
                       ),
-                      SizedBox(height: 12),
+                      const SizedBox(height: 12),
                       Text(
-                        'No hay citas de demostración en esta selección.',
+                        widget.snapshot.isPreview
+                            ? 'No hay citas de demostración en esta selección.'
+                            : 'No hay citas autorizadas en esta selección.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: ClinicColors.muted,
                           height: 1.5,
                         ),
@@ -357,14 +401,23 @@ class _AgendaScreenState extends State<AgendaScreen> {
                     ],
                   ),
                 ),
-              for (final appointment in appointments) ...[
-                _AppointmentCard(
-                  appointment: appointment,
-                  showDate: searching,
-                  onOpen: () => _showAppointment(context, appointment),
-                ),
-                const SizedBox(height: 10),
-              ],
+              if (ready)
+                for (final appointment in appointments) ...[
+                  _AppointmentCard(
+                    appointment: appointment,
+                    showDate: searching,
+                    onOpen: () {
+                      if (widget.snapshot.isPreview) {
+                        _showAppointment(context, appointment);
+                      } else {
+                        widget.onOpenAppointment?.call(appointment);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              if (ready && widget.readStatus != null)
+                ClinicReadPager(status: widget.readStatus!),
             ],
           ],
         ),
@@ -388,18 +441,26 @@ class _AgendaScreenState extends State<AgendaScreen> {
                   _selectedDate.day + offset,
                 );
                 final selected = DateUtils.isSameDay(day, _selectedDate);
-                final count = widget.snapshot.appointments
-                    .where(
-                      (item) =>
-                          DateUtils.isSameDay(item.startsAt.toLocal(), day),
-                    )
-                    .length;
+                final count = widget.snapshot.isPreview
+                    ? widget.snapshot.appointments
+                          .where(
+                            (item) =>
+                                DateUtils.isSameDay(item.displayStart, day),
+                          )
+                          .length
+                    : selected &&
+                          widget.readStatus?.ready == true &&
+                          _search.text.trim().isEmpty
+                    ? widget.readStatus?.total
+                    : null;
                 return Padding(
                   padding: const EdgeInsets.only(right: 7),
                   child: Semantics(
                     button: true,
                     selected: selected,
-                    label: '${clinicLongDate(day)}, $count citas',
+                    label: count == null
+                        ? clinicLongDate(day)
+                        : '${clinicLongDate(day)}, $count citas',
                     onTap: () => _selectDate(day),
                     excludeSemantics: true,
                     child: Container(
@@ -458,7 +519,7 @@ class _AgendaScreenState extends State<AgendaScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  '$count',
+                                  count == null ? '—' : '$count',
                                   style: TextStyle(
                                     color: selected
                                         ? Colors.white
@@ -499,9 +560,14 @@ String _normalize(String value) {
 }
 
 class _ViewPreview extends StatelessWidget {
-  const _ViewPreview({required this.view, required this.onDay});
+  const _ViewPreview({
+    required this.view,
+    required this.onDay,
+    this.isPreview = true,
+  });
   final _CalendarView view;
   final VoidCallback onDay;
+  final bool isPreview;
 
   @override
   Widget build(BuildContext context) => ClinicCard(
@@ -509,8 +575,10 @@ class _ViewPreview extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const ClinicStatusChip(
-          label: 'Vista previa · en preparación',
+        ClinicStatusChip(
+          label: isPreview
+              ? 'Vista previa · en preparación'
+              : 'Adaptación nativa pendiente',
           icon: Icons.info_outline,
         ),
         const SizedBox(height: 16),
@@ -545,8 +613,12 @@ class _AppointmentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final service = Color(appointment.serviceColor);
-    final professional = Color(appointment.professionalColor);
+    final service = Color(
+      appointment.serviceColor ?? ClinicColors.line.toARGB32(),
+    );
+    final professional = Color(
+      appointment.professionalColor ?? ClinicColors.line.toARGB32(),
+    );
     final professionalInk =
         ThemeData.estimateBrightnessForColor(professional) == Brightness.dark
         ? Colors.white
@@ -576,12 +648,13 @@ class _AppointmentCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (appointment.paid || appointment.courtesy) ...[
+                if (appointment.paid == true ||
+                    appointment.courtesy == true) ...[
                   Align(
                     alignment: Alignment.centerRight,
                     child: ClinicStatusChip(
-                      label: appointment.paid ? 'PAGADA' : 'CORTESÍA',
-                      color: appointment.paid
+                      label: appointment.paid == true ? 'PAGADA' : 'CORTESÍA',
+                      color: appointment.paid == true
                           ? const Color(0xFF16724F)
                           : const Color(0xFF7E22CE),
                     ),
@@ -590,7 +663,7 @@ class _AppointmentCard extends StatelessWidget {
                 ],
                 if (showDate) ...[
                   Text(
-                    clinicShortDate(appointment.startsAt.toLocal()),
+                    clinicShortDate(appointment.displayStart),
                     style: const TextStyle(
                       color: ClinicColors.navy2,
                       fontSize: 11,
@@ -607,7 +680,10 @@ class _AppointmentCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            clinicTime(appointment.startsAt),
+                            clinicTime(
+                              appointment.startsAt,
+                              wallClock: appointment.wallClock,
+                            ),
                             style: const TextStyle(
                               color: ClinicColors.navy,
                               fontSize: 12,
@@ -623,15 +699,17 @@ class _AppointmentCard extends StatelessWidget {
                               height: 1.25,
                             ),
                           ),
-                          const SizedBox(height: 5),
-                          Text(
-                            appointment.service,
-                            style: const TextStyle(
-                              color: ClinicColors.muted,
-                              fontSize: 12,
-                              height: 1.4,
+                          if (appointment.service != null)
+                            const SizedBox(height: 5),
+                          if (appointment.service != null)
+                            Text(
+                              appointment.service!,
+                              style: const TextStyle(
+                                color: ClinicColors.muted,
+                                fontSize: 12,
+                                height: 1.4,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
@@ -645,12 +723,14 @@ class _AppointmentCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                ClinicStatusChip(
-                  label: appointment.professional,
-                  color: professionalInk,
-                  background: professional,
-                ),
+                if (appointment.professional != null)
+                  const SizedBox(height: 10),
+                if (appointment.professional != null)
+                  ClinicStatusChip(
+                    label: appointment.professional!,
+                    color: professionalInk,
+                    background: professional,
+                  ),
                 const SizedBox(height: 9),
                 Wrap(
                   spacing: 7,
@@ -667,7 +747,7 @@ class _AppointmentCard extends StatelessWidget {
                         icon: Icons.computer_outlined,
                         color: Color(0xFF176575),
                       ),
-                    if (appointment.courtesy)
+                    if (appointment.courtesy == true)
                       const ClinicStatusChip(
                         label: 'CORTESÍA',
                         color: Color(0xFF7E22CE),
@@ -691,80 +771,102 @@ Future<void> _showAppointment(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (context) => FractionallySizedBox(
-      heightFactor: .85,
-      child: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-          children: [
-            const ClinicStatusChip(
-              label: 'Vista previa · sólo lectura',
-              icon: Icons.visibility_outlined,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Detalle de la cita',
-              style: Theme.of(context).textTheme.labelLarge
-                  ?.copyWith(color: ClinicColors.muted),
-            ),
-            const SizedBox(height: 7),
-            Text(
-              appointment.patientName,
-              style: Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 18),
-            ClinicCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+    builder: (context) => ClinicAppointmentDetails(appointment: appointment),
+  );
+}
+
+class ClinicAppointmentDetails extends StatelessWidget {
+  const ClinicAppointmentDetails({
+    super.key,
+    required this.appointment,
+    this.isPreview = true,
+  });
+  final AppointmentSummary appointment;
+  final bool isPreview;
+
+  @override
+  Widget build(BuildContext context) => FractionallySizedBox(
+    heightFactor: .85,
+    child: SafeArea(
+      top: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        children: [
+          ClinicStatusChip(
+            label: isPreview
+                ? 'Vista previa · sólo lectura'
+                : 'Consulta autorizada · sólo lectura',
+            icon: Icons.visibility_outlined,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Detalle de la cita',
+            style: Theme.of(context).textTheme.labelLarge
+                ?.copyWith(color: ClinicColors.muted),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            appointment.patientName,
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 18),
+          ClinicCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (appointment.service != null)
                   _DetailValue(
                     label: 'Tipo de consulta',
-                    value: appointment.service,
+                    value: appointment.service!,
                   ),
+                if (appointment.professional != null)
                   _DetailValue(
                     label: 'Profesional',
-                    value: appointment.professional,
+                    value: appointment.professional!,
                   ),
-                  _DetailValue(
-                    label: 'Inicio',
-                    value:
-                        '${clinicShortDate(appointment.startsAt.toLocal())} · ${clinicTime(appointment.startsAt)}',
-                  ),
-                  _DetailValue(
-                    label: 'Finalización',
-                    value:
-                        '${clinicShortDate(appointment.endsAt.toLocal())} · ${clinicTime(appointment.endsAt)}',
-                  ),
-                  _DetailValue(label: 'Estado', value: appointment.status),
-                  _DetailValue(
-                    label: 'Modalidad',
-                    value: appointment.virtual ? 'Virtual' : 'Presencial',
-                  ),
+                _DetailValue(
+                  label: 'Inicio',
+                  value:
+                      '${clinicShortDate(appointment.displayStart)} · ${clinicTime(appointment.startsAt, wallClock: appointment.wallClock)}',
+                ),
+                _DetailValue(
+                  label: 'Finalización',
+                  value:
+                      '${clinicShortDate(appointment.displayEnd)} · ${clinicTime(appointment.endsAt, wallClock: appointment.wallClock)}',
+                ),
+                _DetailValue(label: 'Estado', value: appointment.status),
+                _DetailValue(
+                  label: 'Modalidad',
+                  value: appointment.virtual ? 'Virtual' : 'Presencial',
+                ),
+                if (appointment.paid == true ||
+                    appointment.courtesy == true ||
+                    (appointment.paid != null && appointment.courtesy != null))
                   _DetailValue(
                     label: 'Pago',
-                    value: appointment.paid
+                    value: appointment.paid == true
                         ? 'Pagada'
-                        : appointment.courtesy
+                        : appointment.courtesy == true
                         ? 'Cortesía'
                         : 'Sin marca de pago',
                   ),
-                ],
-              ),
+              ],
             ),
-            const SizedBox(height: 16),
-            const Text(
-              'No se puede editar, reagendar ni guardar desde esta vista previa. Ningún cambio se envía al sistema.',
-              style: TextStyle(color: ClinicColors.muted, height: 1.5),
-            ),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cerrar'),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            isPreview
+                ? 'No se puede editar, reagendar ni guardar desde esta vista previa. Ningún cambio se envía al sistema.'
+                : 'Esta primera conexión es sólo de consulta. Crear, editar y reagendar todavía no están habilitados en el cliente nativo.',
+            style: const TextStyle(color: ClinicColors.muted, height: 1.5),
+          ),
+          const SizedBox(height: 20),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cerrar'),
+          ),
+        ],
       ),
     ),
   );

@@ -240,15 +240,15 @@ void main() {
       expect(find.text('PAGADA'), findsOneWidget);
       expect(
         tester.widget<ClinicCard>(card).color,
-        Color.lerp(Colors.white, Color(appointment.serviceColor), .12),
+        Color.lerp(Colors.white, Color(appointment.serviceColor!), .12),
       );
       final professionalChip = find.widgetWithText(
         ClinicStatusChip,
-        appointment.professional,
+        appointment.professional!,
       );
       expect(
         tester.widget<ClinicStatusChip>(professionalChip).background,
-        Color(appointment.professionalColor),
+        Color(appointment.professionalColor!),
       );
       await tester.tap(
         find.descendant(

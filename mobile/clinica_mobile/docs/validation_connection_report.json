@@ -1,0 +1,100 @@
+{
+  "stage": "native_secure_access_and_read_only_patients_agenda",
+  "validated_on": "2026-12-10",
+  "base_commit": "9cd8d489d878754029c8c700f3f59b376b2d1341",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "environment": {
+    "host": "Windows",
+    "flutter": "3.47.1",
+    "dart": "3.13.1",
+    "django": "5.2.12",
+    "backend_database": "synthetic SQLite in memory; outbound sockets blocked by the test runner"
+  },
+  "checks": {
+    "flutter_analyze": "passed_no_issues",
+    "flutter_test_final": {"passed": 76, "failed": 0},
+    "django_native_api_final": {"passed": 69, "failed": 0},
+    "django_legacy_regressions": {
+      "passed": 67,
+      "failed": 0,
+      "execution_note": "Included in a 135-case combined run before one additional native boundary test. The final native-only run has 69 cases; repeated executions are not additional distinct tests."
+    },
+    "django_actual_device_policy_integration": {
+      "passed": 14,
+      "failed": 0,
+      "execution_note": "Explicit suite in an isolated QA checkout with reviewed policy helpers and synthetic security models, not against production accounts or data."
+    },
+    "django_to_dart_wire_contract": {
+      "passed": 4,
+      "included_in_flutter_test_count": true,
+      "execution_note": "Actual Django JSON responses over synthetic records, one company per vector. The token was replaced with a non-production fixture before export."
+    },
+    "django_system_check": "passed_zero_issues",
+    "django_migration_check": "no_changes_detected",
+    "connected_capture_tests": {"passed": 2, "failed": 0},
+    "connected_synthetic_pngs_generated": 32,
+    "capture_matrix": "4 companies x widths 320/390 x home/patients/agenda/appointment-detail",
+    "sampled_visual_review": [
+      "390-hospital_mia-inicio-synthetic.png",
+      "320-luque_aestetic-pacientes-synthetic.png",
+      "390-serviciosmedicos-detalle-synthetic.png"
+    ],
+    "privacy_and_scope_cases": [
+      "Default-off API and client; no browser-cookie authentication or native-token pivot into the web session",
+      "Company, license, account, password, device approval and source-company revalidation",
+      "Permission-limited patient and agenda projections; rejected foreign-company relations",
+      "Exact service-mirror eligibility with bounded retained memory across pagination chunks",
+      "Strict wire formats, origin, token, page and selected-day validation; no automatic POST retry",
+      "Stale responses and open details cleared on scope invalidation; source failures do not expose another company",
+      "Selected agenda day retained after suspension; resumed data hidden until authorization succeeds",
+      "Clinical bearer and clinical records kept out of persisted app preferences; device approval partitioned by origin, login identifier and company"
+    ]
+  },
+  "implementation_state": {
+    "new_api_routes": 7,
+    "clinical_write_routes": 0,
+    "native_client_contains_webview": false,
+    "api_enabled_by_default": false,
+    "client_live_enabled_by_default": false,
+    "production_api_activated": false,
+    "real_clinical_logins_performed": false,
+    "real_patient_data_used": false,
+    "remote_deployment_performed": false,
+    "production_inspection": "Read-only active release path and two device-policy source hashes; no environment secrets, patient data or account queries",
+    "existing_web_pwa_billing_onix_implementations_changed": false,
+    "django_registration_change": "One additive native API URL include and a default-off settings flag",
+    "models_migrations_accounts_or_business_permissions_changed": false,
+    "unpublished_security_source_included_in_commit": false
+  },
+  "platform_builds": {
+    "android": {
+      "variant": "debug, default live connection disabled, launcher labeled Clinica Preview",
+      "compiled": true,
+      "artifact_sha256": "5704c285faea288500a7ea7afb9d7550826f6164b7886e70ff310e6ee9ca69ba",
+      "artifact_bytes": 161052259,
+      "installed_or_physically_tested": false,
+      "release_signed_or_distributed": false,
+      "artifact_committed": false
+    },
+    "ios": {
+      "source_prepared": true,
+      "compiled_signed_or_installed": false,
+      "physical_iphone_tested": false,
+      "limitation": "This Windows environment has no macOS/Xcode. Native Keychain, scene privacy cover and a real iPhone remain unverified."
+    }
+  },
+  "required_before_real_use": [
+    "Controlled API deployment over the actual active release, preserving unpublished changes and reviewing rollback",
+    "HTTPS/proxy and perimeter throttling review; redact query strings, request bodies and credentials in proxy/APM logs before clinical searches are enabled",
+    "Compile and sign iOS using Mac/Xcode and verify on a physical authorized iPhone",
+    "Physical lifecycle, approved-device storage, revocation, permission, navigation and date tests on both platforms",
+    "Complete remaining native clinical workflows and approved modules; this block is access and consultation, not full PWA parity",
+    "Validate exact visual parity with original logos, fonts, variants and the doctor before replacing the existing app"
+  ],
+  "non_claims": [
+    "No claim that the complete native app is ready for patients or that the existing Safari incident is fixed by this code",
+    "No production activation, App Store/TestFlight publication, purchase or real patient message",
+    "Generated captures, widget tests and an Android debug compilation are not physical iPhone validation",
+    "Validation applies to the documented base plus this feature branch, not to unreviewed newer main commits or to the full active server release"
+  ]
+}
