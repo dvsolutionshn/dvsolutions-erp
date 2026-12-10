@@ -1,0 +1,38 @@
+{% if specialty_form.nombres_respuestas_base %}
+{{ specialty_form.version_respuestas_base }}
+{% if specialty_form.puede_ver_respuestas_base or not specialty_form.respuestas_base_guardadas %}
+<section class="specialty-baseline" data-specialty-baseline data-baseline-saved="{% if specialty_form.respuestas_base_guardadas %}1{% else %}0{% endif %}" data-baseline-review="{% if specialty_form.captura_inicial_desactualizada %}1{% else %}0{% endif %}" data-baseline-pattern-name="{{ specialty_form.capilar_patron_clinico.html_name }}">
+  <div class="specialty-baseline-heading">
+    <h3>Respuestas de esta especialidad</h3>
+    <p>{% if specialty_form.respuestas_base_guardadas %}Estas respuestas ya están guardadas. Se conservan para las próximas atenciones; puede actualizarlas cuando sea necesario.{% else %}Complete estas preguntas una vez. Sus respuestas quedarán disponibles para las próximas atenciones de esta especialidad.{% endif %}</p>
+  </div>
+  {% if specialty_form.respuestas_base_guardadas %}
+  <details class="specialty-baseline-summary">
+    <summary>Ver respuestas guardadas</summary>
+    <dl>{% for respuesta in specialty_form.resumen_respuestas_base %}<div><dt>{{ respuesta.label }}</dt><dd>{{ respuesta.value|linebreaksbr }}</dd></div>{% empty %}<div><dd>Sin selecciones registradas.</dd></div>{% endfor %}</dl>
+  </details>
+  {% if specialty_form.puede_editar_respuestas_base %}
+  <label class="specialty-baseline-toggle" data-specialty-baseline-toggle>{{ specialty_form.editar_respuestas_base }} <span>Editar respuestas guardadas</span></label>
+  {% else %}<p class="specialty-baseline-permission">Puede consultar las respuestas guardadas. Para modificarlas necesita permiso de edición de esta especialidad.</p>{% endif %}
+  {% endif %}
+  {% for error in specialty_form.editar_respuestas_base.errors %}<span class="specialty-baseline-error" role="alert">{{ error }}</span>{% endfor %}
+  {% for error in specialty_form.version_respuestas_base.errors %}<span class="specialty-baseline-error" role="alert">{{ error }}</span>{% endfor %}
+  {% if specialty_form.captura_inicial_desactualizada %}<p class="specialty-baseline-error" role="alert">Las respuestas ingresadas se conservan debajo para que pueda revisarlas. Otra atención guardó las respuestas de esta especialidad mientras completaba el formulario; vuelva a abrirlo para trabajar con la versión actual.</p>{% endif %}
+  <div class="specialty-baseline-editor" data-specialty-baseline-editor>
+    {% for pregunta in specialty_form.preguntas_respuestas_base %}
+    <div class="specialty-baseline-field">
+      <span class="specialty-baseline-label" id="baseline-label-{{ pregunta.campo.html_name }}">{{ pregunta.campo.label }}</span><div role="group" aria-labelledby="baseline-label-{{ pregunta.campo.html_name }}">{{ pregunta.campo }}</div>
+      {% if pregunta.campo.help_text %}<small>{{ pregunta.campo.help_text }}</small>{% endif %}
+      {% for error in pregunta.campo.errors %}<span class="specialty-baseline-error" role="alert">{{ error }}</span>{% endfor %}
+      <div class="specialty-baseline-detail"{% if pregunta.detalle.name == 'capilar_patron_clinico_otros' %} data-specialty-pattern-other{% endif %}>
+        <details{% if pregunta.detalle.value or pregunta.detalle.errors %} open{% endif %}><summary>Agregar otros / detalle</summary>
+          <label for="{{ pregunta.detalle.id_for_label }}">{{ pregunta.detalle.label }}</label>{{ pregunta.detalle }}
+          {% for error in pregunta.detalle.errors %}<span class="specialty-baseline-error" role="alert">{{ error }}</span>{% endfor %}
+        </details>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endif %}

@@ -121,6 +121,29 @@ def _authorize(request, scope, *, receipt=False):
     kind, tipo = scope["kind"], scope.get("tipo", "")
     if kind == "especialidad":
         allowed = _puede_historia_tipo(user, empresa, tipo, editar=bool(scope.get("object")), crear=not scope.get("object"))
+        if not receipt and not (
+            _puede_historia_tipo(user, empresa, tipo)
+            or _puede_historia_tipo(user, empresa, tipo, editar=True)
+        ):
+            # Un contrato firmado antes de retirar permisos no puede seguir
+            # devolviendo respuestas clínicas históricas desde un borrador.
+            from .forms import FORMULARIOS_ESTRUCTURADOS
+            from .specialty_followup import obtener_respuestas_base
+
+            campos = FORMULARIOS_ESTRUCTURADOS.get(tipo, [])
+            protegidos = {"editar_respuestas_base"}
+            protegidos.update(
+                nombre_campo
+                for nombre, *_resto in campos
+                for nombre_campo in (nombre, f"{nombre}_otros")
+            )
+            contiene_respuestas = any(
+                spec.get("canonical") in protegidos
+                for spec in scope.get("fields", {}).values()
+                if isinstance(spec, dict)
+            )
+            if contiene_respuestas and obtener_respuestas_base(empresa, paciente, tipo, campos):
+                raise PermissionDenied("Ya no tiene permiso para recuperar las respuestas guardadas de esta especialidad. Vuelva a abrir el formulario.")
     elif kind == "evaluacion" and scope.get("action") == "guardar_examen_fisico":
         permiso = "puede_editar_examen_fisico" if rol_clinico_v2(user, empresa) else "puede_editar_historia_clinica" if rol_clinico_granular(user, empresa) else "puede_expediente_clinico"
         allowed = user.tiene_permiso_erp(permiso, empresa)
@@ -268,7 +291,20 @@ def build_workflow_config(request, form, empresa, paciente, kind, *, tipo="", in
     for current in all_forms:
         for name, field in current.fields.items():
             actual = current.add_prefix(name)
-            if isinstance(field.widget, forms.HiddenInput):
+            if (
+                getattr(current, "respuestas_base_guardadas", False)
+                and not getattr(current, "puede_ver_respuestas_base", True)
+                and (
+                    name in getattr(current, "nombres_respuestas_base", ())
+                    or name == "editar_respuestas_base"
+                )
+            ):
+                # También filtra un borrador de cuando el usuario sí podía
+                # leer estos datos: _bootstrap sólo devuelve el contrato actual.
+                continue
+            # La versión de respuestas acompaña al borrador recuperado: no
+            # sustituirla por la versión nueva al reabrir otra ventana.
+            if isinstance(field.widget, forms.HiddenInput) and name != "version_respuestas_base":
                 if name in CONTEXT_FIELDS:
                     value = current[name].value()
                     if value not in (None, ""):

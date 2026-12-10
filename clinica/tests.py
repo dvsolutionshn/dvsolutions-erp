@@ -295,6 +295,7 @@ class ClinicaPacienteTests(TestCase):
             nombre="Paciente Nota Inline",
             identidad="1101200800633",
             fecha_nacimiento="1990-01-01",
+            sexo="masculino",
         )
         url = reverse("clinica_historial_clinico_consolidado", args=[self.empresa.slug, paciente.id])
 
@@ -312,7 +313,11 @@ class ClinicaPacienteTests(TestCase):
         contenido = pagina.content.decode()
         self.assertNotContains(pagina, 'name="historia_capilar-profesional"')
         self.assertLess(
-            contenido.index("<h5>Hallazgos tricológicos</h5>"),
+            contenido.index('id="baseline-label-historia_capilar-capilar_hallazgos_tricologicos"'),
+            contenido.index('<label for="id_historia_capilar-historia_enfermedad_actual">'),
+        )
+        self.assertLess(
+            contenido.index('<label for="id_historia_capilar-historia_enfermedad_actual">'),
             contenido.index("<h5>Clasificación de Alopecia: Hamilton-Norwood / Ludwig</h5>"),
         )
         self.assertLess(
@@ -327,6 +332,8 @@ class ClinicaPacienteTests(TestCase):
             "historia_capilar-capilar_distribucion_tricologica": ["frontal", "vertice"],
             "historia_capilar-capilar_patron_clinico": ["otro"],
             "historia_capilar-capilar_patron_clinico_otros": "Patrón mixto",
+            "historia_capilar-alopecia_grado": "I",
+            "historia_capilar-historia_enfermedad_actual": "Evolución actual desde clínica completa.",
             "historia_capilar-plan_tratamiento": "Historia actual, diagnostico y plan desde clinica completa.",
             "historia_capilar-estado": "borrador",
         })
@@ -334,6 +341,7 @@ class ClinicaPacienteTests(TestCase):
         self.assertRedirects(response, url)
         historia = HistoriaClinicaEspecialidad.objects.get(paciente=paciente, tipo="capilar")
         self.assertEqual(historia.plan_tratamiento, "Historia actual, diagnostico y plan desde clinica completa.")
+        self.assertEqual(historia.historia_enfermedad_actual, "Evolución actual desde clínica completa.")
         self.assertEqual(historia.creado_por, self.user)
         self.assertEqual(
             historia.datos_especialidad["capilar_hallazgos_tricologicos"],
@@ -2044,6 +2052,7 @@ class ClinicaPacienteTests(TestCase):
             primer_apellido="Lopez",
             nombre="Andrea Lopez",
             identidad="0801199500001",
+            sexo="femenino",
         )
 
         selector = self.client.get(
@@ -2061,6 +2070,7 @@ class ClinicaPacienteTests(TestCase):
             crear_url,
             {
                 "fecha_atencion": "2026-06-17T10:30",
+                "alopecia_grado": "I",
                 "motivo_consulta": "Caida de cabello",
                 "antecedentes": "Sin antecedentes relevantes",
                 "historia_enfermedad_actual": "Paciente refiere caida progresiva desde hace seis meses.",
@@ -2099,6 +2109,7 @@ class ClinicaPacienteTests(TestCase):
             editar_url,
             {
                 "fecha_atencion": "2026-06-17T10:30",
+                "alopecia_grado": "I",
                 "motivo_consulta": "Caida de cabello actualizada",
                 "antecedentes": historia.antecedentes,
                 "historia_enfermedad_actual": historia.historia_enfermedad_actual,
@@ -2195,6 +2206,8 @@ class ClinicaPacienteTests(TestCase):
                 "paciente_sexo_confirmado": "femenino",
                 "alopecia_grado": "I",
                 "capilar_motivo": ["cejas"],
+                "editar_respuestas_base": "on",
+                "version_respuestas_base": response.context["form"]["version_respuestas_base"].value(),
                 "plan_tratamiento": "Plan capilar actualizado",
                 "estado": "borrador",
             },
@@ -2249,7 +2262,11 @@ class ClinicaPacienteTests(TestCase):
         self.assertContains(response, "Efluvio telógeno")
         contenido = response.content.decode()
         self.assertLess(
-            contenido.index("<h3>Hallazgos tricológicos</h3>"),
+            contenido.index('id="baseline-label-capilar_hallazgos_tricologicos"'),
+            contenido.index('<label for="id_historia_enfermedad_actual">'),
+        )
+        self.assertLess(
+            contenido.index('<label for="id_historia_enfermedad_actual">'),
             contenido.index("<h3>Clasificación de Alopecia: Hamilton-Norwood / Ludwig</h3>"),
         )
         self.assertLess(
@@ -2692,6 +2709,8 @@ class ClinicaPacienteTests(TestCase):
             {
                 "fecha_atencion": "2026-06-17T11:30",
                 "estetica_motivo": ["arrugas"],
+                "editar_respuestas_base": "on",
+                "version_respuestas_base": response.context["form"]["version_respuestas_base"].value(),
                 "estetica_plan_recomendado": ["toxina"],
                 "plan_tratamiento": "Plan facial actualizado",
                 "estado": "borrador",

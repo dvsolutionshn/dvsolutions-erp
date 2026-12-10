@@ -96,7 +96,9 @@ def tipos_historia_creables_app(request, empresa, paciente=None):
 
 
 def _secciones_historia_app(form):
-    visibles = {campo.name: campo for campo in form.visible_fields()}
+    reutilizables = set(getattr(form, "nombres_respuestas_base", ()))
+    reutilizables.update({"editar_respuestas_base", "version_respuestas_base"})
+    visibles = {campo.name: campo for campo in form.visible_fields() if campo.name not in reutilizables}
     usados, secciones = set(), []
 
     def agregar(key, titulo, nombres):
@@ -106,6 +108,8 @@ def _secciones_historia_app(form):
             secciones.append({"key": key, "titulo": titulo, "campos": campos})
 
     agregar("registro", "Datos del registro", ("fecha_atencion",))
+    if form.tipo == "capilar":
+        agregar("historia_actual", "Historia de la enfermedad actual", ("historia_enfermedad_actual",))
     agregar("alopecia", "Clasificación capilar", ("paciente_sexo_confirmado", "alopecia_grado"))
     for nombre, etiqueta, *_ in form.campos_estructurados:
         agregar(nombre, etiqueta, (nombre, f"{nombre}_otros"))
