@@ -7,6 +7,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   {% include "crm/includes/appointment_virtual_badge.html" with badge_styles=True %}
+  {% include "crm/includes/appointment_patient_type_badge.html" with badge_styles=True %}
   {% include "crm/mobile_rescheduling.html" with rescheduling_styles=True %}
   <meta name="theme-color" content="#12324a">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -697,7 +698,7 @@
           <article class="appointment color-{{ cita.agenda_color }} professional-{{ cita.agenda_profesional_color }} {% if cita.pagada and not agenda_solo_consulta %}is-paid{% endif %} {% if cita.cortesia and not agenda_solo_consulta %}is-courtesy{% endif %}" data-cita-actions="{{ cita.id }}">
             <div class="time">{{ cita.fecha_hora|date:"h:i" }}<small>{{ cita.fecha_hora|date:"A" }}</small></div>
             <div class="appointment-avatar">{{ cita.display_cliente|slice:":1"|upper }}</div>
-            <div class="appointment-main"><strong>{{ cita.display_cliente }}</strong><span>{{ cita.display_servicio }}</span><em class="mobile-professional-badge professional-badge-{{ cita.agenda_profesional_color }}" title="{{ cita.agenda_profesional_color_label }}">{{ cita.display_responsable }}</em><em class="status {{ cita.estado }}">{{ cita.get_estado_display }}</em>{% if cita.pagada and not agenda_solo_consulta %}<em class="status paid">Pagada</em>{% endif %}{% if cita.cortesia and not agenda_solo_consulta %}<em class="status courtesy">Cortesía</em>{% endif %}{% include "crm/includes/appointment_virtual_badge.html" %}</div>
+            <div class="appointment-main"><strong>{{ cita.display_cliente }}</strong><span>{{ cita.display_servicio }}</span><em class="mobile-professional-badge professional-badge-{{ cita.agenda_profesional_color }}" title="{{ cita.agenda_profesional_color_label }}">{{ cita.display_responsable }}</em><em class="status {{ cita.estado }}">{{ cita.get_estado_display }}</em>{% if cita.pagada and not agenda_solo_consulta %}<em class="status paid">Pagada</em>{% endif %}{% if cita.cortesia and not agenda_solo_consulta %}<em class="status courtesy">Cortesía</em>{% endif %}{% include "crm/includes/appointment_virtual_badge.html" %}{% include "crm/includes/appointment_patient_type_badge.html" %}</div>
             <button class="more" type="button" data-cita-actions="{{ cita.id }}" aria-label="{% if agenda_solo_consulta %}Ver detalle de la cita{% else %}Ver acciones de la cita{% endif %}">•••</button>
           </article>
           {% endfor %}
@@ -715,7 +716,7 @@
         <div class="mobile-period-card-head"><strong>{{ mes.nombre }}</strong><em>{{ mes.total }} cita{{ mes.total|pluralize:"s" }}</em></div>
         <span>Toca para abrir este mes completo.</span>
         <div class="mobile-mini-list">
-          {% for cita in mes.citas %}<b{% if cita.virtual %} class="appointment-virtual-preview"{% endif %}>{{ cita.fecha_hora|date:"d/m" }} · {{ cita.display_cliente }} {% include "crm/includes/appointment_virtual_badge.html" %}</b>{% empty %}<b>Sin citas programadas</b>{% endfor %}
+          {% for cita in mes.citas %}<b class="{% if cita.virtual %}appointment-virtual-preview{% endif %}{% if cita.tipo_paciente %} appointment-patient-type-preview{% endif %}">{{ cita.fecha_hora|date:"d/m" }} · {{ cita.display_cliente }} {% include "crm/includes/appointment_virtual_badge.html" %}{% include "crm/includes/appointment_patient_type_badge.html" %}</b>{% empty %}<b>Sin citas programadas</b>{% endfor %}
         </div>
       </a>
       {% endfor %}
@@ -729,7 +730,7 @@
         <span>Toca para ver el detalle del día.</span>
         <div class="mobile-mini-list">
           {% for bloqueo in dia.bloqueos %}<b>No disponible · {{ bloqueo.profesional.nombre }}</b>{% endfor %}
-          {% for cita in dia.citas|slice:":4" %}<b{% if cita.virtual %} class="appointment-virtual-preview"{% endif %}>{{ cita.fecha_hora|date:"h:i A" }} · {{ cita.display_cliente }} {% include "crm/includes/appointment_virtual_badge.html" %}</b>{% endfor %}
+          {% for cita in dia.citas|slice:":4" %}<b class="{% if cita.virtual %}appointment-virtual-preview{% endif %}{% if cita.tipo_paciente %} appointment-patient-type-preview{% endif %}">{{ cita.fecha_hora|date:"h:i A" }} · {{ cita.display_cliente }} {% include "crm/includes/appointment_virtual_badge.html" %}{% include "crm/includes/appointment_patient_type_badge.html" %}</b>{% endfor %}
           {% if not dia.citas and not dia.bloqueos %}<b>Sin citas ni bloqueos</b>{% endif %}
         </div>
       </a>
@@ -748,7 +749,7 @@
       <article class="appointment color-{{ cita.agenda_color }} professional-{{ cita.agenda_profesional_color }} {% if cita.pagada and not agenda_solo_consulta %}is-paid{% endif %} {% if cita.cortesia and not agenda_solo_consulta %}is-courtesy{% endif %}" data-cita-actions="{{ cita.id }}">
         <div class="time">{{ cita.fecha_hora|date:"h:i" }}<small>{{ cita.fecha_hora|date:"A" }}</small></div>
         {% if hospital_mia_app_premium %}<div class="appointment-avatar">{{ cita.display_cliente|slice:":1"|upper }}</div>{% endif %}
-        <div class="appointment-main"><strong>{{ cita.display_cliente }}</strong><span>{% if es_clinica %}{{ cita.display_servicio }}{% else %}{{ cita.titulo }}{% endif %}</span><em class="mobile-professional-badge professional-badge-{{ cita.agenda_profesional_color }}" title="{{ cita.agenda_profesional_color_label }}">{{ cita.display_responsable }}</em><em class="status {{ cita.estado }}">{{ cita.get_estado_display }}</em>{% if cita.pagada and not agenda_solo_consulta %}<em class="status paid">Pagada</em>{% endif %}{% if cita.cortesia and not agenda_solo_consulta %}<em class="status courtesy">Cortesía</em>{% endif %}{% include "crm/includes/appointment_virtual_badge.html" %}</div>
+        <div class="appointment-main"><strong>{{ cita.display_cliente }}</strong><span>{% if es_clinica %}{{ cita.display_servicio }}{% else %}{{ cita.titulo }}{% endif %}</span><em class="mobile-professional-badge professional-badge-{{ cita.agenda_profesional_color }}" title="{{ cita.agenda_profesional_color_label }}">{{ cita.display_responsable }}</em><em class="status {{ cita.estado }}">{{ cita.get_estado_display }}</em>{% if cita.pagada and not agenda_solo_consulta %}<em class="status paid">Pagada</em>{% endif %}{% if cita.cortesia and not agenda_solo_consulta %}<em class="status courtesy">Cortesía</em>{% endif %}{% include "crm/includes/appointment_virtual_badge.html" %}{% include "crm/includes/appointment_patient_type_badge.html" %}</div>
         <button class="more" type="button" data-cita-actions="{{ cita.id }}" aria-label="{% if agenda_solo_consulta %}Ver detalle de la cita{% else %}Ver acciones de la cita{% endif %}">•••</button>
       </article>
       {% endfor %}
@@ -878,6 +879,7 @@
       <small>Detalle rápido</small>
       <div class="mobile-detail-grid">
         <div class="mobile-detail-item"><span>Tipo</span><strong>{{ cita.display_servicio }}</strong></div>
+        {% if cita.tipo_paciente %}<div class="mobile-detail-item"><span>Tipo de paciente</span>{% include "crm/includes/appointment_patient_type_badge.html" %}</div>{% endif %}
         <div class="mobile-detail-item"><span>Profesional</span><strong>{{ cita.display_responsable }}</strong></div>
         <div class="mobile-detail-item"><span>Fecha</span><strong>{{ cita.fecha_hora|date:"d/m/Y" }}</strong></div>
         <div class="mobile-detail-item"><span>Hora</span><strong>{{ cita.fecha_hora|date:"h:i A" }}</strong></div>

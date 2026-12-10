@@ -639,7 +639,7 @@ class CitaClienteForm(forms.ModelForm):
 
     class Meta:
         model = CitaCliente
-        fields = ["cliente", "paciente", "producto", "servicio_clinico", "titulo", "fecha_hora", "duracion_minutos", "responsable", "profesional_salud", "estado", "pagada", "cortesia", "virtual", "cirugia_detalle", "cirugia_fin_estimada", "observacion", "enviar_confirmacion_whatsapp", "recordatorio_semana_whatsapp", "recordatorio_tres_dias_whatsapp", "recordatorio_dia_whatsapp", "crear_serie", "cantidad_serie"]
+        fields = ["cliente", "paciente", "tipo_paciente", "producto", "servicio_clinico", "titulo", "fecha_hora", "duracion_minutos", "responsable", "profesional_salud", "estado", "pagada", "cortesia", "virtual", "cirugia_detalle", "cirugia_fin_estimada", "observacion", "enviar_confirmacion_whatsapp", "recordatorio_semana_whatsapp", "recordatorio_tres_dias_whatsapp", "recordatorio_dia_whatsapp", "crear_serie", "cantidad_serie"]
         widgets = {
             "fecha_hora": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
             "cirugia_detalle": forms.Textarea(attrs={"rows": 3, "placeholder": "Ejemplo: Abdominoplastia con liposuccion, zona a operar, preparacion especial o detalle clinico."}),
@@ -852,6 +852,8 @@ class CitaClienteForm(forms.ModelForm):
             self.fields["paciente"].widget.choices = self.fields["paciente"].choices
             self.fields["paciente"].required = True
             self.fields["paciente"].error_messages["required"] = "Selecciona el paciente de la lista antes de guardar la cita."
+            self.fields["tipo_paciente"].choices = [("", "Sin clasificar"), *CitaCliente.TipoPaciente.choices]
+            self.fields["tipo_paciente"].help_text = "Marca si es un paciente recién registrado o si ya se ha atendido antes."
             self.fields["servicio_clinico"].label = "Tipo de consulta"
             self.fields["servicio_clinico"].required = True
             self.fields["servicio_clinico"].error_messages["required"] = "Selecciona el tipo de consulta."
@@ -876,9 +878,9 @@ class CitaClienteForm(forms.ModelForm):
             if not self.notificaciones_cita_activas:
                 for nombre in ["enviar_confirmacion_whatsapp", "recordatorio_semana_whatsapp", "recordatorio_tres_dias_whatsapp", "recordatorio_dia_whatsapp"]:
                     self.fields.pop(nombre)
-            self.order_fields(["paciente", "servicio_clinico", "profesional_salud", "fecha_cita", "hora_cita", "periodo_cita", "crear_serie", "cantidad_serie", "detalles_agenda", "cirugia_hora_fin", "cirugia_periodo_fin", "cirugia_detalle", "fotos_cirugia", "estado", "pagada", "cortesia", "virtual", "observacion", "enviar_confirmacion_whatsapp", "recordatorio_semana_whatsapp", "recordatorio_tres_dias_whatsapp", "recordatorio_dia_whatsapp"])
+            self.order_fields(["paciente", "tipo_paciente", "servicio_clinico", "profesional_salud", "fecha_cita", "hora_cita", "periodo_cita", "crear_serie", "cantidad_serie", "detalles_agenda", "cirugia_hora_fin", "cirugia_periodo_fin", "cirugia_detalle", "fotos_cirugia", "estado", "pagada", "cortesia", "virtual", "observacion", "enviar_confirmacion_whatsapp", "recordatorio_semana_whatsapp", "recordatorio_tres_dias_whatsapp", "recordatorio_dia_whatsapp"])
         else:
-            for nombre in ["paciente", "servicio_clinico", "profesional_salud", "cirugia_detalle", "cirugia_hora_fin", "cirugia_periodo_fin", "fotos_cirugia", "enviar_confirmacion_whatsapp", "recordatorio_semana_whatsapp", "recordatorio_tres_dias_whatsapp", "recordatorio_dia_whatsapp"]:
+            for nombre in ["paciente", "tipo_paciente", "servicio_clinico", "profesional_salud", "cirugia_detalle", "cirugia_hora_fin", "cirugia_periodo_fin", "fotos_cirugia", "enviar_confirmacion_whatsapp", "recordatorio_semana_whatsapp", "recordatorio_tres_dias_whatsapp", "recordatorio_dia_whatsapp"]:
                 self.fields.pop(nombre, None)
             self.fields["pagada"].label = "Cita pagada"
             self.fields["cortesia"].label = "Cita de cortesía"

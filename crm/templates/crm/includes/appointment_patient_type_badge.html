@@ -1,0 +1,36 @@
+{% if badge_styles %}
+<style>
+  .appointment-patient-type[data-appointment-patient-type] {
+    display:inline-flex;
+    align-items:center;
+    width:max-content;
+    max-width:100%;
+    box-sizing:border-box;
+    margin:6px 0 0;
+    padding:3px 7px;
+    border:1px solid #bdcaf0;
+    border-radius:999px;
+    background:#edf2ff;
+    color:#294378;
+    font-size:9px;
+    font-weight:800;
+    line-height:1.25;
+    letter-spacing:normal;
+    text-transform:none;
+    white-space:normal;
+    vertical-align:middle;
+  }
+  .appointment-patient-type[data-appointment-patient-type="nuevo"] {
+    border-color:#9fd9d1;
+    background:#e7f8f4;
+    color:#0b5d55;
+  }
+  .calendar-month-preview span.appointment-patient-type-preview,
+  .mobile-mini-list b.appointment-patient-type-preview {
+    white-space:normal;
+    overflow:visible;
+  }
+</style>
+{% elif cita.tipo_paciente %}
+<span class="appointment-patient-type" data-appointment-patient-type="{{ cita.tipo_paciente }}">{{ cita.get_tipo_paciente_display }}</span>
+{% endif %}

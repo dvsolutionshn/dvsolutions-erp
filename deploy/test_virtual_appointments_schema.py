@@ -56,17 +56,14 @@ class VirtualAppointmentSchemaSafetyTests(unittest.TestCase):
 
     def plan(self, targets):
         with_merge = schema.MERGE_TARGET in self.disk
-        expected = [schema.TARGETS[0], schema.MERGE_TARGET] if with_merge else list(schema.TARGETS)
+        effective = [schema.TARGETS[0], schema.MERGE_TARGET] if with_merge else list(schema.TARGETS)
+        expected = [target for target in effective if target not in self.applied]
         self.assertEqual(targets, expected)
         pending = (*schema.TARGETS, schema.MERGE_TARGET) if with_merge else schema.TARGETS
         return [(self.disk[target], False) for target in pending if target not in self.applied]
 
     def migrate(self, targets):
-        expected = [schema.TARGETS[0], schema.MERGE_TARGET] if schema.MERGE_TARGET in self.disk else list(schema.TARGETS)
-        self.assertEqual(targets, expected)
-        self.applied.update(schema.TARGETS)
-        if schema.MERGE_TARGET in self.disk:
-            self.applied.add(schema.MERGE_TARGET)
+        self.applied.update((migration.app_label, migration.name) for migration, _ in self.plan(targets))
         self.present.update(schema.TABLES)
 
     def known_merge(self):
@@ -303,7 +300,7 @@ class VirtualAppointmentSchemaSafetyTests(unittest.TestCase):
         self.applied.update(schema.TARGETS)
         self.present.update(schema.TABLES)
         self.assertEqual(schema.apply_schema(), [schema.MERGE_TARGET])
-        self.executor.migrate.assert_called_once_with([schema.TARGETS[0], schema.MERGE_TARGET])
+        self.executor.migrate.assert_called_once_with([schema.MERGE_TARGET])
 
     def test_known_branch_must_already_be_recorded_not_scheduled_or_faked(self):
         self.known_merge()

@@ -133,7 +133,9 @@ def inspect_schema():
         raise SchemaSafetyError("El historial contiene una rama sin sus archivos revisados.")
     if executor.loader.detect_conflicts():
         raise SchemaSafetyError("El grafo de migraciones tiene conflictos; no se modifico el esquema.")
-    effective_targets = (TARGETS[0], MERGE_TARGET) if allow_merge else TARGETS
+    targets = (TARGETS[0], MERGE_TARGET) if allow_merge else TARGETS
+    # Requesting an applied target with applied descendants asks Django to roll those descendants back.
+    effective_targets = tuple(target for target in targets if target not in loader.applied_migrations)
     executor._virtual_effective_targets = effective_targets
     plan = executor.migration_plan(list(effective_targets))
     validate_plan(plan, allow_merge=allow_merge)

@@ -245,6 +245,10 @@ class BloqueoDisponibilidadMedica(models.Model):
 
 
 class CitaCliente(models.Model):
+    class TipoPaciente(models.TextChoices):
+        NUEVO = "nuevo", "Paciente nuevo"
+        RECURRENTE = "recurrente", "Paciente recurrente"
+
     ESTADO_CHOICES = [
         ("pendiente", "Pendiente"),
         ("confirmada", "Confirmada"),
@@ -256,6 +260,9 @@ class CitaCliente(models.Model):
     cliente = models.ForeignKey(Cliente, on_delete=models.CASCADE, null=True, blank=True, related_name="citas")
     producto = models.ForeignKey(Producto, on_delete=models.SET_NULL, null=True, blank=True, related_name="citas")
     paciente = models.ForeignKey("clinica.Paciente", on_delete=models.CASCADE, null=True, blank=True, related_name="citas_agenda")
+    tipo_paciente = models.CharField(
+        "Tipo de paciente", max_length=11, choices=TipoPaciente.choices, blank=True, default="", db_default="",
+    )
     servicio_clinico = models.ForeignKey("clinica.ServicioClinico", on_delete=models.SET_NULL, null=True, blank=True, related_name="citas_agenda")
     profesional_salud = models.ForeignKey("clinica.ProfesionalSalud", on_delete=models.SET_NULL, null=True, blank=True, related_name="citas_agenda")
     cita_clinica = models.OneToOneField("clinica.CitaClinica", on_delete=models.SET_NULL, null=True, blank=True, related_name="cita_agenda")

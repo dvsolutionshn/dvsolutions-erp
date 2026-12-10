@@ -896,6 +896,7 @@ def _guardar_cita_formulario(request, empresa, form, objeto=None):
                     empresa=empresa,
                     cliente=cita_base.cliente,
                     paciente=cita_base.paciente,
+                    tipo_paciente=cita_base.tipo_paciente,
                     producto=cita_base.producto,
                     servicio_clinico=cita_base.servicio_clinico,
                     profesional_salud=cita_base.profesional_salud,
