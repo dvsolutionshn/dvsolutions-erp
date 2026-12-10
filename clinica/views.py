@@ -32,6 +32,7 @@ from weasyprint import HTML
 
 from core.access import gastos_adicionales_habilitados, interfaz_clinica_activa, manuales_pdf_habilitados
 from core.clinical_permissions import (
+    EMPRESAS_CLINICAS_CON_ROLES,
     PERMISOS_ACCESO_HISTORIAL,
     datos_paciente_limitados,
     historial_paciente_limitado,
@@ -121,7 +122,7 @@ from .models import (
     TratamientoPaciente,
     asegurar_profesionales_agenda_base,
 )
-from .busqueda_pacientes import filtro_identidad_paciente
+from .busqueda_pacientes import filtro_identidad_paciente, filtro_nombre_paciente
 from .services_pacientes import propagar_tipo_documento_paciente
 from .historia_completitud import (
     MENSAJE_HISTORIA_COMPLETA, anotar_estados_historia,
@@ -1170,11 +1171,11 @@ def pacientes(request, empresa_slug):
         identidad = filtro_identidad_paciente(q) if puede_buscar_identidad else None
         if identidad is not None:
             if any(caracter.isalpha() for caracter in q):
-                identidad |= Q(nombre__icontains=q)
+                identidad |= _filtro_nombre_directorio(empresa, q)
             pacientes_lista = pacientes_qs.filter(identidad)
         else:
             if q:
-                pacientes_qs = pacientes_qs.filter(nombre__icontains=q)
+                pacientes_qs = pacientes_qs.filter(_filtro_nombre_directorio(empresa, q))
             pacientes_lista = Paginator(pacientes_qs, 25).get_page(request.GET.get("page"))
         anotar_estados_historia(empresa, pacientes_lista)
         respuesta = render_pacientes_app(request, empresa, "clinica/pacientes.html", "clinica/mobile_patient_list.html", {
@@ -1205,7 +1206,7 @@ def pacientes(request, empresa_slug):
         .order_by("cumple_mes", "dia_nacimiento", "primer_nombre", "primer_apellido", "nombre")
     )
     if q:
-        filtro = Q(nombre__icontains=q) | Q(expediente_codigo__icontains=q) | Q(identidad__icontains=q) | Q(telefono__icontains=q)
+        filtro = _filtro_nombre_directorio(empresa, q) | Q(expediente_codigo__icontains=q) | Q(identidad__icontains=q) | Q(telefono__icontains=q)
         pacientes_qs = pacientes_qs.filter(filtro | (filtro_identidad_paciente(q) or Q()))
     cumpleaneros_mes = pacientes_qs.filter(fecha_nacimiento__month=hoy.month).count()
     pacientes_lista = list(pacientes_qs)
@@ -1235,11 +1236,17 @@ def pacientes(request, empresa_slug):
     })
 
 
+def _filtro_nombre_directorio(empresa, consulta):
+    if empresa.slug in EMPRESAS_CLINICAS_CON_ROLES:
+        return filtro_nombre_paciente(consulta)
+    return Q(nombre__icontains=consulta)
+
+
 def _buscar_tarjetas_pacientes(empresa, consulta):
     pacientes_qs = Paciente.objects.filter(empresa=empresa, activo=True).order_by("nombre", "id")
     if not consulta:
         return pacientes_qs
-    filtro = Q(nombre__icontains=consulta) | Q(identidad__icontains=consulta) | Q(correo__icontains=consulta)
+    filtro = _filtro_nombre_directorio(empresa, consulta) | Q(identidad__icontains=consulta) | Q(correo__icontains=consulta)
     filtro |= Q(telefono__icontains=consulta) | Q(whatsapp__icontains=consulta) | Q(celular_2__icontains=consulta)
     return pacientes_qs.filter(filtro | (filtro_identidad_paciente(consulta) or Q()))
 
@@ -1271,9 +1278,9 @@ def pacientes_sugerencias(request, empresa_slug):
         filtro = (
             filtro_identidad_paciente(q)
             if request.user.tiene_permiso_erp("puede_buscar_pacientes_por_identidad", empresa) else None
-        ) or Q(nombre__icontains=q)
+        ) or _filtro_nombre_directorio(empresa, q)
         if any(caracter.isalpha() for caracter in q):
-            filtro |= Q(nombre__icontains=q)
+            filtro |= _filtro_nombre_directorio(empresa, q)
         coincidencias = Paciente.objects.filter(filtro, empresa=empresa, activo=True).order_by(
             "nombre", "id",
         ).values("id", "nombre")[:8] if len(q) >= 2 else []
@@ -1302,7 +1309,7 @@ def pacientes_sugerencias(request, empresa_slug):
 
     filtro = (
         Q(identidad__icontains=q)
-        | Q(nombre__icontains=q)
+        | _filtro_nombre_directorio(empresa, q)
         | Q(expediente_codigo__icontains=q)
         | Q(telefono__icontains=q)
         | Q(whatsapp__icontains=q)

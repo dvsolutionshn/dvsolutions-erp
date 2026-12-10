@@ -38,7 +38,7 @@ PERMISOS_CLINICOS = (
         ("puede_eliminar_bloqueos_agenda", "Eliminar bloqueos de disponibilidad"),
     )),
     ("Pacientes", (
-        ("puede_ver_pacientes", "Ver listado y buscar pacientes"),
+        ("puede_ver_pacientes", "Ver listado y buscar pacientes por nombre"),
         ("solo_tarjetas_pacientes", "Sólo consultar tarjetas de pacientes"),
         ("puede_buscar_pacientes_por_identidad", "Buscar pacientes por número de identidad"),
         ("puede_ver_datos_generales_paciente", "Ver datos generales del paciente"),
