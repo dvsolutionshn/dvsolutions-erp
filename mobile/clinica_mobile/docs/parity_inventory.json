@@ -1,0 +1,543 @@
+{
+  "schema_version": 1,
+  "inventory_id": "clinical_native_pwa_parity",
+  "source_commit": "dc32b75038334bfad844b6ed9709938f3bc273d9",
+  "audited_at": "2026-12-09",
+  "audit_status": "initial_source_inventory_not_runtime_parity_certification",
+  "state": "pending_native",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "counts": {"modules": 8, "screen_families": 60, "subflows": 178},
+  "definition": {
+    "screen_family": "Recorrido funcional de la PWA que agrupa selección, lista, detalle o formulario del mismo recurso; no equivale a un template, endpoint ni pantalla nativa ya implementada.",
+    "subflow": "Acción o variante observable del recorrido; reutiliza el backend y su autorización real.",
+    "legacy_routes": "Referencias a nombres Django existentes, no destinos para abrir páginas web desde la app nativa.",
+    "permission_keys": "Referencias descriptivas; las combinaciones, roles legados, overrides y restricciones se resuelven en el servidor existente, nunca sólo en el cliente.",
+    "preview": "Una pantalla Flutter offline con ejemplos no completa paridad ni habilita login, consultas o escrituras reales. Todos los elementos de este inventario siguen pending_native."
+  },
+  "shared_requirements": [
+    "Web, PWA y cliente nativo comparten modelos, datos, formularios, validaciones, servicios y auditoría; no implementar lógica clínica, fiscal o de stock paralela en Dart.",
+    "Comprobar empresa activa, pertenencia y permiso por acción en backend; ocultar un botón no autoriza ni protege su endpoint.",
+    "Conservar restricciones de dispositivo, usuarios de sólo lectura, pacientes limitados a tarjetas, expedientes por área y alcance de profesional que ya existan.",
+    "Preservar la agenda central de Hospital Mía y sus espejos autorizados; no convertir lectura desde otra clínica en permiso de edición sobre Hospital Mía.",
+    "Reutilizar el vínculo de pacientes y clientes entre las cuatro empresas sin consultas globales irrestrictas ni reutilizar IDs de otra empresa.",
+    "No conceder permisos, crear cuentas, editar roles globales ni habilitar administración general del ERP para conseguir paridad.",
+    "Navegación y componentes nativos coherentes con la PWA entrenada; no usar una WebView como sustituto de las pantallas catalogadas.",
+    "No almacenar páginas clínicas, PDFs, fotos, tokens de enlaces o borradores sensibles en cachés o registros generales; definir almacenamiento y caducidad antes de producción.",
+    "Conservar borradores y selecciones en altas auxiliares, errores y confirmaciones; evitar doble envío y repetir operaciones al recuperar conexión.",
+    "PDFs y archivos necesitan el mismo control de acceso; compartir o enviar requiere una acción explícita y no se ejecuta desde el preview offline.",
+    "No afirmar paridad completa hasta verificar cada recorrido con permisos y aislamiento, revisar responsive y probar en iPhone y Android físicos."
+  ],
+  "excluded_domains": ["contabilidad", "egresos", "cxc", "cxp", "notas_credito", "cierres", "reportes_contables", "cotizaciones", "rrhh", "tecnicentro", "crm_campanias", "administracion_global_erp", "onix"],
+  "navigation_duplicates_hidden_only": ["pacientes", "agenda", "facturacion", "inventario"],
+  "explicit_exclusions": [
+    {"id": "delete_clinical_note", "reason": "El usuario eligió dejar Eliminar nota clínica fuera de la app; no incorporarlo desde una ruta web existente."},
+    {"id": "create_accounts_or_edit_global_roles", "reason": "Crear cuentas y modificar roles compartidos globales no forma parte del control clínico delegado."},
+    {"id": "purchase_financial_expansion", "reason": "No añadir pagar, revertir pagos, anular o corregir compras/CxP por existir rutas web; registrar/aplicar conserva únicamente el flujo móvil ya adaptado."},
+    {"id": "credentials_or_test_transports", "reason": "Configuración CRM móvil no muestra secretos ni permite conectar credenciales o enviar pruebas reales."},
+    {"id": "new_patient_delete", "reason": "No se auditó un botón de borrado en la presentación móvil de pacientes; no añadirlo sólo porque exista una ruta web."}
+  ],
+  "clinical_eight_requested_entries": {
+    "expediente": "clinical_record",
+    "registrar_nota": "clinical_note",
+    "evaluacion_tricopigmentacion": "clinical_evaluation",
+    "tratamientos": "clinical_treatments",
+    "terapias": "clinical_therapies",
+    "registrar_terapia": "clinical_therapy_registration",
+    "camara_hiperbarica": "hyperbaric_control",
+    "seguimiento_postquirurgico": "postsurgical_control"
+  },
+  "navigation_reference": {
+    "reference_only": true,
+    "authorization": "none_reference_only",
+    "runtime_visibility": "resolve_existing_permissions_and_company_policy_on_server",
+    "source": "crm/mobile_modules.py",
+    "source_function": "construir_contexto_modulos_app",
+    "presentation_source": "crm/templates/crm/mobile_modules_panel.html",
+    "entry_count": 33,
+    "category_count": 3,
+    "notes": [
+      "Unión estática de entradas definidas que no están en MODULOS_OCULTOS_APP_CLINICA; no ejecuta Django ni evalúa los permisos, módulos, licencia o dispositivo de un usuario.",
+      "Las entradas condicionales y los dos bucles de controles se documentan como posibilidades, no como permisos concedidos ni pantallas nativas completas.",
+      "El preview offline puede usar los nombres e iconos como referencia, pero no habilitar operaciones reales ni decidir autorización del usuario desde este archivo.",
+      "La etiqueta observada de Administración es Administración: el template sólo abrevia Atención clínica a Clínica. No se usa un alias Configuración para este grupo.",
+      "Cada screen_family_id enlaza a trabajo pending_native; las rutas web de las familias son referencias de reutilización y no deben abrirse como sustituto de una pantalla nativa."
+    ],
+    "excluded_module_keys": ["agenda", "cierres", "contabilidad", "cotizaciones", "crm", "cxc", "cxp", "egresos", "facturacion", "inventario", "notas_credito", "pacientes", "reportes", "rrhh", "tecnicentro"],
+    "category_presentation_map": {
+      "Atención clínica": "Clínica",
+      "Operación": "Operación",
+      "Administración": "Administración"
+    },
+    "categories": [
+      {"id": "clinical", "source_name": "Atención clínica", "pwa_display_name": "Clínica", "entry_count": 17},
+      {"id": "operation", "source_name": "Operación", "pwa_display_name": "Operación", "entry_count": 10},
+      {"id": "administrative", "source_name": "Administración", "pwa_display_name": "Administración", "entry_count": 6}
+    ],
+    "entries": [
+      {"key": "gastos_adicionales", "title": "Gastos Adicionales", "category": "Atención clínica", "screen_family_ids": ["clinical_gastos_adicionales"], "state": "pending_native"},
+      {"key": "recetas", "title": "Recetas", "category": "Atención clínica", "screen_family_ids": ["clinical_recipes"], "state": "pending_native"},
+      {"key": "plantillas_recetas", "title": "Plantillas de recetas", "category": "Atención clínica", "screen_family_ids": ["recipe_templates"], "state": "pending_native"},
+      {"key": "manuales", "title": "Manuales PDF", "category": "Atención clínica", "screen_family_ids": ["clinical_manuals", "manual_administration"], "state": "pending_native"},
+      {"key": "anexos", "title": "Exámenes y anexos", "category": "Atención clínica", "screen_family_ids": ["clinical_annexes"], "state": "pending_native"},
+      {"key": "expediente", "title": "Expediente clínico", "category": "Atención clínica", "screen_family_ids": ["clinical_record"], "state": "pending_native"},
+      {"key": "registrar_historia", "title": "Registrar nota clínica", "category": "Atención clínica", "screen_family_ids": ["clinical_note"], "state": "pending_native"},
+      {"key": "evaluaciones", "title": "Evaluación y tricopigmentación", "category": "Atención clínica", "screen_family_ids": ["clinical_evaluation"], "state": "pending_native"},
+      {"key": "antecedentes", "title": "Antecedentes adicionales", "category": "Atención clínica", "screen_family_ids": ["clinical_antecedents"], "state": "pending_native"},
+      {"key": "tratamientos", "title": "Tratamientos", "category": "Atención clínica", "screen_family_ids": ["clinical_treatments"], "state": "pending_native"},
+      {"key": "planes_tratamiento", "title": "Planes por paciente", "category": "Atención clínica", "screen_family_ids": ["clinical_treatment_plans"], "state": "pending_native"},
+      {"key": "terapias", "title": "Terapias", "category": "Atención clínica", "screen_family_ids": ["clinical_therapies"], "state": "pending_native"},
+      {"key": "registrar_terapia", "title": "Registrar terapia", "category": "Atención clínica", "screen_family_ids": ["clinical_therapy_registration"], "state": "pending_native"},
+      {"key": "camara", "title": "Cámara hiperbárica", "category": "Atención clínica", "screen_family_ids": ["hyperbaric_control"], "state": "pending_native"},
+      {"key": "postquirurgicas", "title": "Seguimiento postquirúrgico", "category": "Atención clínica", "screen_family_ids": ["postsurgical_control"], "state": "pending_native"},
+      {"key": "camara_citas", "title": "Cámara desde citas", "category": "Atención clínica", "screen_family_ids": ["agenda_hyperbaric_sessions"], "state": "pending_native"},
+      {"key": "postquirurgicas_citas", "title": "Postquirúrgicas desde citas", "category": "Atención clínica", "screen_family_ids": ["agenda_postsurgical_sessions"], "state": "pending_native"},
+      {"key": "catalogo_productos", "title": "Catálogo de productos", "category": "Operación", "screen_family_ids": ["products_catalog"], "state": "pending_native"},
+      {"key": "crear_producto", "title": "Crear producto", "category": "Operación", "screen_family_ids": ["product_management"], "state": "pending_native"},
+      {"key": "entradas_lotes", "title": "Agregar existencia por lote", "category": "Operación", "screen_family_ids": ["stock_entries"], "state": "pending_native"},
+      {"key": "traslado_avanzado", "title": "Traslado entre bodegas", "category": "Operación", "screen_family_ids": ["warehouse_transfers"], "state": "pending_native"},
+      {"key": "kardex", "title": "Historial de inventario", "category": "Operación", "screen_family_ids": ["stock_history"], "state": "pending_native"},
+      {"key": "transferencias", "title": "Transferencias rápidas", "category": "Operación", "screen_family_ids": ["rapid_transfers"], "state": "pending_native"},
+      {"key": "recibos", "title": "Recibos", "category": "Operación", "screen_family_ids": ["documentary_receipts"], "state": "pending_native"},
+      {"key": "cobros", "title": "Registrar y corregir cobros", "category": "Operación", "screen_family_ids": ["invoice_existing_collections", "invoice_list"], "state": "pending_native"},
+      {"key": "proveedores", "title": "Proveedores", "category": "Operación", "screen_family_ids": ["suppliers"], "state": "pending_native"},
+      {"key": "compras", "title": "Compras", "category": "Operación", "screen_family_ids": ["purchases", "purchase_registration"], "state": "pending_native"},
+      {"key": "catalogo_tratamientos", "title": "Catálogo de tratamientos de agenda", "category": "Administración", "screen_family_ids": ["agenda_treatment_catalog"], "state": "pending_native"},
+      {"key": "configuracion", "title": "Configuración clínica", "category": "Administración", "screen_family_ids": ["clinical_configuration"], "state": "pending_native"},
+      {"key": "usuarios", "title": "Usuarios y permisos", "category": "Administración", "screen_family_ids": ["users_permissions"], "state": "pending_native"},
+      {"key": "empresa", "title": "Configuración de empresa", "category": "Administración", "screen_family_ids": ["company_configuration"], "state": "pending_native"},
+      {"key": "configuracion_avanzada", "title": "Opciones avanzadas", "category": "Administración", "screen_family_ids": ["advanced_configuration"], "state": "pending_native"},
+      {"key": "configuracion_crm", "title": "Agenda y comunicación", "category": "Administración", "screen_family_ids": ["communication_configuration"], "state": "pending_native"}
+    ]
+  },
+  "modules": [
+    {"id": "foundation", "title": "Acceso e inicio", "state": "pending_native", "priority": 0},
+    {"id": "patients", "title": "Pacientes", "state": "pending_native", "priority": 0},
+    {"id": "agenda", "title": "Agenda y citas", "state": "pending_native", "priority": 0},
+    {"id": "clinic", "title": "Atención clínica", "state": "pending_native", "priority": 1},
+    {"id": "inventory", "title": "Productos e inventario", "state": "pending_native", "priority": 2},
+    {"id": "operation", "title": "Operación", "state": "pending_native", "priority": 2},
+    {"id": "invoices", "title": "Facturación existente", "state": "pending_native", "priority": 1},
+    {"id": "configuration", "title": "Configuración autorizada", "state": "pending_native", "priority": 3}
+  ],
+  "screen_families": [
+    {
+      "id": "session_access", "module": "foundation", "title": "Acceso y sesión", "state": "pending_native", "priority": 0,
+      "sources": ["core/views.py", "core/middleware.py", "core/templates/core/login_clinico_premium.html"], "legacy_routes": ["empresa_login", "cerrar_sesion"],
+      "permission_sources": ["core/models.py", "core/middleware.py"],
+      "subflows": [{"id": "login", "state": "pending_native"}, {"id": "session_expired_or_revoked", "state": "pending_native"}, {"id": "logout", "state": "pending_native"}],
+      "constraints": ["Diseñar autenticación nativa independiente de Onix; no convertir el piloto ni sus tokens en permiso clínico."]
+    },
+    {
+      "id": "clinic_home", "module": "foundation", "title": "Inicio rápido y empresa activa", "state": "pending_native", "priority": 0,
+      "sources": ["crm/views.py", "crm/templates/crm/agenda_mobile.html", "crm/templates/crm/mobile_agenda_navigation.html"], "legacy_routes": ["agenda_mobile"], "pwa_panels": ["inicio"],
+      "permission_sources": ["crm/views.py", "crm/mobile_modules.py"],
+      "subflows": [{"id": "quick_access_cards", "state": "pending_native"}, {"id": "authorized_company_switch", "state": "pending_native"}, {"id": "bottom_navigation", "state": "pending_native"}],
+      "constraints": ["Mantener accesos y nombres conocidos; cambiar empresa conserva navegación y vuelve a resolver permisos/datos."]
+    },
+    {
+      "id": "more_functions", "module": "foundation", "title": "Más funciones por iconos", "state": "pending_native", "priority": 0,
+      "sources": ["crm/mobile_modules.py", "crm/templates/crm/mobile_modules_panel.html", "crm/templates/crm/mobile_modules_navigation.html"], "legacy_routes": ["agenda_mobile_modules", "agenda_mobile_modules_screen"], "pwa_panels": ["mas-funciones-app"],
+      "permission_sources": ["crm/mobile_modules.py", "core/context_processors.py"],
+      "subflows": [{"id": "sections", "state": "pending_native"}, {"id": "authorized_module_cards", "state": "pending_native"}, {"id": "restricted_entry_without_calendar", "state": "pending_native"}],
+      "constraints": ["Conservar ocultos los dominios excluidos y sólo quitar duplicados del hub, no del inicio."]
+    },
+    {
+      "id": "clinical_workflow", "module": "foundation", "title": "Guardados clínicos y trabajo sin perder", "state": "pending_native", "priority": 0,
+      "sources": ["clinica/clinical_workflow.py", "clinica/templates/clinica/clinical_save_success_mobile.html"], "legacy_routes": ["clinica_workflow_draft", "clinica_workflow_success"],
+      "permission_sources": ["clinica/clinical_workflow.py"],
+      "subflows": [{"id": "authorized_draft", "state": "pending_native"}, {"id": "validation_feedback", "state": "pending_native"}, {"id": "single_submit_and_save_receipt", "state": "pending_native"}],
+      "constraints": ["Reutilizar recibos, autorización e idempotencia existentes; definir protección de borradores nativos antes de persistir datos clínicos."]
+    },
+    {
+      "id": "patient_directory", "module": "patients", "title": "Pacientes: listado y selección", "state": "pending_native", "priority": 0,
+      "sources": ["clinica/mobile_patients.py", "clinica/templates/clinica/mobile_patient_list.html", "clinica/templates/clinica/mobile_patient_cards.html"], "legacy_routes": ["clinica_pacientes", "clinica_pacientes_sugerencias", "agenda_buscar_pacientes"],
+      "permission_sources": ["clinica/mobile_patients.py", "core/clinical_permissions.py"], "permission_keys": ["puede_ver_pacientes", "puede_pacientes"],
+      "subflows": [{"id": "live_search_and_pagination", "state": "pending_native"}, {"id": "limited_patient_cards", "state": "pending_native"}, {"id": "select_for_authorized_destination", "state": "pending_native"}],
+      "constraints": ["No mostrar contacto o expediente completo a usuarios limitados a tarjetas; conservar selector por área/formulario."]
+    },
+    {
+      "id": "patient_registration", "module": "patients", "title": "Crear y editar paciente", "state": "pending_native", "priority": 0,
+      "sources": ["clinica/mobile_patients.py", "clinica/forms.py", "clinica/templates/clinica/mobile_patient_form.html", "clinica/templates/clinica/mobile_patient_field.html"], "legacy_routes": ["clinica_crear_paciente", "clinica_editar_paciente", "clinica_confirmar_sexo_paciente"],
+      "permission_sources": ["clinica/mobile_patients.py"], "permission_keys": ["puede_crear_pacientes", "puede_editar_pacientes"],
+      "subflows": [{"id": "create", "state": "pending_native"}, {"id": "edit_general_contact_and_photo", "state": "pending_native"}, {"id": "confirm_existing_sex_field", "state": "pending_native"}],
+      "constraints": ["Mismos campos, identidad, foto y validación original; conservar sincronización paciente/cliente entre empresas autorizadas."]
+    },
+    {
+      "id": "patient_profile", "module": "patients", "title": "Ficha del paciente", "state": "pending_native", "priority": 0,
+      "sources": ["clinica/mobile_patients.py", "clinica/templates/clinica/mobile_patient_detail.html"], "legacy_routes": ["clinica_paciente_detalle"],
+      "permission_sources": ["clinica/mobile_patients.py", "core/clinical_permissions.py"], "permission_keys": ["puede_ver_datos_generales_paciente"],
+      "subflows": [{"id": "authorized_demographics", "state": "pending_native"}, {"id": "clinical_shortcuts", "state": "pending_native"}, {"id": "recent_activity", "state": "pending_native"}],
+      "constraints": ["Fotografía sólo visible cuando corresponde; las tarjetas limitadas no habilitan esta ficha completa."]
+    },
+    {
+      "id": "patient_registration_links", "module": "patients", "title": "Generar y compartir enlace de paciente nuevo", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/views.py", "clinica/templates/clinica/mobile_patient_list.html", "clinica/templates/clinica/registro_paciente_enlace.html"], "legacy_routes": ["clinica_generar_enlace_registro_paciente"],
+      "permission_sources": ["core/clinical_permissions.py", "clinica/views.py"],
+      "subflows": [{"id": "generate_once", "state": "pending_native"}, {"id": "copy_directly", "state": "pending_native"}, {"id": "explicit_share", "state": "pending_native"}],
+      "constraints": ["El formulario público del paciente no es una pantalla de la doctora; reutilizar enlace original, caducidad y autorización sin registrar tokens en logs."]
+    },
+    {
+      "id": "patient_booking_restrictions", "module": "patients", "title": "No Agendar y habilitación de citas", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/views_restricciones_citas.py", "clinica/templates/clinica/paciente_restriccion_citas.html", "clinica/templates/clinica/mobile_patient_detail.html"], "legacy_routes": ["clinica_restringir_citas_paciente", "clinica_habilitar_citas_paciente"],
+      "permission_sources": ["core/clinical_permissions.py", "clinica/views_restricciones_citas.py"], "permission_keys": ["puede_restringir_citas_paciente", "puede_habilitar_citas_paciente", "puede_ver_motivo_restriccion_paciente"],
+      "subflows": [{"id": "read_authorized_restriction_and_history", "state": "pending_native"}, {"id": "restrict_with_reason", "state": "pending_native"}, {"id": "reenable_with_existing_authorization", "state": "pending_native"}]
+    },
+    {
+      "id": "clinical_record", "module": "clinic", "title": "Expediente clínico", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/expediente_limitado.py", "clinica/mobile_patients.py", "clinica/mobile_clinical_read_scope.py", "clinica/templates/clinica/mobile_patient_expediente.html", "clinica/templates/clinica/mobile_patient_histories.html"], "legacy_routes": ["clinica_paciente_expediente", "clinica_paciente_expediente_seccion", "clinica_historias_especialidad", "clinica_historial_clinico_consolidado"],
+      "permission_sources": ["core/clinical_permissions.py", "clinica/mobile_clinical_read_scope.py", "clinica/mobile_histories.py"], "permission_keys": ["puede_ver_historia_clinica", "puede_expediente_clinico"],
+      "subflows": [{"id": "authorized_summary", "state": "pending_native"}, {"id": "specialty_timeline_and_note_detail", "state": "pending_native"}, {"id": "limited_section_read", "state": "pending_native"}, {"id": "received_answers_readonly", "state": "pending_native"}],
+      "constraints": ["No aplanar permisos por área ni exponer notas, anexos o respuestas de secciones no autorizadas; no incluir eliminar nota."]
+    },
+    {
+      "id": "clinical_note", "module": "clinic", "title": "Registrar y editar nota clínica", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_histories.py", "clinica/templates/clinica/mobile_history_form.html", "clinica/templates/clinica/mobile_history_grade.html", "clinica/forms.py"], "legacy_routes": ["clinica_crear_historia_especialidad", "clinica_editar_historia_especialidad", "clinica_crear_evento_paciente"],
+      "permission_sources": ["clinica/mobile_histories.py", "core/clinical_permissions.py"], "permission_keys": ["puede_crear_historia_clinica", "puede_editar_historia_clinica", "puede_escribir_enfermeria", "puede_escribir_terapias"],
+      "subflows": [{"id": "choose_authorized_area", "state": "pending_native"}, {"id": "create_note", "state": "pending_native"}, {"id": "edit_existing_note", "state": "pending_native"}, {"id": "existing_event_form", "state": "pending_native"}],
+      "variants": ["capilar", "cirugia_plastica", "medicina_estetica", "enfermeria", "terapias"],
+      "constraints": ["Los permisos de crear y editar son distintos en roles v3; conservar clasificación capilar y formularios originales por área."]
+    },
+    {
+      "id": "general_history", "module": "clinic", "title": "Completar historia clínica general", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_general_history.py", "clinica/templates/clinica/mobile_general_history_form.html", "clinica/templates/clinica/includes/respuestas_preconsulta_mobile.html"], "legacy_routes": ["clinica_completar_historia_clinica_paciente", "clinica_historial_clinico_consolidado"],
+      "permission_sources": ["clinica/mobile_general_history.py"], "permission_keys": ["puede_editar_historia_clinica", "puede_pacientes"],
+      "subflows": [{"id": "complete_existing_internal_form", "state": "pending_native"}, {"id": "show_received_answers_separately", "state": "pending_native"}],
+      "constraints": ["No sobrescribir respuestas enviadas por el paciente con un nuevo modelo o segundo guardado."]
+    },
+    {
+      "id": "clinical_evaluation", "module": "clinic", "title": "Evaluación y tricopigmentación", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_special_histories.py", "clinica/templates/clinica/mobile_special_history_form.html", "clinica/forms.py"], "legacy_routes": ["clinica_historial_clinico_consolidado"],
+      "permission_sources": ["clinica/mobile_special_histories.py"], "permission_keys": ["puede_ver_historia_clinica", "puede_editar_historia_clinica"],
+      "subflows": [{"id": "evaluacion_integral", "state": "pending_native"}, {"id": "funciones_organicas", "state": "pending_native"}, {"id": "examen_fisico", "state": "pending_native"}, {"id": "tricopigmentacion", "state": "pending_native"}],
+      "constraints": ["Conservar acciones, prefijos, campos, antecedentes y firmas que admita cada Form original."]
+    },
+    {
+      "id": "clinical_antecedents", "module": "clinic", "title": "Antecedentes adicionales", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_antecedents.py", "clinica/templates/clinica/mobile_antecedents_form.html"], "legacy_routes": ["clinica_historial_clinico_consolidado"],
+      "permission_sources": ["clinica/mobile_antecedents.py"], "permission_keys": ["puede_ver_historia_clinica", "puede_editar_historia_clinica"],
+      "subflows": [{"id": "edit_current_text", "state": "pending_native"}, {"id": "read_change_history", "state": "pending_native"}],
+      "constraints": ["Mantener bitácora anterior; no borrar historial ni reemplazarlo por estado exclusivamente local."]
+    },
+    {
+      "id": "clinical_treatments", "module": "clinic", "title": "Tratamientos de pacientes", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_treatments.py", "clinica/templates/clinica/mobile_treatment_list.html", "clinica/templates/clinica/mobile_treatment_form.html"], "legacy_routes": ["clinica_tratamientos", "clinica_crear_tratamiento"],
+      "permission_sources": ["clinica/mobile_treatments.py"],
+      "subflows": [{"id": "list_and_filter_assigned_treatments", "state": "pending_native"}, {"id": "register_treatment", "state": "pending_native"}],
+      "constraints": ["TratamientoPaciente no es el catálogo de agenda ni un plan histórico; conservar separación de modelos y permisos."]
+    },
+    {
+      "id": "clinical_treatment_plans", "module": "clinic", "title": "Planes por paciente", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_plans.py", "clinica/templates/clinica/mobile_plan_list.html", "clinica/templates/clinica/mobile_plan_form.html"], "legacy_routes": ["clinica_planes_tratamiento_paciente", "clinica_plan_tratamiento_crear_app"],
+      "permission_sources": ["clinica/mobile_plans.py"], "permission_keys": ["puede_ver_planes_tratamiento", "puede_editar_planes_tratamiento"],
+      "subflows": [{"id": "read_previous_plans", "state": "pending_native"}, {"id": "append_new_indications", "state": "pending_native"}],
+      "constraints": ["No sobrescribir planes anteriores ni añadir edición histórica que la app actual no permita."]
+    },
+    {
+      "id": "clinical_therapies", "module": "clinic", "title": "Terapias", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_histories.py", "clinica/mobile_patients.py", "clinica/templates/clinica/mobile_patient_histories.html"], "legacy_routes": ["clinica_pacientes", "clinica_historias_especialidad"],
+      "permission_sources": ["crm/mobile_modules.py", "clinica/mobile_histories.py"], "permission_keys": ["puede_ver_terapias", "puede_ver_pacientes", "puede_ver_historia_clinica"],
+      "subflows": [{"id": "select_patient_for_therapies", "state": "pending_native"}, {"id": "read_therapy_area_only", "state": "pending_native"}],
+      "constraints": ["Ver Terapias no concede automáticamente consultar pacientes u otras historias."]
+    },
+    {
+      "id": "clinical_therapy_registration", "module": "clinic", "title": "Registrar terapia", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_histories.py", "clinica/templates/clinica/mobile_history_form.html"], "legacy_routes": ["clinica_crear_historia_especialidad"],
+      "permission_sources": ["clinica/mobile_histories.py"], "permission_keys": ["puede_escribir_terapias"], "reuses_screen_family": "clinical_note",
+      "subflows": [{"id": "register_therapy_note", "state": "pending_native"}], "variants": ["terapias"]
+    },
+    {
+      "id": "hyperbaric_control", "module": "clinic", "title": "Cámara hiperbárica sin cita", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_controls.py", "clinica/templates/clinica/mobile_control_board.html", "clinica/templates/clinica/mobile_control_form.html", "crm/forms.py"], "legacy_routes": ["clinica_crear_historia_especialidad", "clinica_registrar_control_especial", "clinica_paciente_expediente_seccion"],
+      "permission_sources": ["clinica/mobile_controls.py"], "permission_keys": ["puede_escribir_camara_hiperbarica", "puede_ver_camara_hiperbarica"],
+      "subflows": [{"id": "choose_program_and_session", "state": "pending_native"}, {"id": "register_precheck_parameters_and_signatures", "state": "pending_native"}, {"id": "read_locked_session", "state": "pending_native"}],
+      "constraints": ["Las sesiones vinculadas a cita conservan su ruta separada; consultar agenda no concede registrar controles."]
+    },
+    {
+      "id": "postsurgical_control", "module": "clinic", "title": "Seguimiento postquirúrgico sin cita", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_controls.py", "clinica/templates/clinica/mobile_control_board.html", "clinica/templates/clinica/mobile_control_form.html", "crm/forms.py"], "legacy_routes": ["clinica_crear_historia_especialidad", "clinica_registrar_control_especial", "clinica_agregar_sesion_terapia_postquirurgica"],
+      "permission_sources": ["clinica/mobile_controls.py"], "permission_keys": ["puede_escribir_postquirurgicas", "puede_ver_postquirurgicas"],
+      "subflows": [{"id": "program_phases_and_session_board", "state": "pending_native"}, {"id": "register_nursing_therapy_session", "state": "pending_native"}, {"id": "add_authorized_session", "state": "pending_native"}, {"id": "read_locked_session", "state": "pending_native"}],
+      "constraints": ["Conservar fases, sesiones adicionales, bloqueos y firma de enfermería del flujo original."]
+    },
+    {
+      "id": "agenda_calendar", "module": "agenda", "title": "Agenda móvil", "state": "pending_native", "priority": 0,
+      "sources": ["crm/views.py", "crm/templates/crm/agenda_mobile.html", "crm/templates/crm/mobile_calendar_gestures.html", "crm/mobile_appointment_search.py"], "legacy_routes": ["agenda_mobile"], "pwa_panels": ["agenda-app"],
+      "permission_sources": ["core/clinical_permissions.py", "crm/views.py"], "permission_keys": ["puede_ver_calendario", "puede_citas"],
+      "subflows": [{"id": "day_week_month_year_agenda_upcoming", "state": "pending_native"}, {"id": "one_tap_day_and_date_filters", "state": "pending_native"}, {"id": "search_patient_past_and_future", "state": "pending_native"}, {"id": "appointment_detail_and_deferred_media", "state": "pending_native"}],
+      "constraints": ["Conservar colores por consulta/profesional, pagada/cortesía y distintivo virtual independientes; fechas locales, filtros y permisos de agenda espejo no cambian."]
+    },
+    {
+      "id": "agenda_appointment", "module": "agenda", "title": "Crear y administrar cita", "state": "pending_native", "priority": 0,
+      "sources": ["crm/forms.py", "crm/views.py", "crm/mobile_rescheduling.py", "crm/templates/crm/mobile_rescheduling.html", "crm/templates/crm/_detalles_agenda_hospital_mia.html"], "legacy_routes": ["agenda_mobile", "agenda_crear_paciente_rapido", "agenda_crear_tipo_consulta_rapido", "agenda_crear_tratamiento_rapido", "agenda_cita_estado", "agenda_cita_reagendar_whatsapp", "agenda_cita_cancelar_whatsapp", "agenda_cita_eliminar"],
+      "permission_sources": ["core/clinical_permissions.py", "crm/views.py"], "permission_keys": ["puede_crear_citas", "puede_editar_citas", "puede_reagendar_citas", "puede_cambiar_estado_citas", "puede_cancelar_citas", "puede_eliminar_citas"],
+      "subflows": [{"id": "create_or_edit", "state": "pending_native"}, {"id": "series_and_service_options", "state": "pending_native"}, {"id": "inline_patient_service_treatment", "state": "pending_native"}, {"id": "paid_courtesy_virtual_flags", "state": "pending_native"}, {"id": "reschedule_start_and_end", "state": "pending_native"}, {"id": "state_cancel_or_authorized_delete", "state": "pending_native"}],
+      "constraints": ["Reutilizar capacidad, bloqueos, traslapes, restricción No Agendar, auditoría y sincronización clínica. Fin posterior dentro del mismo día; no modificar duración global del servicio."]
+    },
+    {
+      "id": "agenda_availability", "module": "agenda", "title": "No disponible y bloqueo médico", "state": "pending_native", "priority": 1,
+      "sources": ["crm/mobile_availability.py", "crm/availability.py", "crm/templates/crm/mobile_availability_form.html"], "legacy_routes": ["agenda_bloqueo_guardar", "agenda_bloqueo_eliminar"],
+      "permission_sources": ["crm/mobile_availability.py", "core/clinical_permissions.py"], "permission_keys": ["puede_crear_bloqueos_agenda", "puede_editar_bloqueos_agenda", "puede_eliminar_bloqueos_agenda"],
+      "subflows": [{"id": "consult_affected_appointments", "state": "pending_native"}, {"id": "create_or_edit_block", "state": "pending_native"}, {"id": "authorized_delete_block", "state": "pending_native"}]
+    },
+    {
+      "id": "agenda_hyperbaric_sessions", "module": "agenda", "title": "Cámara desde citas", "state": "pending_native", "priority": 1,
+      "sources": ["crm/mobile_appointment_controls.py", "crm/templates/crm/mobile_appointment_control.html"], "legacy_routes": ["agenda_camara_hiperbarica", "agenda_camara_hiperbarica_guardar"],
+      "permission_sources": ["crm/mobile_appointment_controls.py"], "permission_keys": ["puede_ver_camara_hiperbarica", "puede_escribir_camara_hiperbarica"],
+      "subflows": [{"id": "filter_session_day", "state": "pending_native"}, {"id": "open_appointment_linked_session", "state": "pending_native"}, {"id": "save_or_read_finalized_session", "state": "pending_native"}],
+      "constraints": ["Mantener IDs/vínculo de Hospital Mía y permisos propios de controles; no confundir con tablero sin cita."]
+    },
+    {
+      "id": "agenda_postsurgical_sessions", "module": "agenda", "title": "Postquirúrgicas desde citas", "state": "pending_native", "priority": 1,
+      "sources": ["crm/mobile_appointment_controls.py", "crm/templates/crm/mobile_appointment_control.html"], "legacy_routes": ["agenda_terapias_postquirurgicas", "agenda_terapias_postquirurgicas_guardar"],
+      "permission_sources": ["crm/mobile_appointment_controls.py"], "permission_keys": ["puede_ver_postquirurgicas", "puede_escribir_postquirurgicas"],
+      "subflows": [{"id": "filter_session_day", "state": "pending_native"}, {"id": "open_linked_program_phase_and_session", "state": "pending_native"}, {"id": "save_or_read_finalized_session", "state": "pending_native"}]
+    },
+    {
+      "id": "patient_followups", "module": "clinic", "title": "Seguimientos del paciente", "state": "pending_native", "priority": 2,
+      "sources": ["clinica/mobile_followups.py", "clinica/templates/clinica/mobile_followup_list.html"], "legacy_routes": ["clinica_seguimientos_paciente"],
+      "permission_sources": ["clinica/mobile_followups.py"], "permission_keys": ["puede_crear_recordatorios_paciente"],
+      "subflows": [{"id": "read_search_and_page_followups", "state": "pending_native"}],
+      "constraints": ["La adaptación móvil existente es sólo consulta; no habilitar edición ni seguimientos entre empresas por estar este recorrido en el inventario."]
+    },
+    {
+      "id": "patient_preconsultations", "module": "clinic", "title": "Preconsulta y enlaces de historia", "state": "pending_native", "priority": 2,
+      "sources": ["clinica/mobile_preconsultas.py", "clinica/templates/clinica/mobile_preconsulta_detail.html", "clinica/templates/clinica/includes/enviar_enlace_historia_clinica.html"], "legacy_routes": ["clinica_preconsulta_detalle", "clinica_generar_enlace_preconsulta", "clinica_generar_enlace_preconsulta_tipo", "clinica_enviar_preconsulta_whatsapp"],
+      "permission_sources": ["clinica/mobile_preconsultas.py", "core/clinical_permissions.py"],
+      "subflows": [{"id": "read_received_form_by_area", "state": "pending_native"}, {"id": "generate_authorized_link", "state": "pending_native"}, {"id": "copy_or_explicit_send_link", "state": "pending_native"}],
+      "constraints": ["No inferir permiso de generar/enviar a partir de lectura; conservar autorización por método y área."]
+    },
+    {
+      "id": "clinical_recipes", "module": "clinic", "title": "Recetas del paciente", "state": "pending_native", "priority": 1,
+      "sources": ["clinica/mobile_recipes.py", "clinica/templates/clinica/mobile_recipe_list.html", "clinica/templates/clinica/mobile_recipe_form.html", "clinica/templates/clinica/mobile_recipe_preview.html"], "legacy_routes": ["clinica_recetas_paciente", "clinica_crear_receta_paciente", "clinica_receta_imprimir", "clinica_receta_pdf", "clinica_enviar_receta_correo", "clinica_enviar_receta_whatsapp"],
+      "permission_sources": ["clinica/mobile_recipes.py", "core/clinical_permissions.py"], "permission_keys": ["puede_ver_recetas", "puede_crear_recetas", "puede_enviar_recetas"],
+      "subflows": [{"id": "list", "state": "pending_native"}, {"id": "create_with_existing_templates", "state": "pending_native"}, {"id": "preview_or_pdf", "state": "pending_native"}, {"id": "explicit_email_or_whatsapp", "state": "pending_native"}]
+    },
+    {
+      "id": "recipe_templates", "module": "clinic", "title": "Plantillas de recetas", "state": "pending_native", "priority": 2,
+      "sources": ["clinica/mobile_recipe_templates.py", "clinica/templates/clinica/mobile_recipe_template_list.html", "clinica/templates/clinica/mobile_recipe_template_form.html"], "legacy_routes": ["clinica_plantillas_recetas", "clinica_crear_plantilla_receta", "clinica_editar_plantilla_receta"],
+      "permission_sources": ["clinica/mobile_recipe_templates.py"], "permission_keys": ["puede_editar_historia_clinica", "puede_configuracion_clinica"],
+      "subflows": [{"id": "search_reusable_medication_instructions", "state": "pending_native"}, {"id": "create_or_edit_template", "state": "pending_native"}]
+    },
+    {
+      "id": "clinical_manuals", "module": "clinic", "title": "Consultar y compartir manuales PDF", "state": "pending_native", "priority": 2,
+      "sources": ["clinica/mobile_manuals.py", "clinica/templates/clinica/mobile_manual_list.html", "clinica/templates/clinica/mobile_manual_composer.html", "clinica/templates/clinica/mobile_manual_history.html"], "legacy_routes": ["clinica_manuales_pdf", "clinica_manuales_pdf_app_enviar", "clinica_enviar_manuales_pdf", "clinica_archivo_manual_receta", "clinica_enviar_manual_receta_correo"],
+      "permission_sources": ["clinica/mobile_manuals.py", "core/clinical_permissions.py"], "permission_keys": ["puede_ver_manuales_pdf", "puede_enviar_manuales_pdf"],
+      "subflows": [{"id": "search_and_open_authorized_pdf", "state": "pending_native"}, {"id": "choose_patient_and_documents", "state": "pending_native"}, {"id": "explicit_send_and_history", "state": "pending_native"}]
+    },
+    {
+      "id": "manual_administration", "module": "configuration", "title": "Administrar manuales PDF", "state": "pending_native", "priority": 3,
+      "sources": ["clinica/mobile_manuals.py", "clinica/templates/clinica/mobile_manual_admin_list.html", "clinica/templates/clinica/mobile_manual_form.html"], "legacy_routes": ["clinica_manuales_recetas", "clinica_crear_manual_receta", "clinica_editar_manual_receta"],
+      "permission_sources": ["clinica/mobile_manuals.py", "clinica/views.py"], "permission_keys": ["puede_administrar_manuales_pdf"],
+      "subflows": [{"id": "list_document_catalog", "state": "pending_native"}, {"id": "upload_or_edit_document_and_state", "state": "pending_native"}],
+      "constraints": ["Enviar un documento no concede administrar el catálogo."]
+    },
+    {
+      "id": "clinical_annexes", "module": "clinic", "title": "Exámenes, anexos y evolución", "state": "pending_native", "priority": 2,
+      "sources": ["clinica/mobile_annexes.py", "clinica/templates/clinica/mobile_annex_list.html", "clinica/templates/clinica/mobile_annex_form.html", "clinica/templates/clinica/mobile_annex_cards.html"], "legacy_routes": ["clinica_examenes_paciente", "clinica_subir_examen_paciente", "clinica_evolucion_paciente", "clinica_registrar_foto_evolucion", "clinica_consentimientos_paciente", "clinica_subir_consentimiento_paciente", "clinica_documentos_categoria_paciente", "clinica_subir_documento_categoria_paciente", "clinica_archivo_anexo_app", "clinica_incapacidad_imprimir"],
+      "permission_sources": ["clinica/mobile_annexes.py", "clinica/mobile_patients.py"], "permission_keys": ["puede_ver_anexos_clinicos", "puede_subir_anexos_clinicos"],
+      "subflows": [{"id": "authorized_category_and_file", "state": "pending_native"}, {"id": "upload_exam", "state": "pending_native"}, {"id": "evolution_photos", "state": "pending_native"}, {"id": "consents", "state": "pending_native"}, {"id": "clinical_documents_and_incapacity", "state": "pending_native"}],
+      "constraints": ["No reutilizar URLs públicas irrestrictas para archivos clínicos; cargar medios sólo en pantallas autorizadas visibles."]
+    },
+    {
+      "id": "clinical_gastos_adicionales", "module": "clinic", "title": "Gastos Adicionales clínicos", "state": "pending_native", "priority": 2,
+      "sources": ["clinica/mobile_gastos.py", "clinica/views_gastos_adicionales.py", "clinica/templates/clinica/mobile_gastos_list.html", "clinica/templates/clinica/mobile_gastos_form.html", "clinica/templates/clinica/mobile_gastos_detail.html"], "legacy_routes": ["clinica_gastos_adicionales", "clinica_gasto_adicional_crear", "clinica_gasto_adicional_detalle", "clinica_gasto_adicional_editar", "clinica_gasto_adicional_pdf", "clinica_gasto_adicional_enviar_correo", "clinica_gasto_adicional_enviar_whatsapp", "clinica_gasto_adicional_convertir"],
+      "permission_sources": ["clinica/mobile_gastos.py", "clinica/views_gastos_adicionales.py"], "permission_keys": ["puede_ver_gastos_adicionales", "puede_crear_gastos_adicionales", "puede_editar_gastos_adicionales", "puede_enviar_gastos_adicionales", "puede_convertir_gastos_adicionales_factura"],
+      "subflows": [{"id": "list_search_and_detail", "state": "pending_native"}, {"id": "create_or_edit_lines_and_surgery", "state": "pending_native"}, {"id": "pdf_and_explicit_send", "state": "pending_native"}, {"id": "convert_using_existing_invoice_workflow", "state": "pending_native"}],
+      "constraints": ["No es un nuevo módulo de contabilidad; conversión requiere además permisos existentes de facturas y documento editable."]
+    },
+    {
+      "id": "products_catalog", "module": "inventory", "title": "Catálogo de productos", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_products.py", "facturacion/templates/facturacion/mobile_product_catalog.html"], "legacy_routes": ["productos_facturacion"],
+      "permission_sources": ["facturacion/mobile_products.py"], "permission_keys": ["puede_productos"],
+      "subflows": [{"id": "search_filter_and_page", "state": "pending_native"}, {"id": "product_price_unit_and_code", "state": "pending_native"}, {"id": "authorized_stock_and_history_links", "state": "pending_native"}],
+      "constraints": ["Consultar el catálogo no concede consultar existencias ni modificarlas."]
+    },
+    {
+      "id": "product_management", "module": "inventory", "title": "Crear y editar productos", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_product_management.py", "facturacion/forms.py", "facturacion/templates/facturacion/mobile_product_form.html"], "legacy_routes": ["crear_producto_facturacion", "editar_producto_facturacion", "eliminar_producto_facturacion"],
+      "permission_sources": ["facturacion/mobile_product_management.py"], "permission_keys": ["puede_crear_productos", "puede_editar_productos", "puede_eliminar_productos"],
+      "subflows": [{"id": "create_product_or_service", "state": "pending_native"}, {"id": "edit_existing_product", "state": "pending_native"}, {"id": "existing_authorized_logical_deletion", "state": "pending_native"}],
+      "constraints": ["Reutilizar ProductoForm, perfiles farmacéuticos, costos y bodega; una edición de catálogo no es un ajuste libre de inventario."]
+    },
+    {
+      "id": "inventory_overview", "module": "inventory", "title": "Productos y existencias", "state": "pending_native", "priority": 2,
+      "sources": ["crm/views.py", "crm/templates/crm/mobile_inventory.html", "crm/templates/crm/agenda_mobile.html"], "legacy_routes": ["agenda_mobile_inventory"], "pwa_panels": ["productos-app", "producto-detalle-app"],
+      "permission_sources": ["core/clinical_permissions.py", "crm/views.py"], "permission_keys": ["puede_inventario"],
+      "subflows": [{"id": "live_search_and_stock_chips", "state": "pending_native"}, {"id": "total_by_warehouse", "state": "pending_native"}, {"id": "separate_lots_quantity_and_expiration_fefo", "state": "pending_native"}],
+      "constraints": ["Estados normal/bajo/sin stock/próximo vencimiento se calculan con datos y reglas existentes; aislamiento de producto, lote y bodega por empresa."]
+    },
+    {
+      "id": "stock_entries", "module": "inventory", "title": "Agregar existencias", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_stock_operations.py", "facturacion/views.py", "facturacion/templates/facturacion/mobile_stock_operation.html", "facturacion/templates/facturacion/mobile_stock_operation_dialogs.html"], "legacy_routes": ["crear_lote_inventario", "entrada_inventario", "entrada_inventario_rapida_app"],
+      "permission_sources": ["facturacion/mobile_stock_operations.py", "facturacion/views.py"], "permission_keys": ["puede_inventario", "puede_ajustar_inventario"],
+      "subflows": [{"id": "quick_entry_from_product", "state": "pending_native", "company_subset": ["hospital_mia"], "permission_keys": ["puede_ajustar_inventario"]}, {"id": "warehouse_lot_quantity_and_expiration", "state": "pending_native"}, {"id": "existing_non_lot_entry", "state": "pending_native"}],
+      "constraints": ["El endpoint de ajuste rápido desde producto está limitado actualmente a Hospital Mía y puede_ajustar_inventario; no ampliarlo a las cuatro por este inventario. Las entradas/lotes generales mantienen su alcance y puede_inventario. No inventar stock mínimo editable; conservar movimientos y FEFO."]
+    },
+    {
+      "id": "warehouse_transfers", "module": "inventory", "title": "Traslado entre bodegas", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_stock_operations.py", "facturacion/templates/facturacion/mobile_stock_operation.html"], "legacy_routes": ["traslado_inventario_farmaceutico"],
+      "permission_sources": ["facturacion/mobile_stock_operations.py"], "permission_keys": ["puede_inventario"],
+      "subflows": [{"id": "select_existing_stock_and_destination", "state": "pending_native"}, {"id": "confirm_quantity_and_note", "state": "pending_native"}],
+      "constraints": ["Bodegas y lote de la misma empresa; no ampliar a transferencias entre empresas."]
+    },
+    {
+      "id": "rapid_transfers", "module": "inventory", "title": "Transferencias rápidas", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_transfers.py", "facturacion/templates/facturacion/mobile_transfer.html"], "legacy_routes": ["traslado_rapido_farmaceutico"],
+      "permission_sources": ["facturacion/mobile_transfers.py"], "permission_keys": ["puede_transferir_inventario", "puede_inventario"],
+      "subflows": [{"id": "choose_route_or_warehouses", "state": "pending_native"}, {"id": "select_lot_and_quantity", "state": "pending_native"}, {"id": "confirm_existing_transfer", "state": "pending_native"}]
+    },
+    {
+      "id": "stock_history", "module": "inventory", "title": "Historial de inventario", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_kardex.py", "facturacion/templates/facturacion/mobile_kardex_list.html"], "legacy_routes": ["kardex_inventario"],
+      "permission_sources": ["facturacion/mobile_kardex.py"], "permission_keys": ["puede_inventario"],
+      "subflows": [{"id": "filter_product_lot_dates_and_type", "state": "pending_native"}, {"id": "read_movement_before_after", "state": "pending_native"}],
+      "constraints": ["Sólo lectura; no convertir historial en un formulario de corrección de movimientos."]
+    },
+    {
+      "id": "suppliers", "module": "operation", "title": "Proveedores", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_suppliers.py", "facturacion/templates/facturacion/mobile_supplier_list.html", "facturacion/templates/facturacion/mobile_supplier_detail.html", "facturacion/templates/facturacion/mobile_supplier_form.html"], "legacy_routes": ["proveedores_facturacion", "crear_proveedor_facturacion", "ver_proveedor_facturacion", "editar_proveedor_facturacion"],
+      "permission_sources": ["facturacion/mobile_suppliers.py"], "permission_keys": ["puede_proveedores", "puede_crear_proveedores", "puede_editar_proveedores"],
+      "subflows": [{"id": "list_search_and_detail", "state": "pending_native"}, {"id": "create_or_edit", "state": "pending_native"}, {"id": "authorized_purchase_documents", "state": "pending_native"}]
+    },
+    {
+      "id": "purchases", "module": "operation", "title": "Consultar compras", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_purchases.py", "facturacion/templates/facturacion/mobile_purchase_list.html", "facturacion/templates/facturacion/mobile_purchase_detail.html"], "legacy_routes": ["compras_dashboard", "ver_compra", "descargar_compra_pdf"],
+      "permission_sources": ["facturacion/mobile_purchases.py"], "permission_keys": ["puede_compras"],
+      "subflows": [{"id": "search_number_supplier_reference_and_status", "state": "pending_native"}, {"id": "document_detail", "state": "pending_native"}, {"id": "original_pdf", "state": "pending_native"}],
+      "constraints": ["Los enlaces de pagar/anular/revertir/contabilidad no forman parte de esta presentación móvil de consulta."]
+    },
+    {
+      "id": "purchase_registration", "module": "operation", "title": "Registrar compra sin salir", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_purchases.py", "facturacion/templates/facturacion/mobile_purchase_form.html", "facturacion/templates/facturacion/mobile_purchase_line.html", "facturacion/templates/facturacion/mobile_purchase_catalog_dialogs.html"], "legacy_routes": ["crear_compra", "compra_crear_proveedor_rapido", "compra_crear_producto_rapido"],
+      "permission_sources": ["facturacion/mobile_purchases.py"], "permission_keys": ["puede_crear_compras", "puede_aplicar_compras", "puede_crear_proveedores", "puede_crear_productos"],
+      "subflows": [{"id": "supplier_document_date_and_condition", "state": "pending_native"}, {"id": "add_edit_preserve_purchase_lines", "state": "pending_native"}, {"id": "inline_create_supplier_and_select", "state": "pending_native"}, {"id": "inline_create_product_for_current_line", "state": "pending_native"}, {"id": "save_draft_or_authorized_applied_purchase", "state": "pending_native"}],
+      "constraints": ["Crear compra y consultar compras son permisos distintos. Alta auxiliar no guarda la compra ni descarta líneas. Aplicada conserva inventario y efectos originales, incluido pago de contado; pedir confirmación explícita."]
+    },
+    {
+      "id": "documentary_receipts", "module": "operation", "title": "Recibos documentales", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_receipts.py", "facturacion/templates/facturacion/mobile_receipt_list.html", "facturacion/templates/facturacion/mobile_receipt_detail.html", "facturacion/templates/facturacion/mobile_receipt_edit.html"], "legacy_routes": ["recibos_dashboard", "ver_recibo", "editar_recibo", "descargar_recibo_pdf"],
+      "permission_sources": ["facturacion/mobile_receipts.py"], "permission_keys": ["puede_recibos"],
+      "subflows": [{"id": "search_and_detail", "state": "pending_native"}, {"id": "edit_allowed_document_fields", "state": "pending_native"}, {"id": "pdf_or_explicit_share", "state": "pending_native"}],
+      "constraints": ["No alterar cobros ni contabilidad al editar datos documentales; no inventar un transporte nuevo para compartir."]
+    },
+    {
+      "id": "invoice_list", "module": "invoices", "title": "Ver Facturas", "state": "pending_native", "priority": 1,
+      "sources": ["crm/views.py", "crm/static/crm/mobile_invoice_search.js", "crm/templates/crm/mobile_invoice_search.html", "crm/templates/crm/agenda_mobile.html"], "legacy_routes": ["agenda_mobile", "ver_factura", "descargar_factura_pdf"], "pwa_panels": ["facturas-app"],
+      "permission_sources": ["crm/views.py", "core/clinical_permissions.py"], "permission_keys": ["puede_ver_facturas"],
+      "subflows": [{"id": "search_by_client_and_existing_filters", "state": "pending_native"}, {"id": "compact_number_client_total_cards", "state": "pending_native"}, {"id": "open_pdf_or_detail", "state": "pending_native"}],
+      "constraints": ["Filtro de empresa y permisos intactos; no traer toda la facturación de otras empresas por buscar un paciente compartido."]
+    },
+    {
+      "id": "quick_invoice", "module": "invoices", "title": "Facturación rápida existente", "state": "pending_native", "priority": 1,
+      "sources": ["crm/templates/crm/agenda_mobile.html", "facturacion/views.py", "facturacion/forms.py"], "legacy_routes": ["punto_venta", "pos_buscar_clientes", "pos_crear_cliente_rapido", "pos_crear_producto_rapido", "pos_enviar_factura_whatsapp"], "pwa_panels": ["factura-app"],
+      "permission_sources": ["core/clinical_permissions.py", "facturacion/views.py"], "permission_keys": ["puede_crear_facturas"],
+      "subflows": [{"id": "shared_patient_client_search", "state": "pending_native"}, {"id": "invoice_date_with_existing_permission", "state": "pending_native"}, {"id": "products_quantities_discounts_taxes_notes", "state": "pending_native"}, {"id": "inline_product_preserving_lines", "state": "pending_native"}, {"id": "issue_pdf_and_explicit_patient_whatsapp", "state": "pending_native"}],
+      "constraints": ["Portar presentación, no rediseñar cobro ni cálculo fiscal; correlativo/CAI, impuestos, inventario y auditoría los resuelve el backend existente."]
+    },
+    {
+      "id": "invoice_detail_actions", "module": "invoices", "title": "Detalle y acciones actuales de factura", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/templates/facturacion/mobile_invoice_detail.html", "facturacion/templates/facturacion/mobile_invoice_edit.html", "facturacion/templates/facturacion/mobile_invoice_date.html", "facturacion/templates/facturacion/mobile_invoice_fiscal.html", "facturacion/mobile_presentation.py"], "legacy_routes": ["ver_factura", "editar_factura", "cambiar_fecha_factura", "corregir_numero_factura", "anular_factura", "eliminar_factura", "eliminar_factura_borrador", "enviar_factura_whatsapp", "descargar_factura_pdf"],
+      "permission_sources": ["facturacion/views.py", "core/clinical_permissions.py"],
+      "subflows": [{"id": "authorized_more_actions", "state": "pending_native"}, {"id": "edit_or_correct_date", "state": "pending_native"}, {"id": "existing_historical_fiscal_correction", "state": "pending_native"}, {"id": "void_or_existing_authorized_delete", "state": "pending_native"}, {"id": "compact_audit_before_after", "state": "pending_native"}],
+      "constraints": ["Mantener exactamente los permisos y prohibiciones fiscales de cada acción; no añadir notas de crédito ni nuevas operaciones financieras."]
+    },
+    {
+      "id": "invoice_existing_collections", "module": "invoices", "title": "Cobros ya disponibles desde factura", "state": "pending_native", "priority": 2,
+      "sources": ["facturacion/mobile_payments.py", "facturacion/templates/facturacion/mobile_payment_form.html", "facturacion/templates/facturacion/mobile_invoice_payment_actions.html"], "legacy_routes": ["registrar_pago", "editar_pago_factura", "anular_pago_factura"],
+      "permission_sources": ["facturacion/mobile_payments.py"], "permission_keys": ["puede_registrar_pagos_clientes"],
+      "subflows": [{"id": "existing_authorized_invoice_collection", "state": "pending_native"}, {"id": "existing_authorized_payment_correction", "state": "pending_native"}, {"id": "receipt_document_link", "state": "pending_native"}],
+      "constraints": ["Inventariar lo que la PWA ya ofrece no autoriza ampliar CxC, cartera, bancos ni contabilidad; conservar la lógica actual sin añadir operaciones."]
+    },
+    {
+      "id": "clinical_configuration", "module": "configuration", "title": "Configuración clínica", "state": "pending_native", "priority": 3,
+      "sources": ["clinica/mobile_configuration.py", "clinica/templates/clinica/mobile_configuration_hub.html", "clinica/templates/clinica/mobile_configuration_navigation.html"], "legacy_routes": ["clinica_configuracion"],
+      "permission_sources": ["clinica/mobile_configuration.py", "core/context_processors.py"], "permission_keys": ["puede_configuracion_clinica"],
+      "subflows": [{"id": "authorized_section_icons", "state": "pending_native"}, {"id": "catalog_and_administration_navigation", "state": "pending_native"}],
+      "constraints": ["No mostrar tarjetas de configuración fiscal pendiente ni opciones de superadministración a quien no las tiene."]
+    },
+    {
+      "id": "professional_configuration", "module": "configuration", "title": "Profesionales", "state": "pending_native", "priority": 3,
+      "sources": ["clinica/mobile_configuration.py", "clinica/templates/clinica/mobile_configuration_catalog.html", "clinica/templates/clinica/mobile_configuration_editor.html"], "legacy_routes": ["clinica_profesionales", "clinica_profesional_editar"],
+      "permission_sources": ["clinica/mobile_configuration.py", "clinica/views.py"], "permission_keys": ["puede_configuracion_clinica"],
+      "subflows": [{"id": "list_search_and_state_filter", "state": "pending_native"}, {"id": "create_with_existing_form", "state": "pending_native"}, {"id": "edit_with_original_catalog_admin_guard", "state": "pending_native"}]
+    },
+    {
+      "id": "clinical_service_configuration", "module": "configuration", "title": "Servicios clínicos", "state": "pending_native", "priority": 3,
+      "sources": ["clinica/mobile_configuration.py", "clinica/templates/clinica/mobile_configuration_catalog.html", "clinica/templates/clinica/mobile_configuration_editor.html"], "legacy_routes": ["clinica_servicios", "clinica_servicio_editar", "clinica_servicio_eliminar"],
+      "permission_sources": ["clinica/mobile_configuration.py", "clinica/views.py"], "permission_keys": ["puede_configuracion_clinica"],
+      "subflows": [{"id": "list_and_create", "state": "pending_native"}, {"id": "edit_category_duration_color_price_and_state", "state": "pending_native"}, {"id": "existing_authorized_delete", "state": "pending_native"}],
+      "constraints": ["Configurar servicios y administrar/eliminar su catálogo conservan guardas distintas."]
+    },
+    {
+      "id": "agenda_treatment_catalog", "module": "configuration", "title": "Catálogo de tratamientos de agenda", "state": "pending_native", "priority": 3,
+      "sources": ["clinica/mobile_agenda_catalog.py", "clinica/templates/clinica/mobile_agenda_catalog.html"], "legacy_routes": ["clinica_tratamientos", "clinica_tratamiento_agenda_editar", "clinica_tratamiento_agenda_eliminar"],
+      "permission_sources": ["clinica/mobile_agenda_catalog.py", "clinica/views.py"],
+      "subflows": [{"id": "read_company_options", "state": "pending_native"}, {"id": "create_edit_or_delete_authorized_option", "state": "pending_native"}],
+      "constraints": ["Usa catalogo=agenda; no confundir con TratamientoPaciente ni permitir modificar opciones de otra empresa."]
+    },
+    {
+      "id": "users_permissions", "module": "configuration", "title": "Usuarios y permisos de la empresa", "state": "pending_native", "priority": 3,
+      "sources": ["core/mobile_users.py", "core/mobile_user_permissions.py", "core/templates/core/mobile_users_list.html", "core/templates/core/mobile_user_permissions.html", "core/templates/core/mobile_user_permissions_edit.html"], "legacy_routes": ["usuarios_clinicos", "usuario_clinico_permisos", "usuario_clinico_permisos_editar_app"],
+      "permission_sources": ["core/mobile_users.py", "core/mobile_user_permissions.py", "core/views.py"],
+      "subflows": [{"id": "list_existing_team_search_and_state", "state": "pending_native"}, {"id": "read_explained_permissions", "state": "pending_native"}, {"id": "assign_existing_role_in_company", "state": "pending_native"}, {"id": "edit_local_user_permissions_with_confirmation_and_version", "state": "pending_native"}],
+      "constraints": ["Sin crear cuentas ni editar roles globales; cambios sólo en UsuarioEmpresaPermiso de empresa y usuario autorizados. Preservar control de concurrencia, catálogo permitido y auditoría con empresa afectada."]
+    },
+    {
+      "id": "role_reference", "module": "configuration", "title": "Roles clínicos: consulta explicada", "state": "pending_native", "priority": 3,
+      "sources": ["core/mobile_users.py", "core/templates/core/mobile_roles_list.html", "core/clinical_permissions.py"], "legacy_routes": ["roles_clinicos"],
+      "permission_sources": ["core/mobile_users.py", "core/views.py"],
+      "subflows": [{"id": "role_search_and_active_state", "state": "pending_native"}, {"id": "exact_permission_list_and_function_descriptions", "state": "pending_native"}],
+      "constraints": ["Catálogo compartido sólo consulta; sin crear, duplicar ni editar definiciones de rol. Sin rol no elimina otras autorizaciones de cuenta."]
+    },
+    {
+      "id": "company_configuration", "module": "configuration", "title": "Configuración de empresa autorizada", "state": "pending_native", "priority": 3,
+      "sources": ["core/mobile_company.py", "core/templates/core/mobile_company_list.html", "core/templates/core/mobile_company_form.html", "core/forms.py"], "legacy_routes": ["superadmin_empresa_edit"],
+      "permission_sources": ["core/mobile_company.py"],
+      "subflows": [{"id": "choose_authorized_clinic", "state": "pending_native"}, {"id": "existing_company_data_logo_plan_license_modules_form", "state": "pending_native"}],
+      "constraints": ["Editor original exclusivo de is_superuser; tener permisos clínicos o administrar personal no concede esta capacidad. No presentar empresas fuera de las cuatro."]
+    },
+    {
+      "id": "advanced_configuration", "module": "configuration", "title": "Opciones avanzadas autorizadas", "state": "pending_native", "priority": 3,
+      "sources": ["core/mobile_advanced_configuration.py", "core/templates/core/mobile_advanced_list.html", "core/templates/core/mobile_advanced_form.html", "core/admin.py"], "legacy_routes": ["configuracion_avanzada_empresas_app", "configuracion_avanzada_empresa_app"],
+      "permission_sources": ["core/mobile_advanced_configuration.py", "core/admin.py"],
+      "subflows": [{"id": "authorized_company_picker", "state": "pending_native"}, {"id": "read_original_configuration", "state": "pending_native"}, {"id": "existing_admin_add_or_change_form", "state": "pending_native"}],
+      "constraints": ["Conservar ENABLE_DJANGO_ADMIN, admin.has_permission y permisos Django add/view/change; no dar superadministración ni permisos por ser una pantalla nativa."]
+    },
+    {
+      "id": "communication_configuration", "module": "configuration", "title": "Agenda y comunicación", "state": "pending_native", "priority": 3,
+      "sources": ["crm/mobile_crm_configuration.py", "crm/templates/crm/mobile_configuration_form.html"], "legacy_routes": ["crm_configuracion"],
+      "permission_sources": ["crm/mobile_crm_configuration.py"], "permission_keys": ["puede_configuracion_crm"],
+      "subflows": [{"id": "existing_enabled_flags_and_approved_template_names", "state": "pending_native"}, {"id": "appointment_message_texts_and_reminder_options", "state": "pending_native"}, {"id": "save_allowed_fields_only", "state": "pending_native"}],
+      "constraints": ["No leer o editar credenciales; no conectar Meta ni enviar pruebas; mantener secretos y formularios originales."]
+    },
+    {
+      "id": "clinical_audit", "module": "configuration", "title": "Bitácora clínica resumida", "state": "pending_native", "priority": 3,
+      "sources": ["core/mobile_audit.py", "core/templates/core/mobile_audit_list.html"], "legacy_routes": ["auditoria_empresa"],
+      "permission_sources": ["core/mobile_audit.py"],
+      "subflows": [{"id": "filter_existing_company_action_metadata", "state": "pending_native"}, {"id": "read_compact_actor_time_action", "state": "pending_native"}],
+      "constraints": ["Superusuario o administrador de esta empresa según guarda actual; lista positiva de modelos sin detalles privados ni documentos monetarios."]
+    },
+    {
+      "id": "private_registration_monitoring", "module": "configuration", "title": "Control privado de enlaces existentes", "state": "pending_native", "priority": 3,
+      "sources": ["clinica/mobile_registration_control.py", "clinica/templates/clinica/mobile_registration_control.html"], "legacy_routes": ["clinica_control_enlaces_registro_paciente"],
+      "permission_sources": ["clinica/mobile_registration_control.py", "clinica/views.py"], "company_subset": ["hospital_mia"],
+      "subflows": [{"id": "authorized_owner_registration_state_and_activity", "state": "pending_native"}],
+      "constraints": ["Control de registro móvil sólo Hospital Mía y propietario nominal autorizado del ERP; no concederlo a la doctora por habilitar configuración. Es distinto del control clínico de preconsultas."]
+    },
+    {
+      "id": "preconsultation_link_monitoring", "module": "clinic", "title": "Control de enlaces de historia clínica", "state": "pending_native", "priority": 2,
+      "sources": ["clinica/preconsulta_control.py", "clinica/templates/clinica/mobile_control_enlaces_historia.html"], "legacy_routes": ["clinica_control_enlaces_historia"],
+      "permission_sources": ["clinica/preconsulta_control.py", "core/clinical_permissions.py"], "permission_keys": ["puede_ver_historia_clinica", "puede_ver_pacientes", "puede_enviar_enlace_historia_clinica"],
+      "subflows": [{"id": "read_link_state_progress_and_activity", "state": "pending_native"}, {"id": "open_answers_only_with_existing_read_permission", "state": "pending_native"}],
+      "constraints": ["Conservar puede_controlar_preconsultas y puede_ver_respuestas_preconsulta: controlar actividad no concede leer respuestas ni acceso a pacientes de otras empresas. No es el control privado de registro reservado al propietario."]
+    }
+  ],
+  "remaining_audit_work": [
+    "Contrastar cada familia con recorridos reales autorizados sin datos de pacientes y con los roles de las cuatro empresas.",
+    "Inventariar el contrato JSON y archivos protegidos de cada acción antes de declarar conectada una pantalla nativa.",
+    "Validar permisos por campo, alcance de dispositivo y profesional y todas las restricciones vigentes del release productivo.",
+    "Auditar cualquier ruta móvil no enlazada desde los hubs/fichas revisados antes de sumarla al alcance; una ruta web existente no basta.",
+    "Decidir con el usuario los seguimientos entre empresas u otras capacidades pendientes; no convertirlas en paridad supuesta.",
+    "Probar sincronización, concurrencia, archivos, recuperación y ciclo de vida en iPhone/Android físicos; este JSON no es una certificación de funcionamiento."
+  ]
+}

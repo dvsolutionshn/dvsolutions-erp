@@ -1,0 +1,93 @@
+import 'package:flutter/material.dart';
+
+const clinicCompanies = <ClinicCompany>[
+  ClinicCompany('hospital_mia', 'Hospital Mía', 'H'),
+  ClinicCompany('medical_spa', 'Medical Spa', 'M'),
+  ClinicCompany('luque_aestetic', 'Luque Aestetic', 'L'),
+  ClinicCompany('serviciosmedicos', 'Servicios Médicos', 'S'),
+];
+
+String clinicDate(DateTime value) =>
+    '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+
+enum ClinicSection {
+  home('Inicio', Icons.home_outlined),
+  patients('Pacientes', Icons.person_outline),
+  quickInvoice('Facturación rápida', Icons.add),
+  invoices('Ver Facturas', Icons.receipt_long_outlined),
+  inventory('Productos', Icons.inventory_2_outlined),
+  agenda('Citas', Icons.calendar_month_outlined),
+  functions('Más funciones', Icons.grid_view_rounded);
+
+  const ClinicSection(this.title, this.icon);
+  final String title;
+  final IconData icon;
+}
+
+class ClinicCompany {
+  const ClinicCompany(this.slug, this.name, this.initial);
+  final String slug;
+  final String name;
+  final String initial;
+}
+
+class PatientSummary {
+  const PatientSummary({
+    required this.id,
+    required this.name,
+    required this.code,
+  });
+  final String id;
+  final String name;
+  final String code;
+}
+
+class AppointmentSummary {
+  const AppointmentSummary({
+    required this.id,
+    required this.patientName,
+    required this.startsAt,
+    required this.endsAt,
+    required this.service,
+    required this.professional,
+    this.serviceColor = 0xFF7C55D9,
+    this.professionalColor = 0xFF2269B3,
+    this.virtual = false,
+    this.paid = false,
+    this.courtesy = false,
+    this.status = 'Confirmada',
+  });
+  final String id;
+  final String patientName;
+  final DateTime startsAt;
+  final DateTime endsAt;
+  final String service;
+  final String professional;
+  final int serviceColor;
+  final int professionalColor;
+  final bool virtual;
+  final bool paid;
+  final bool courtesy;
+  final String status;
+}
+
+class ClinicSnapshot {
+  const ClinicSnapshot({
+    required this.company,
+    required this.date,
+    this.userName = 'Vista previa',
+    this.patients = const [],
+    this.appointments = const [],
+    this.patientTotal = 0,
+    this.productTotal = 0,
+    this.invoiceTotal = 0,
+  });
+  final ClinicCompany company;
+  final DateTime date;
+  final String userName;
+  final List<PatientSummary> patients;
+  final List<AppointmentSummary> appointments;
+  final int patientTotal;
+  final int productTotal;
+  final int invoiceTotal;
+}

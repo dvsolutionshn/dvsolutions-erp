@@ -1,0 +1,43 @@
+{
+  "stage": "native_offline_foundation",
+  "validated_on": "2026-12-09",
+  "source_inventory_commit": "dc32b75038334bfad844b6ed9709938f3bc273d9",
+  "environment": {
+    "host": "Windows",
+    "flutter": "3.47.1",
+    "dart": "3.13.1"
+  },
+  "checks": {
+    "flutter_analyze": "passed_no_issues",
+    "flutter_test": {"passed": 34, "failed": 0},
+    "offline_capture_tests": {"passed": 2, "failed": 0},
+    "synthetic_pngs_generated": 32,
+    "capture_matrix": "4 companies x 2 widths (320,390) x 4 screens (home,patients,agenda,functions)",
+    "sampled_visual_review": [
+      "390-hospital_mia-inicio.png",
+      "320-serviciosmedicos-agenda.png",
+      "390-luque_aestetic-funciones.png",
+      "320-medical_spa-pacientes.png"
+    ],
+    "responsive_widget_checks": "Widths 320/390/430, text scaling 1.0/1.4 and selected cases 2.0; entry at 320x400 text2.0",
+    "date_checks": "single tap local day, month picker, Dec31-to-Jan1, cancel, retain selection across four-company preview switch",
+    "navigation_checks": "33 offline references match inventory; pending destinations do not simulate saving or launch the web"
+  },
+  "implementation_state": {
+    "clinical_endpoints_implemented": 0,
+    "production_connection_enabled": false,
+    "real_credentials_collected": false,
+    "real_patient_data_used": false,
+    "remote_deployment_performed": false,
+    "web_pwa_backend_onix_changed": false,
+    "business_permissions_changed": false
+  },
+  "limitations": [
+    "Widget and rendering tests are not physical iOS/Android tests or native platform compilation.",
+    "No iOS IPA compiled or signed; this Windows host has no macOS/Xcode. No TestFlight/App Store publication.",
+    "No Android APK compiled or distributed in this block; doctor reports unaccepted Android SDK licenses, which were not accepted automatically.",
+    "The source PWA has60 logical screen families and178 subflows; all remain pending_native, not completed by a preview.",
+    "No assertion that Safari production incidents are fixed by this offline client.",
+    "No exact visual parity certification; native fonts, original logos, remaining screens, backend adapters and protected lifecycle/storage are still pending."
+  ]
+}

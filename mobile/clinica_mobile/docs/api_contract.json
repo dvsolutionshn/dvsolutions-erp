@@ -1,0 +1,431 @@
+{
+  "contract_version": "0.1.0-proposal",
+  "reviewed_at": "2026-12-09",
+  "source_commit": "dc32b75038334bfad844b6ed9709938f3bc273d9",
+  "product": "clinica_mobile",
+  "pending": true,
+  "status": "proposal_only_not_implemented",
+  "endpoints_live": false,
+  "production_connection_enabled": false,
+  "proposed_base_path": "/api/clinica/mobile/v1/",
+  "warning": "These are proposed contracts, not registered routes or a working API. The Flutter foundation must not attempt these requests.",
+  "scope": {
+    "allowed_company_slugs": [
+      "hospital_mia",
+      "medical_spa",
+      "luque_aestetic",
+      "serviciosmedicos"
+    ],
+    "tenant_authority": "Resolve the selected company on the server after authentication and membership checks; never trust a client role, company ID, provider ID, own_only flag or capability.",
+    "superadmin": "Do not expose ERP-owner controls or expand the four-company allowlist, including for a superuser.",
+    "shared_people": "Connected patient/client catalogs do not authorize cross-company rows. Patient IDs remain scoped to the selected company and its existing permission policy.",
+    "onix": {
+      "separate_client": true,
+      "reuse_onix_endpoints": false,
+      "reuse_onix_tokens_or_storage_keys": false,
+      "enable_onix_for_clinics": false,
+      "ai_for_forms": false,
+      "webview_or_html_scraping_fallback": false
+    },
+    "first_data_rollout": [
+      "bootstrap",
+      "patient_directory",
+      "authorized_patient_general_detail",
+      "agenda",
+      "appointment_basic_detail"
+    ],
+    "not_in_first_rollout": [
+      "clinical_writes",
+      "user_or_permission_changes",
+      "invoice_operations",
+      "inventory_writes",
+      "device_approval_changes",
+      "external_messages",
+      "AI_actions"
+    ],
+    "existing_web_and_pwa": "Remain unchanged; this proposal grants no permissions and does not replace their trained flows."
+  },
+  "production_blocker": {
+    "id": "unreviewed_active_device_access_policy",
+    "blocked": true,
+    "evidence_origin": "Parent task reports a production-only device_access/own_only policy not present in this Git revision. No production files or accounts were inspected by this review.",
+    "reason": "A new token login or /api/ route could bypass device approval or owner-only restrictions enforced by the active session-based deployment.",
+    "required_before_implementation": [
+      "Review and reconcile the actual active device policy into a reviewed source baseline without overwriting unpublished production behavior.",
+      "Identify the authoritative device/session/ownership checks and their revocation, expiry and exception rules; do not infer them from a dispositivo string or User-Agent.",
+      "Specify equivalent checks before session issuance and on every protected request, including read-only GETs and company changes.",
+      "Agree how native-device enrollment and approval reuse the existing policy without silently approving a new device or changing real accounts.",
+      "Approve a shared authorization adapter and company-bound clinical authentication design independently of Onix.",
+      "Demonstrate parity with approved, unapproved, revoked, expired and unknown devices, including existing own_only restrictions.",
+      "Run synthetic permission/isolation tests and staged verification before any production network client is enabled."
+    ],
+    "safe_work_now": "Local Flutter presentation and clearly labeled synthetic preview data only. Unknown policy or absent capability must fail closed, not fall back to HTML, Onix or a broader role."
+  },
+  "existing_source_review": {
+    "existing_onix_api": {
+      "routes": "config/urls.py includes onix_mobile.urls at /api/onix/mobile/v1/.",
+      "auth_sources": [
+        "onix_mobile/views.py:login",
+        "onix_mobile/authentication.py:autenticar_token_movil",
+        "onix_mobile/models.py:SesionOnixMovil",
+        "core/onix_access.py:onix_disponible_para_empresa"
+      ],
+      "observed": "Onix emits an opaque hashed bearer session linked to user and company; protected requests recheck active session/user, membership, license and the configured Onix pilot.",
+      "not_clinical_auth": "Its bootstrap and assistant capabilities are Onix-specific. Do not whitelist clinics for Onix, call chat/actions, reuse onx_ sessions or treat its dispositivo label as device-policy approval.",
+      "clinical_device_policy_parity_verified": false
+    },
+    "existing_clinical_transport": {
+      "patient_and_agenda_views": "HTML views use Django login sessions plus path-specific middleware and explicit view/helper permissions.",
+      "session_json_already_present": [
+        "crm/views.py:agenda_mobile_modules",
+        "clinica/views.py:pacientes_sugerencias",
+        "crm/mobile_appointment_search.py:construir_contexto_busqueda_citas_app"
+      ],
+      "caution": "These are not an authenticated native clinical API. Calling them with a new bearer token does not automatically apply the HTML session/device gates.",
+      "middleware_gap_to_close": "The proposed /api/clinica/ prefix must explicitly use reviewed authorization; existing URL-based HTML checks cannot be assumed to protect it."
+    },
+    "read_query_reuse_candidates": {
+      "capabilities": [
+        "core/models.py:Usuario.puede_acceder_empresa",
+        "core/models.py:Usuario.empresas_operativas",
+        "core/models.py:Usuario.rol_para_empresa",
+        "core/models.py:Usuario.tiene_permiso_erp",
+        "core/context_processors.py:erp_access",
+        "crm/mobile_modules.py:construir_contexto_modulos_app"
+      ],
+      "patients": [
+        "clinica/views.py:pacientes",
+        "clinica/views.py:_buscar_tarjetas_pacientes",
+        "clinica/views.py:paciente_detalle",
+        "clinica/mobile_patients.py:permiso_pacientes_app",
+        "core/clinical_permissions.py:datos_paciente_limitados",
+        "core/clinical_permissions.py:pacientes_solo_tarjetas"
+      ],
+      "agenda": [
+        "crm/views.py:_empresa_origen_agenda_mobile",
+        "crm/views.py:_cita_pertenece_agenda_espejo",
+        "crm/views.py:_profesional_pertenece_agenda_espejo",
+        "crm/views.py:_agenda_solo_consulta",
+        "crm/views.py:_agenda_ver_detalles_clinicos",
+        "crm/mobile_appointment_search.py:construir_contexto_busqueda_citas_app",
+        "crm/models.py:CitaCliente"
+      ],
+      "future_history_read": [
+        "clinica/mobile_clinical_read_scope.py:validar_historias_lectura_app",
+        "core/clinical_permissions.py:PERMISOS_ACCESO_HISTORIAL",
+        "core/clinical_permissions.py:permiso_historia_por_tipo"
+      ],
+      "reuse_rule": "Use the existing domain models and authorization definitions. Extract or adapt query/presentation boundaries only after review; do not implement a second clinical rules engine or call a whole HTML view as a service."
+    },
+    "prohibited_read_initializers": [
+      "crm/views.py:agenda_mobile can call _asegurar_pacientes_empresas_clinicas on GET.",
+      "crm/forms.py:CitaClienteForm.__init__ initializes professionals/services and can write on construction.",
+      "crm/views.py:_contexto_calendario builds editor/contact and media contexts rather than a bounded read API.",
+      "onix_mobile/serializers.py:serializar_conexiones creates a personal profile with get_or_create.",
+      "Do not call these initializers, synchronize clients/patients, create defaults or emit notifications from native data GETs."
+    ]
+  },
+  "authorization_contract": {
+    "evaluated_on": "Every login, bootstrap, data request and company switch; never rely on a cached role snapshot as authorization.",
+    "ordered_gates": [
+      "Approved native API rollout flag and exact four-company allowlist.",
+      "Reviewed authentication/session and authoritative device_access policy.",
+      "Active user and selected active company; preserve the reviewed license rules and their explicit exceptions.",
+      "User.puede_acceder_empresa(selected_company) before any company-data lookup or permission-based projection.",
+      "Required module active and action permission resolved with tiene_permiso_erp for this company, including per-company personalized permissions, role versions and read-only overrides.",
+      "Reviewed ownership/own_only restriction and object-company relationship integrity before joining or serializing related data.",
+      "Field-level projection for general, cards-only, limited-data and agenda-only roles."
+    ],
+    "no_role_label_authorization": true,
+    "no_global_role_or_account_mutation": true,
+    "patient_projections": {
+      "general": "Only the existing general-data permission, with the canonical legacy mapping when applicable.",
+      "cards_only": "Only fields currently permitted by pacientes_solo_tarjetas; never infer clinical-note access from a directory card.",
+      "limited": "Default to authorized minimal identity/display fields; identity search and limited-expedient areas require their separate existing permissions.",
+      "omitted_fields": "Do not serialize a field the role cannot view, including as null-valued metadata, search matches, counts or nested links."
+    },
+    "agenda_scope": {
+      "source_resolver": "Use the same server-calculated source as agenda_mobile: selected company for pacientes_solo_tarjetas, otherwise _empresa_origen_agenda_mobile(selected_company).",
+      "central_calendar": "The three satellite-clinic mobile agendas can resolve to Hospital Mía under the existing resolver. This is an explicit agenda projection, not general access to Hospital patients or other company modules.",
+      "serviciosmedicos": "Apply the existing _cita_pertenece_agenda_espejo and professional eligibility rules before pagination; do not grant access through a client-supplied provider or text filter.",
+      "overlays": "The reviewed production device/ownership policy may further restrict this result; the Git resolver alone is not sufficient evidence of production parity.",
+      "relationship_integrity": "Constrain patient/client, service, professional and product relations to the authorized agenda source; reject or exclude inconsistent historical rows without repairing data.",
+      "detail_projection": "Respect _agenda_solo_consulta and _agenda_ver_detalles_clinicos. Name/date/status/virtual display must not imply access to payment, notes, photos, patient contact or edit actions."
+    }
+  },
+  "authentication_proposal": {
+    "pending": true,
+    "decision": "Separate clinical session design, to be approved after device-policy review. No authentication model, token format or endpoint is implemented here.",
+    "transport": "HTTPS only; never put credentials or bearer tokens in URLs.",
+    "credentials": "Reuse the existing configured Django authentication backends; preserve password characters exactly, then check selected-company membership explicitly.",
+    "existing_source": "core/auth_backends.py:EmailOrUsernameBackend",
+    "session_requirements": [
+      "Distinct clinical audience/namespace; do not accept Onix tokens as clinical tokens.",
+      "Server-bound user, company, approved device/session policy and revocation/expiry state; company query/body fields cannot override this binding.",
+      "Recheck current membership, permissions, device policy and license after issuance rather than embedding permanent role grants.",
+      "Rate-limit login with generic credential failures and Retry-After; determine trusted proxy/IP handling explicitly.",
+      "Preserve existing security diagnostics without recording identifiers, passwords, tokens, patient searches or sensitive bodies.",
+      "Logout revokes this clinical session. Company switching re-evaluates all gates and obtains an explicitly company-bound session; no silent token retargeting."
+    ],
+    "ttl_refresh_policy": "Undecided pending device/session-policy review; do not copy Onix's lifetime as a clinical security decision.",
+    "cookie_fallback": false,
+    "csrf": "A future bearer-only design must document its CSRF/CORS and browser-cookie rejection model. Do not copy csrf_exempt from Onix without that review.",
+    "native_storage": "Use platform-protected storage under a distinct clinical namespace partitioned by environment, account and company. Never read/write onix_mobile_token.",
+    "preview_build": "No credential submission, token persistence, real HTTP transport or simulated successful authentication."
+  },
+  "conventions": {
+    "media_type": "application/json; charset=utf-8",
+    "clinical_data_methods": [
+      "GET"
+    ],
+    "business_writes_on_get": false,
+    "dates": {
+      "date": "YYYY-MM-DD",
+      "timestamp": "RFC3339 with explicit offset",
+      "timezone": "Server supplies an IANA zone, currently America/Tegucigalpa where configured.",
+      "rules": "Use server timezone for calendar-day boundaries and server_now for past/future classification; never reset a requested date silently to today."
+    },
+    "pagination": {
+      "default_limit": 25,
+      "maximum_limit": 50,
+      "mechanism": "Opaque validated cursor with a deterministic server-selected order and ID tie-breaker.",
+      "cursor_binding": "Bind to user/company, query, filters, field projection and policy version; reject expired or mismatched cursors. A cursor is not authorization.",
+      "envelope_fields": [
+        "items",
+        "page.limit",
+        "page.has_more",
+        "page.next_cursor"
+      ],
+      "counts": "Optional authorized aggregate only; do not load all rows to count or paginate."
+    },
+    "filtering": "Validate scalar types, duplicate parameters, text length and enum values; allowlist filters and reject unknown authority-bearing fields.",
+    "cache": [
+      "Cache-Control: private, no-store",
+      "Vary: Authorization",
+      "No shared/CDN clinical response caching",
+      "No clinical offline cache or crash-log payload until separately reviewed"
+    ],
+    "errors": {
+      "envelope": {
+        "ok": false,
+        "error": {
+          "code": "stable_code",
+          "message": "safe_display_message",
+          "request_id": "non-sensitive-correlation-id"
+        }
+      },
+      "statuses": {
+        "400": "invalid_request_or_filter",
+        "401": "authentication_required_or_expired",
+        "403": "access_denied_or_device_policy_denied",
+        "404": "scoped_object_not_found",
+        "405": "method_not_allowed",
+        "429": "rate_limited",
+        "503": "native_api_or_policy_not_available"
+      },
+      "privacy": "Do not reveal whether an unauthorized company, patient, appointment or account exists. Unknown device-policy state fails closed."
+    },
+    "identifier_integrity": "Fetch objects using their authorized company/source scope before serializing. IDs and URLs received from the client never authorize another object.",
+    "telemetry": "Record minimal correlation/status/timing and approved actor/company IDs; redact Authorization, credentials, query strings containing names, request bodies and clinical response content."
+  },
+  "proposed_endpoints": [
+    {
+      "id": "clinical_login",
+      "method": "POST",
+      "path": "/api/clinica/mobile/v1/auth/login/",
+      "pending": true,
+      "live": false,
+      "purpose": "Company-bound clinical authentication only after the device-policy blocker is resolved.",
+      "request_fields": {
+        "company_slug": "one allowed slug",
+        "identifier": "existing username/email",
+        "password": "exact untrimmed password over TLS",
+        "device_context": "opaque reviewed device-policy context; not a client-asserted approval"
+      },
+      "response_fields": {
+        "session": "reviewed clinical credential metadata; format/expiry pending",
+        "bootstrap": "same authorized bootstrap contract"
+      },
+      "clinical_business_write": false,
+      "security_metadata_write": "Only the reviewed session, rate-limit and security-audit operations; no patient/catalog initialization."
+    },
+    {
+      "id": "clinical_logout",
+      "method": "POST",
+      "path": "/api/clinica/mobile/v1/auth/logout/",
+      "pending": true,
+      "live": false,
+      "purpose": "Revoke the current clinical session without touching other users, Onix or clinical data.",
+      "response_fields": {
+        "ok": "boolean"
+      },
+      "clinical_business_write": false
+    },
+    {
+      "id": "bootstrap",
+      "method": "GET",
+      "path": "/api/clinica/mobile/v1/bootstrap/",
+      "pending": true,
+      "live": false,
+      "authorization": "All ordered gates; no patient/appointment details in the module catalog.",
+      "response_fields": {
+        "api_version": "v1",
+        "server_now": "RFC3339",
+        "user": [
+          "id",
+          "display_name"
+        ],
+        "company": [
+          "id",
+          "slug",
+          "display_name",
+          "authorized_logo_reference",
+          "timezone"
+        ],
+        "accessible_companies": "Only authorized active companies within the exact four-slug scope, filtered by the reviewed policy.",
+        "capabilities": "Server-calculated read booleans and privacy projections; authorization is independently enforced at each endpoint.",
+        "native_modules": "Native destination keys with implemented/available flags, not HTML URLs or AI prompts.",
+        "agenda_scope": [
+          "selected_company_slug",
+          "source_company_slug",
+          "read_only",
+          "restricted_provider_projection"
+        ]
+      },
+      "proposed_read_capability_keys": [
+        "patients.list",
+        "patients.general_detail",
+        "agenda.list",
+        "agenda.basic_detail"
+      ],
+      "mutation_capabilities": "Keep native implementation status false in the first read-only rollout, separately from existing ERP permission facts. Do not imply a role was revoked or grant a permission."
+    },
+    {
+      "id": "patients_list",
+      "method": "GET",
+      "path": "/api/clinica/mobile/v1/patients/",
+      "pending": true,
+      "live": false,
+      "authorization": "clinica_medica module plus the same puede_ver_pacientes / canonical legacy mapping and field restrictions as the current app.",
+      "query_fields": {
+        "q": "optional authorized search, max 100 characters",
+        "cursor": "optional opaque cursor",
+        "limit": "1..50; default 25"
+      },
+      "scope": "Selected company, active patients and reviewed ownership policy; never union all four patient tables.",
+      "response_fields": {
+        "items": "Only the authorized patient-card projection.",
+        "page": "pagination envelope"
+      },
+      "maximum_general_card_fields": [
+        "id",
+        "display_name",
+        "record_code",
+        "authorized_photo_reference"
+      ],
+      "extra_fields": "Contact, identity, birth date, clinical alerts and history status require explicit existing projection permissions; not globally included.",
+      "search_privacy": "Use the current role-specific name/identity/contact query rules. Hidden data must not become searchable or inferable through results."
+    },
+    {
+      "id": "patient_general_detail",
+      "method": "GET",
+      "path": "/api/clinica/mobile/v1/patients/{patient_id}/",
+      "pending": true,
+      "live": false,
+      "authorization": "Same general-data permission and company-bound object lookup as paciente_detalle; a limited/card-only directory does not automatically grant this endpoint.",
+      "response_fields": {
+        "patient": "Allowlisted fields already visible to this user; authorized subresource capabilities only."
+      },
+      "exclusions": [
+        "No automatic complete clinical history",
+        "No attachments/media bytes",
+        "No permissions inherited from a matching person in another company",
+        "No GET seeding/synchronization"
+      ]
+    },
+    {
+      "id": "agenda_list",
+      "method": "GET",
+      "path": "/api/clinica/mobile/v1/appointments/",
+      "pending": true,
+      "live": false,
+      "authorization": "Same calendar read gate, server agenda source, mirror/provider predicates and reviewed device/ownership restrictions as the active app.",
+      "query_fields": {
+        "search_mode": "range|all_dates; default range",
+        "start_date": "required YYYY-MM-DD in range mode; absent in all_dates mode",
+        "end_date": "required YYYY-MM-DD inclusive in range mode, same or later date; absent in all_dates mode",
+        "q": "patient display-name search only, max 100 characters; required and nonempty for all_dates, optional for range",
+        "period": "all|past|future",
+        "service_id": "optional validated ID within authorized source",
+        "professional_id": "optional validated eligible ID",
+        "status": "optional existing CitaCliente state",
+        "cursor": "optional opaque cursor",
+        "limit": "1..50; default 25"
+      },
+      "bounded_range": "Range mode covers at most 31 local calendar days. All_dates preserves the existing name search across past/future dates but remains cursor-paginated with at most 50 results per page. Larger visual views use bounded aggregates/drill-down, never hidden annual detail trees.",
+      "response_fields": {
+        "selected_range_when_range_mode_otherwise_null": [
+          "start_date",
+          "end_date",
+          "timezone"
+        ],
+        "source_scope": [
+          "selected_company_slug",
+          "source_company_slug"
+        ],
+        "items": "Authorized appointment projection, paginated after all mirror/provider/ownership predicates.",
+        "page": "pagination envelope"
+      },
+      "base_item_fields": [
+        "id",
+        "patient_display_name",
+        "starts_at",
+        "ends_at_when_authorized",
+        "status",
+        "is_virtual"
+      ],
+      "conditional_item_fields": [
+        "service_display_name",
+        "professional_display_name",
+        "consultation_color",
+        "professional_color",
+        "is_paid",
+        "is_courtesy"
+      ],
+      "never_in_list": [
+        "Clinical observations",
+        "Surgery details",
+        "Patient contact details",
+        "Photo/video content or eager public media URLs",
+        "Action forms"
+      ]
+    },
+    {
+      "id": "appointment_basic_detail",
+      "method": "GET",
+      "path": "/api/clinica/mobile/v1/appointments/{appointment_id}/",
+      "pending": true,
+      "live": false,
+      "authorization": "Re-derive source scope and exact object eligibility. A list hit or appointment ID never substitutes for permission checks.",
+      "response_fields": {
+        "appointment": "Same authorized detail projection as the app; read-only roles receive no more than their current basic detail."
+      },
+      "clinical_extras": "Not included by default; future notes/media endpoints require the same clinical-detail and object-scope guards independently.",
+      "sends_or_synchronization": false
+    }
+  ],
+  "acceptance_gates_before_any_live_endpoint": [
+    "No new native endpoint accepts an Onix token, enables Onix for clinics or calls an assistant for deterministic forms.",
+    "Four companies × admin, reception/cards-only, nurse/limited, calendar-only, read-only, personalized company permissions and unauthorized-user cases.",
+    "Same user with different per-company permissions is reevaluated after each company switch and subsequent request.",
+    "Device approval/revocation/own_only parity is verified against the reviewed active policy, including unknown policy and any expressly authorized exceptions.",
+    "Foreign and orphaned related IDs never expose another company's fields; mirror agenda does not unlock the Hospital patient directory.",
+    "GET list/detail/bootstrap queries do not create patients, clients, services, professionals, personal profiles, notifications or clinical audit mutations.",
+    "Expired/revoked sessions, inactive user/company/license, removed membership and disabled modules deny access immediately under the reviewed rules.",
+    "Pagination is bounded and applied after all eligibility filters; cursors cannot be replayed across company/user/query/projection boundaries.",
+    "ISO dates preserve requested date and timezone; previous/future search and virtual/paid/courtesy projections match the current app.",
+    "No eager hidden photo/video payloads, unbounded contact selects or whole-calendar-year detail loads.",
+    "No secrets, credentials, real clinical data or bearer tokens in fixtures, logs, screenshots, analytics or this contract.",
+    "Preview builds stay visibly synthetic and offline; publication/App Store and production deployment require separate explicit steps."
+  ]
+}
