@@ -12,7 +12,7 @@ from django.utils.functional import SimpleLazyObject
 from . import views
 
 
-@override_settings(CLINICA_NATIVE_API_ENABLED=True, DEBUG=True)
+@override_settings(CLINICA_NATIVE_API_ENABLED=True, CLINICA_NATIVE_WRITES_ENABLED=False, DEBUG=True)
 class BoundaryTests(SimpleTestCase):
     def setUp(self):
         self.factory = RequestFactory()
@@ -72,9 +72,9 @@ class BoundaryTests(SimpleTestCase):
         self.authentication.assert_not_called()
 
     def test_only_listed_methods_and_bounded_authorization_headers(self):
-        response = views.patients(self.factory.post("/api/clinica/mobile/v1/patients/"))
+        response = views.patients(self.factory.put("/api/clinica/mobile/v1/patients/"))
         self.assert_error(response, 405, "method_not_allowed")
-        self.assertEqual(response["Allow"], "GET")
+        self.assertEqual(response["Allow"], "GET, POST")
         request = self.factory.get("/api/clinica/mobile/v1/bootstrap/", HTTP_AUTHORIZATION="x" * 257)
         self.assert_error(views.bootstrap(request), 401, "invalid_session")
         self.authentication.assert_not_called()
@@ -155,3 +155,73 @@ class BoundaryTests(SimpleTestCase):
             response = views.logout(request)
         self.assertEqual(json.loads(response.content), {"ok": True})
         logout.assert_called_once_with(request)
+
+    def test_write_flag_is_independent_and_checked_before_auth_or_optional_imports(self):
+        self.authentication.reset_mock()
+        def unavailable():
+            raise AssertionError("Disabled write route loaded a domain dependency")
+        with patch.object(views, "patient_writes", SimpleLazyObject(unavailable)), patch.object(views, "appointment_writes", SimpleLazyObject(unavailable)):
+            for view, method, args in [
+                (views.patients, "post", ()), (views.patient, "post", (1,)),
+                (views.agenda, "post", ()), (views.appointment, "post", (1,)),
+                (views.patient_form, "get", ()), (views.patient_form, "get", (1,)),
+                (views.appointment_form, "get", ()), (views.appointment_form, "get", (1,)),
+                (views.appointment_options, "get", ()),
+            ]:
+                with self.subTest(view=view.__name__, method=method, args=args):
+                    response = view(getattr(self.factory, method)("/api/clinica/mobile/v1/"), *args)
+                    self.assert_error(response, 503, "native_writes_disabled")
+        self.authentication.assert_not_called()
+
+    @override_settings(CLINICA_NATIVE_WRITES_ENABLED=True)
+    def test_write_boundary_accepts_only_bounded_unique_json_objects(self):
+        with patch.object(views.patient_writes, "submit") as submit:
+            for body, content_type, status, code in [
+                ("{}", "text/plain", 415, "json_required"),
+                ("[1]", "application/json", 400, "invalid_request"),
+                ("{\"fields\":{},\"fields\":{}}", "application/json", 400, "invalid_request"),
+                ("x" * 65537, "application/json", 413, "request_too_large"),
+            ]:
+                with self.subTest(status=status, code=code):
+                    request = self.factory.post("/api/clinica/mobile/v1/patients/", body, content_type=content_type)
+                    self.assert_error(views.patients(request), status, code)
+            submit.assert_not_called()
+
+    @override_settings(CLINICA_NATIVE_WRITES_ENABLED=True)
+    def test_native_write_and_schema_delegate_without_html_or_redirect(self):
+        body = {"fields": {"nombre": "Sintético"}, "revision": "a" * 64, "submission_key": "b" * 32}
+        with patch.object(views.patient_writes, "submit", return_value={"id": 12, "saved": True}) as submit:
+            request = self.factory.post("/api/clinica/mobile/v1/patients/", json.dumps(body), content_type="application/json")
+            response = views.patients(request)
+        self.assertEqual(json.loads(response.content)["data"], {"id": 12, "saved": True})
+        submit.assert_called_once_with(request, body)
+        self.assertNotIn("Location", response)
+        self.assertNotIn("Set-Cookie", response)
+        with patch.object(views.patient_writes, "prepare", return_value={"sections": []}) as prepare:
+            request = self.get()
+            response = views.patient_form(request, 12)
+        self.assertEqual(response.status_code, 200)
+        prepare.assert_called_once_with(request, patient_id=12)
+
+    @override_settings(CLINICA_NATIVE_WRITES_ENABLED=True)
+    def test_validation_errors_are_422_and_never_html_or_exception_trace(self):
+        from django import forms
+        from .write_forms import FormErrors
+        class SyntheticForm(forms.Form):
+            name = forms.CharField()
+        form = SyntheticForm({})
+        form.is_valid()
+        with patch.object(views.patient_writes, "submit", side_effect=FormErrors(form)):
+            response = views.patients(self.factory.post("/api/clinica/mobile/v1/patients/", "{}", content_type="application/json"))
+        value = json.loads(response.content)
+        self.assert_error(response, 422, "validation_error")
+        self.assertIn("name", value["field_errors"])
+        self.assertNotIn(b"<ul", response.content)
+
+    @override_settings(CLINICA_NATIVE_WRITES_ENABLED=True)
+    def test_option_resource_ids_are_64_bit_scoped_ids_not_four_digit_pages(self):
+        with patch.object(views.appointment_writes, "options", return_value={"data": {"items": []}, "meta": {}}) as options:
+            request = self.get("/api/clinica/mobile/v1/agenda/form/options/?field=paciente&resource_id=123456&page=2&page_size=5&q=Sintetico")
+            response = views.appointment_options(request)
+        self.assertEqual(response.status_code, 200)
+        options.assert_called_once_with(request, "paciente", "Sintetico", 2, 5, appointment_id=123456)

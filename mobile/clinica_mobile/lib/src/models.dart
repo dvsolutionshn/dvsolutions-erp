@@ -37,11 +37,13 @@ class PatientSummary {
     required this.name,
     this.code,
     this.canViewDetail = true,
+    this.canEdit = false,
   });
   final String id;
   final String name;
   final String? code;
   final bool canViewDetail;
+  final bool canEdit;
 }
 
 class AppointmentSummary {
@@ -59,6 +61,7 @@ class AppointmentSummary {
     this.courtesy = false,
     this.status = 'Confirmada',
     this.wallClock = false,
+    this.canEdit = false,
   });
   final String id;
   final String patientName;
@@ -72,6 +75,7 @@ class AppointmentSummary {
   final bool? paid;
   final bool? courtesy;
   final String status;
+  final bool canEdit;
 
   /// API values are clinic wall-clock components, never device-zone instants.
   final bool wallClock;

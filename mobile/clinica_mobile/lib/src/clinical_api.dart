@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import 'models.dart';
+import 'clinical_form_models.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {
@@ -68,6 +69,9 @@ class ClinicalFailure implements Exception {
         'source_password_change_required',
         'source_access_denied',
         'source_authentication_required',
+        'native_writes_disabled',
+        'writes_disabled',
+        'mutation_disabled',
       }.contains(code) &&
       (status == 401 ||
           status == 403 ||
@@ -96,6 +100,16 @@ class ClinicalFailure implements Exception {
     'access_denied' || 'permission_denied' => 'El acceso ya no está autorizado. Los datos de la sesión se quitaron de la pantalla.',
     'not_found' => 'El registro no está disponible para esta sesión.',
     'invalid_request' => 'Revisá los datos de la consulta.',
+    'validation_error' => 'Revisá los campos marcados. Los datos ingresados se conservan mientras corregís el formulario.',
+    'revision_conflict' ||
+    'form_expired' ||
+    'form_grant_invalid' ||
+    'stale_form' ||
+    'write_conflict' ||
+    'conflict' ||
+    'submission_conflict' => 'El formulario cambió o venció. Volvé a cargarlo antes de guardar; no se sobrescribieron cambios recientes.',
+    'native_writes_disabled' || 'writes_disabled' || 'mutation_disabled' =>
+      'El guardado nativo no está habilitado para esta empresa y sesión.',
     'network_unavailable' => 'No se pudo conectar. Podés volver a intentar; no se mostraron datos de otra consulta.',
     'invalid_response' =>
       'La respuesta del servicio no es válida. No se cargaron datos clínicos.',
@@ -106,6 +120,13 @@ class ClinicalFailure implements Exception {
 
   @override
   String toString() => 'ClinicalFailure(status: $status)';
+}
+
+class ClinicalValidationFailure extends ClinicalFailure {
+  const ClinicalValidationFailure(this.fieldErrors, this.nonFieldErrors)
+    : super('validation_error', status: 422);
+  final Map<String, List<String>> fieldErrors;
+  final List<String> nonFieldErrors;
 }
 
 class ClinicalRequest {
@@ -226,10 +247,18 @@ class ClinicalCapabilities {
     required this.patientsList,
     required this.patientDetail,
     required this.agendaRead,
+    this.patientCreate = false,
+    this.patientEdit = false,
+    this.agendaCreate = false,
+    this.agendaEdit = false,
   });
   final bool patientsList;
   final bool patientDetail;
   final bool agendaRead;
+  final bool patientCreate;
+  final bool patientEdit;
+  final bool agendaCreate;
+  final bool agendaEdit;
 }
 
 class ClinicalBootstrap {
@@ -443,6 +472,10 @@ class ClinicalApiClient {
         patientsList: _capability(caps, 'patients_list'),
         patientDetail: _capability(caps, 'patient_detail'),
         agendaRead: _capability(caps, 'agenda_read'),
+        patientCreate: _capability(caps, 'patient_create'),
+        patientEdit: _capability(caps, 'patient_edit'),
+        agendaCreate: _capability(caps, 'agenda_create'),
+        agendaEdit: _capability(caps, 'agenda_edit'),
       ),
     );
   }
@@ -467,6 +500,7 @@ class ClinicalApiClient {
         name: _string(item, 'name'),
         code: _optionalString(item, 'record_code'),
         canViewDetail: _boolean(item, 'can_view_detail'),
+        canEdit: _capability(item, 'can_edit'),
       ),
     );
     if (parsed.page != page || parsed.pageSize != pageSize) {
@@ -498,11 +532,16 @@ class ClinicalApiClient {
       'whatsapp',
       'email',
       'address',
+      'can_edit',
     };
     final projected = <String, dynamic>{};
     for (final entry in data.entries) {
       if (fields.contains(entry.key)) {
+        if (entry.key == 'can_edit' && entry.value is! bool) {
+          throw const ClinicalFailure('invalid_response');
+        }
         if (entry.key != 'id' &&
+            entry.key != 'can_edit' &&
             entry.value != null &&
             entry.value is! String) {
           throw const ClinicalFailure('invalid_response');
@@ -560,6 +599,97 @@ class ClinicalApiClient {
     final appointment = _appointment(_object(json['data']));
     if (appointment.id != id) throw const ClinicalFailure('invalid_response');
     return appointment;
+  }
+
+  Future<ClinicalFormDefinition> formDefinition(
+    ClinicalFormResource resource, {
+    String? id,
+    String? date,
+  }) async {
+    final scope = _active();
+    if (id != null) _validateId(id);
+    if (date != null) _day(date);
+    final json = await _request(
+      'GET',
+      '${resource.path}/${id == null ? '' : '$id/'}form/',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+      query: date == null ? const {} : {'date': date},
+    );
+    return _clinicalForm(_object(json['data']), resource, id);
+  }
+
+  Future<ClinicalPage<ClinicalRelationOption>> formOptions(
+    ClinicalFormResource resource, {
+    required String field,
+    String? resourceId,
+    String query = '',
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    final scope = _active();
+    if (resourceId != null) _validateId(resourceId);
+    if (!RegExp(r'^[a-z][a-z0-9_]{0,79}$').hasMatch(field)) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    final json = await _request(
+      'GET',
+      '${resource.path}/form/options/',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+      query: {
+        ..._query(query, page, pageSize),
+        'field': field,
+        'resource_id': ?resourceId,
+      },
+    );
+    final result = _page<ClinicalRelationOption>(
+      json,
+      (item) => ClinicalRelationOption(
+        _relationId(item['id']),
+        _string(item, 'label'),
+      ),
+    );
+    if (result.page != page || result.pageSize != pageSize) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return result;
+  }
+
+  Future<String> saveForm(
+    ClinicalFormDefinition form,
+    Map<String, Object?> fields,
+  ) async {
+    final scope = _active();
+    if (form.id != null) _validateId(form.id!);
+    final permitted = form.fields
+        .where((field) => !field.readOnly)
+        .map((field) => field.name)
+        .toSet();
+    if (fields.keys.any((key) => !permitted.contains(key))) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    final body = {
+      'fields': fields,
+      'revision': form.revision,
+      'submission_key': form.submissionKey,
+    };
+    if (utf8.encode(jsonEncode(body)).length > 64 * 1024) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    final json = await _request(
+      'POST',
+      '${form.resource.path}/${form.id == null ? '' : '${form.id}/'}',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+      body: body,
+    );
+    final data = _object(json['data']);
+    final id = _id(data);
+    if (data['saved'] != true || (form.id != null && id != form.id)) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return id;
   }
 
   ClinicalLoginGrant _active() {
@@ -626,6 +756,21 @@ class ClinicalApiClient {
       throw const ClinicalFailure('invalid_response');
     }
     if (response.status < 200 || response.status >= 300 || json['ok'] != true) {
+      if (response.status == 422 && json['code'] == 'validation_error') {
+        final raw = _object(json['field_errors'] ?? <String, dynamic>{});
+        if (raw.length > 160) throw const ClinicalFailure('invalid_response');
+        final fields = <String, List<String>>{};
+        for (final entry in raw.entries) {
+          if (!RegExp(r'^[a-z][a-z0-9_]{0,79}$').hasMatch(entry.key)) {
+            throw const ClinicalFailure('invalid_response');
+          }
+          fields[entry.key] = _formMessages(entry.value);
+        }
+        throw ClinicalValidationFailure(
+          Map.unmodifiable(fields),
+          _formMessages(json['non_field_errors'] ?? const []),
+        );
+      }
       const known = {
         'invalid_credentials',
         'password_change_required',
@@ -646,6 +791,17 @@ class ClinicalApiClient {
         'permission_denied',
         'not_found',
         'invalid_request',
+        'validation_error',
+        'form_expired',
+        'form_grant_invalid',
+        'stale_form',
+        'write_conflict',
+        'conflict',
+        'submission_conflict',
+        'writes_disabled',
+        'mutation_disabled',
+        'native_writes_disabled',
+        'revision_conflict',
       };
       final raw = json['code'];
       final code = raw is String && known.contains(raw)
@@ -806,6 +962,7 @@ AppointmentSummary _appointment(Map<String, dynamic> map) {
     serviceColor: _color(map, 'service_color'),
     professionalColor: _color(map, 'professional_color'),
     wallClock: true,
+    canEdit: _capability(map, 'can_edit'),
   );
 }
 
@@ -843,5 +1000,180 @@ ClinicalPage<T> _page<T>(
     timezone: _optionalString(meta, 'timezone'),
     selectedDate: _optionalString(meta, 'selected_date'),
     sourceCompany: _optionalString(meta, 'source_company_slug'),
+  );
+}
+
+String _relationId(Object? value) {
+  final id = value is int && value > 0 ? '$value' : value;
+  if (id is! String || !RegExp(r'^[1-9][0-9]{0,18}$').hasMatch(id)) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return id;
+}
+
+List<String> _formMessages(dynamic value) {
+  if (value is! List || value.length > 20) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return List.unmodifiable(
+    value.map((message) {
+      if (message is! String || message.length > 2000) {
+        throw const ClinicalFailure('invalid_response');
+      }
+      // Text widgets never interpret HTML; don't display an accidental HTML error.
+      return message.contains(RegExp(r'<[^>]*>'))
+          ? 'Revisá el valor de este campo.'
+          : message;
+    }),
+  );
+}
+
+ClinicalFormDefinition _clinicalForm(
+  Map<String, dynamic> data,
+  ClinicalFormResource resource,
+  String? requestedId,
+) {
+  final id = data['resource_id'] == null
+      ? null
+      : _relationId(data['resource_id']);
+  if (data['schema_version'] != 1 || id != requestedId) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  final revision = _string(data, 'revision'),
+      key = _string(data, 'submission_key');
+  if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(revision) ||
+      !RegExp(r'^[a-f0-9]{32}$').hasMatch(key)) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  final rawSections = data['sections'];
+  if (rawSections is! List || rawSections.isEmpty || rawSections.length > 20) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  final names = <String>{};
+  final sections = <ClinicalFormSection>[];
+  const supported = {
+    'text',
+    'textarea',
+    'email',
+    'phone',
+    'date',
+    'datetime',
+    'time',
+    'integer',
+    'decimal',
+    'boolean',
+    'choice',
+    'multichoice',
+    'relation',
+    'unsupported',
+  };
+  for (final raw in rawSections) {
+    final section = _object(raw), rawFields = section['fields'];
+    if (rawFields is! List || rawFields.length > 160) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    final fields = <ClinicalFormField>[];
+    for (final rawField in rawFields) {
+      final map = _object(rawField),
+          name = _string(map, 'name'),
+          type = _string(map, 'type');
+      if (!RegExp(r'^[a-z][a-z0-9_]{0,79}$').hasMatch(name) ||
+          !names.add(name) ||
+          names.length > 160 ||
+          !supported.contains(type)) {
+        throw const ClinicalFailure('invalid_response');
+      }
+      final readOnly = _capability(map, 'read_only') || type == 'unsupported';
+      final maxLength = map['max_length'];
+      if (maxLength != null &&
+          (maxLength is! int || maxLength < 1 || maxLength > 100000)) {
+        throw const ClinicalFailure('invalid_response');
+      }
+      final choices = <ClinicalFormChoice>[];
+      final rawChoices = map['choices'] ?? const [];
+      if (rawChoices is! List || rawChoices.length > 1000) {
+        throw const ClinicalFailure('invalid_response');
+      }
+      for (final rawChoice in rawChoices) {
+        final choice = _object(rawChoice), value = choice['value'];
+        if (value is! String && value is! int) {
+          throw const ClinicalFailure('invalid_response');
+        }
+        choices.add(ClinicalFormChoice('$value', _string(choice, 'label')));
+      }
+      if (choices.map((item) => item.value).toSet().length != choices.length) {
+        throw const ClinicalFailure('invalid_response');
+      }
+      final rawValue = map['value'];
+      Object? value;
+      if (type == 'relation') {
+        if (rawValue != null) {
+          final selected = _object(rawValue);
+          value = ClinicalRelationOption(
+            _relationId(selected['id']),
+            _string(selected, 'label'),
+          );
+        }
+      } else if (type == 'boolean') {
+        if (rawValue is! bool) throw const ClinicalFailure('invalid_response');
+        value = rawValue;
+      } else if (type == 'multichoice') {
+        if (rawValue is! List ||
+            rawValue.length > 1000 ||
+            rawValue.any((item) => item is! String && item is! int)) {
+          throw const ClinicalFailure('invalid_response');
+        }
+        value = List<String>.unmodifiable(rawValue.map((item) => '$item'));
+      } else {
+        if (rawValue != null && rawValue is! String && rawValue is! num) {
+          throw const ClinicalFailure('invalid_response');
+        }
+        value = rawValue == null ? '' : '$rawValue';
+        if ((value as String).length > 100000) {
+          throw const ClinicalFailure('invalid_response');
+        }
+        if (value.isNotEmpty && type == 'date') _day(value);
+        if (value.isNotEmpty && type == 'datetime') _wallTime(value);
+        if (value.isNotEmpty &&
+            type == 'time' &&
+            !RegExp(
+              r'^(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]{1,6})?)?$',
+            ).hasMatch(value)) {
+          throw const ClinicalFailure('invalid_response');
+        }
+      }
+      String? lookup;
+      if (map['lookup'] != null) {
+        lookup = _string(_object(map['lookup']), 'field');
+        if (lookup != name) throw const ClinicalFailure('invalid_response');
+      }
+      if (type == 'relation' && !readOnly && lookup == null) {
+        throw const ClinicalFailure('invalid_response');
+      }
+      fields.add(
+        ClinicalFormField(
+          name: name,
+          label: _string(map, 'label'),
+          type: type,
+          required: _boolean(map, 'required'),
+          value: value,
+          helpText: _optionalString(map, 'help_text'),
+          maxLength: maxLength as int?,
+          readOnly: readOnly,
+          choices: List.unmodifiable(choices),
+          lookupField: lookup,
+        ),
+      );
+    }
+    sections.add(
+      ClinicalFormSection(_string(section, 'title'), List.unmodifiable(fields)),
+    );
+  }
+  return ClinicalFormDefinition(
+    resource: resource,
+    id: id,
+    revision: revision,
+    submissionKey: key,
+    sections: List.unmodifiable(sections),
   );
 }

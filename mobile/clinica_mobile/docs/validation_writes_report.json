@@ -1,0 +1,86 @@
+{
+  "stage": "native_create_edit_patients_and_appointments",
+  "validated_on": "2026-12-10",
+  "base_commit": "0943a9382a2025b7d849446494d2e872df503036",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "checks": {
+    "django_native_api_final": {"passed": 127, "failed": 0, "skipped": 0},
+    "django_system_check": "zero_issues",
+    "django_makemigrations_check": "no_changes_detected",
+    "django_combined_regression_run": {
+      "total": 214,
+      "passed": 213,
+      "errors": 1,
+      "note": "Final hardened-runner execution:127 native cases plus87 legacy cases. Only the documented baseline updater-schema test errors; all other cases pass. Repeated executions are not additional distinct tests."
+    },
+    "known_preexisting_regression_error": {
+      "test": "crm.test_citas_virtuales.VirtualAppointmentSchemaIntegrationTests.test_reviewed_schema_helper_accepts_real_migrated_tables_idempotently",
+      "error": "SchemaSafetyError: the narrow virtual-appointment updater rejects a migration plan outside its reviewed two-column scope",
+      "baseline_reproduction": "The identical isolated test fails on a clean detached0943a938 worktree, before these changes",
+      "handling": "Documented, not suppressed or marked passing. Updater, migrations and deployment were not changed or executed against a server."
+    },
+    "approved_device_policy_http_integration": {
+      "passed": 17,
+      "failed": 0,
+      "note": "14 existing access cases and3 new native write cases; real reviewed policy helpers/schema over synthetic SQLite in memory with outbound sockets blocked. No authentication bypass in this explicit integration suite."
+    },
+    "new_patient_write_cases_included_in_native_count": 17,
+    "new_appointment_write_cases_included_in_native_count": 22,
+    "network_guard": "ExitStack context-managed socket guards survive legacy patch.stopall. An explicit regression asserts guards remain before attempting a synthetic blocked connection. The final127-case native run,214-case combined run and17-case policy HTTP run use this hardened runner.",
+    "django_to_dart_form_fixture": "Four companies, actual synthetic HTTP create/edit schemas and save envelopes; native tokens are not exported and form grants/revisions are replaced before export. Gzip/base64 is only fixture compression, not a production secret container.",
+    "flutter_test_final": {"passed": 106, "failed": 0},
+    "flutter_analyze": "passed_no_issues",
+    "form_rendering": {
+      "render_tests_passed": 2,
+      "synthetic_pngs_generated": 48,
+      "matrix": "4 companies x widths320/390 x patient create/edit top and appointment create/edit top/marks",
+      "final_sampled_visual_review": [
+        "320-medical_spa-patient_edit-top-synthetic.png",
+        "390-luque_aestetic-appointment_edit-top-synthetic.png",
+        "320-serviciosmedicos-appointment_edit-marks-synthetic.png"
+      ],
+      "django_to_dart_cases_included_in_flutter_count": 4,
+      "note": "Final captures regenerated over the final synthetic Django corpus; no clinical POST in rendering, no real phone validation."
+    }
+  },
+  "verified_behaviors": [
+    "Original short patient form23 visible fields/four sections, normalization and validation; create/edit/shared-client signals/record numbering/audit helpers reused",
+    "Existing clinical readonly policy blocks both legacy and granular-role patient writes, including previously issued grants; view permission is not mistaken for write permission",
+    "Original appointment constructor, validation, save and clinical synchronization reused; only two optional internal CRM hooks, preserving default web behavior",
+    "No clinical catalog, patient, appointment or audit write when preparing a form; only bounded native Session grants",
+    "Current company and authorized central Hospital source, device gate, mirror eligibility, limited fields, per-action/payment roles and foreign relation protection",
+    "Virtual plus paid, virtual plus courtesy, incompatible marks, availability, blocked patient and rollback cases",
+    "Same-intent receipt replay, changed-body conflict, stale revision, revocation and same-transaction receipt/domain rollback",
+    "Receipt stores keyed payload digest and identifiers, not the clinical request body; fresh authorization also precedes replay",
+    "Photos/attachments, non-presented clinical history and legacy metadata preserved; long original text readonly and omitted rather than truncated",
+    "Native notification callback after commit only; no callback from rollback/replay; native flash messages isolated from browser cookies",
+    "Unknown save result warns without PHI after timeout, malformed reply or background during POST. Same-intent retry remains explicit; later409/401/403 preserves uncertainty rather than implying the original did not save",
+    "Unknown or readonly422 fields yield a generic actionable fallback without retaining private field names/values after scope changes; edit sends changed fields only"
+  ],
+  "scope": {
+    "api_enabled_by_default": false,
+    "native_writes_enabled_by_default": false,
+    "production_activation_or_deployment": false,
+    "real_patient_or_account_changes": false,
+    "real_patient_messages": false,
+    "web_templates_or_ui_changed": false,
+    "billing_implementation_changed": false,
+    "models_migrations_or_permissions_changed": false,
+    "shared_backend_change": "CitaClienteForm initialize_catalogs=True default; _guardar_cita_formulario defer_notifications=False default. Only the native caller opts out of catalog initialization and into post-commit notifications.",
+    "writes_available_in_client": "Only when connected API capabilities permit; offline preview never pretends to save"
+  },
+  "platforms": {
+    "android_debug_build": {"compiled": true, "variant": "debug/default-live-disabled", "artifact_sha256": "0940d5ed60891f62c68786a2e6bb4503a1ca1fcb10a62d502c5587f0d2fa3205", "artifact_bytes": 185057650, "physically_tested": false, "release_signed_or_distributed": false, "artifact_committed": false},
+    "ios": "Source only; no Mac/Xcode compilation, IPA/signing or physical iPhone validation. User deferred the Mac step.",
+    "production_distribution": false
+  },
+  "limitations": [
+    "Native app is not yet complete or certified pixel-identical to the trained PWA. Existing navigation and clinical visual style are retained as the reference.",
+    "Photos/uploads, series editing, dedicated reschedule/cancel/delete and remaining native modules are not completed by this block.",
+    "No new clinical drafts, passwords or form bodies persisted on the device. Background/scope changes discard form data; an in-flight write can still commit remotely and must be verified before another creation.",
+    "Idempotency grants/receipts are bounded to16 per native session and15min, not a permanent duplicate guarantee after expiration or a newly authenticated session.",
+    "SQLite tests do not validate PostgreSQL locks or every race with a legacy web writer; native locks do not change the web's concurrency contract.",
+    "Before real activation: review actual active release, preserve unpublished security policy/source, configure HTTPS/perimeter limits and redact query strings, form bodies and credentials in proxy/APM logging.",
+    "Notification processing reuses the original behavior after commit and may exceed a mobile timeout; no automatic retry of POST is safe."
+  ]
+}

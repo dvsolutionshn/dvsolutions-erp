@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 
 import 'clinical_api.dart';
 import 'clinical_state.dart';
+import 'clinical_form_models.dart';
 import 'models.dart';
 import 'screens/agenda_screen.dart';
 import 'screens/clinical_login_screen.dart';
+import 'screens/clinical_form_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/patients_screen.dart';
 import 'theme.dart';
@@ -90,7 +92,18 @@ class _ClinicalConnectedEntryState extends State<ClinicalConnectedEntry>
           session: session,
         );
       }
-      return ClinicalLoginScreen(session: session);
+      return session.saveWarning == null
+          ? ClinicalLoginScreen(session: session)
+          : Scaffold(
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    ClinicalSaveWarningBanner(session: session),
+                    Expanded(child: ClinicalLoginScreen(session: session)),
+                  ],
+                ),
+              ),
+            );
     },
   );
 }
@@ -209,7 +222,17 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       context,
       session: _session,
       load: () => _session.api.patientDetail(id),
-      builder: (context, values) => _PatientDetails(values: values),
+      builder: (context, values) => _PatientDetails(
+        values: values,
+        onEdit:
+            values['can_edit'] == true &&
+                _session.bootstrap!.capabilities.patientEdit
+            ? () {
+                Navigator.pop(context);
+                unawaited(_edit(ClinicalFormResource.patient, id: id));
+              }
+            : null,
+      ),
     );
   }
 
@@ -221,9 +244,61 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       session: _session,
       sourceScoped: true,
       load: () => _session.api.appointmentDetail(id),
-      builder: (context, item) =>
-          ClinicAppointmentDetails(appointment: item, isPreview: false),
+      builder: (context, item) => ClinicAppointmentDetails(
+        appointment: item,
+        isPreview: false,
+        onEdit: item.canEdit && _session.bootstrap!.capabilities.agendaEdit
+            ? () {
+                Navigator.pop(context);
+                unawaited(_edit(ClinicalFormResource.appointment, id: id));
+              }
+            : null,
+      ),
     );
+  }
+
+  Future<void> _edit(ClinicalFormResource resource, {String? id}) async {
+    if (id == null && _session.saveWarning?.resource == resource) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Primero revisá el guardado anterior'),
+          content: const Text(
+            'Un guardado quedó sin confirmar. Consultá la lista y reconocé el aviso antes de crear otro registro para evitar duplicados.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Entendido'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final scope = _session.generation, sourceScope = _session.sourceGeneration;
+    final result = await showClinicalForm(
+      context,
+      session: _session,
+      resource: resource,
+      id: id,
+    );
+    if (!mounted ||
+        !_session.ready ||
+        scope != _session.generation ||
+        (resource == ClinicalFormResource.appointment &&
+            sourceScope != _session.sourceGeneration)) {
+      return;
+    }
+    if (result != null) {
+      if (_session.bootstrap!.capabilities.patientsList) _patients.refresh();
+      if (_session.bootstrap!.capabilities.agendaRead) _agenda.refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Guardado correctamente.')),
+        );
+      }
+    }
   }
 
   @override
@@ -261,6 +336,12 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           initialQuery: _patients.query,
           onSearch: _patients.search,
           onOpenPatient: capabilities.patientDetail ? _patient : null,
+          onCreatePatient: capabilities.patientCreate
+              ? () => _edit(ClinicalFormResource.patient)
+              : null,
+          onEditPatient: capabilities.patientEdit
+              ? (patient) => _edit(ClinicalFormResource.patient, id: patient.id)
+              : null,
         ),
         ClinicSection.agenda when capabilities.agendaRead => AgendaScreen(
           snapshot: snapshot,
@@ -276,6 +357,9 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           onSearch: _agenda.search,
           onPeriod: _agenda.selectPeriod,
           onOpenAppointment: _appointment,
+          onCreateAppointment: capabilities.agendaCreate
+              ? () => _edit(ClinicalFormResource.appointment)
+              : null,
         ),
         _ => _NativePending(
           title: _section.title,
@@ -294,10 +378,15 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                 ),
                 child: Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'CONEXIÓN CLÍNICA · SÓLO CONSULTA',
-                        style: TextStyle(
+                        capabilities.patientCreate ||
+                                capabilities.patientEdit ||
+                                capabilities.agendaCreate ||
+                                capabilities.agendaEdit
+                            ? 'CONEXIÓN CLÍNICA · PACIENTES Y CITAS'
+                            : 'CONEXIÓN CLÍNICA · SÓLO CONSULTA',
+                        style: const TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
                           color: ClinicColors.muted,
@@ -312,6 +401,24 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                   ],
                 ),
               ),
+              if (_session.saveWarning != null)
+                ClinicalSaveWarningBanner(
+                  session: _session,
+                  onReview:
+                      _session.saveWarning!.companySlug !=
+                              bootstrap.company.slug ||
+                          (_session.saveWarning!.resource ==
+                                  ClinicalFormResource.patient
+                              ? !capabilities.patientsList
+                              : !capabilities.agendaRead)
+                      ? null
+                      : () => _open(
+                          _session.saveWarning!.resource ==
+                                  ClinicalFormResource.patient
+                              ? ClinicSection.patients
+                              : ClinicSection.agenda,
+                        ),
+                ),
               Expanded(
                 child: KeyedSubtree(
                   key: ValueKey('${bootstrap.company.slug}-${_section.name}'),
@@ -333,33 +440,31 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                 _nav(ClinicSection.home, 'Inicio'),
                 if (capabilities.patientsList)
                   _nav(ClinicSection.patients, 'Pacientes'),
-                Expanded(
-                  child: Center(
-                    heightFactor: 1,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(21),
-                        gradient: const LinearGradient(
-                          colors: [ClinicColors.pink, ClinicColors.teal],
+                if (capabilities.agendaCreate)
+                  Expanded(
+                    child: Center(
+                      heightFactor: 1,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(21),
+                          gradient: const LinearGradient(
+                            colors: [ClinicColors.pink, ClinicColors.teal],
+                          ),
                         ),
-                      ),
-                      child: IconButton(
-                        tooltip: 'Crear cita · pendiente',
-                        onPressed: () => showClinicPreview(
-                          context,
-                          title: 'Crear cita',
-                          isPreview: false,
-                        ),
-                        icon: const Icon(
-                          Icons.add,
-                          color: Colors.white,
-                          size: 34,
+                        child: IconButton(
+                          tooltip: 'Crear cita',
+                          onPressed: () =>
+                              _edit(ClinicalFormResource.appointment),
+                          icon: const Icon(
+                            Icons.add,
+                            color: Colors.white,
+                            size: 34,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
                 if (capabilities.agendaRead)
                   _nav(ClinicSection.agenda, 'Citas'),
                 _nav(ClinicSection.quickInvoice, 'Facturar'),
@@ -398,6 +503,86 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       ),
     ),
   );
+}
+
+class ClinicalSaveWarningBanner extends StatelessWidget {
+  const ClinicalSaveWarningBanner({
+    super.key,
+    required this.session,
+    this.onReview,
+  });
+  final ClinicalSessionController session;
+  final VoidCallback? onReview;
+  @override
+  Widget build(BuildContext context) {
+    final warning = session.saveWarning;
+    if (warning == null) return const SizedBox.shrink();
+    final company = clinicCompanies.firstWhere(
+      (item) => item.slug == warning.companySlug,
+    );
+    final section = warning.resource == ClinicalFormResource.patient
+        ? 'Pacientes'
+        : 'Citas';
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 210),
+      child: SingleChildScrollView(
+        child: Container(
+          key: const Key('native-save-unconfirmed'),
+          width: double.infinity,
+          color: const Color(0xFFFFF2D7),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Un guardado quedó sin confirmar en ${company.name}. Revisá $section antes de crear otro registro.',
+                style: const TextStyle(
+                  color: ClinicColors.navy,
+                  fontSize: 12,
+                  height: 1.4,
+                ),
+              ),
+              Wrap(
+                spacing: 12,
+                children: [
+                  if (onReview != null)
+                    TextButton(
+                      onPressed: onReview,
+                      child: Text('Ver $section'),
+                    ),
+                  TextButton(
+                    onPressed: () async {
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('¿Revisaste el registro?'),
+                          content: const Text(
+                            'Confirmá que verificaste si el guardado anterior existe antes de quitar este aviso. Este botón no guarda ni repite operaciones.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context, false),
+                              child: const Text('Aún no'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(context, true),
+                              child: const Text('Sí, ya revisé'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed == true) session.acknowledgeSaveWarning();
+                    },
+                    child: const Text('Ya revisé'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _NativePending extends StatelessWidget {
@@ -594,8 +779,9 @@ class _ScopedDetailState<T> extends State<_ScopedDetail<T>> {
 }
 
 class _PatientDetails extends StatelessWidget {
-  const _PatientDetails({required this.values});
+  const _PatientDetails({required this.values, this.onEdit});
   final Map<String, dynamic> values;
+  final VoidCallback? onEdit;
   @override
   Widget build(BuildContext context) => FractionallySizedBox(
     heightFactor: .85,
@@ -603,7 +789,7 @@ class _PatientDetails extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(22, 4, 22, 28),
       children: [
         const ClinicStatusChip(
-          label: 'Consulta autorizada · sólo lectura',
+          label: 'Consulta autorizada',
           icon: Icons.visibility_outlined,
         ),
         const SizedBox(height: 18),
@@ -643,11 +829,20 @@ class _PatientDetails extends StatelessWidget {
                 ],
               ),
             ),
-        const Text(
-          'Los campos mostrados dependen de tus permisos. La edición aún no está conectada en el cliente nativo.',
-          style: TextStyle(color: ClinicColors.muted, height: 1.5),
+        Text(
+          onEdit == null ? 'Los campos mostrados dependen de tus permisos.' : 'Podés editar los datos del paciente usando los permisos actuales del sistema.',
+          style: const TextStyle(color: ClinicColors.muted, height: 1.5),
         ),
         const SizedBox(height: 22),
+        if (onEdit != null) ...[
+          FilledButton.icon(
+            key: const Key('edit-native-patient'),
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('Editar paciente'),
+          ),
+          const SizedBox(height: 12),
+        ],
         FilledButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cerrar'),

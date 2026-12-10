@@ -61,6 +61,7 @@ LOGIN_THROTTLE_LIMIT = int(os.environ.get("LOGIN_THROTTLE_LIMIT", "5"))
 LOGIN_THROTTLE_WINDOW_SECONDS = int(os.environ.get("LOGIN_THROTTLE_WINDOW_SECONDS", "900"))
 # Additive clinical native API. Existing web/PWA routes keep their own guards.
 CLINICA_NATIVE_API_ENABLED = env_bool("CLINICA_NATIVE_API_ENABLED", False)
+CLINICA_NATIVE_WRITES_ENABLED = env_bool("CLINICA_NATIVE_WRITES_ENABLED", False)
 
 
 # Application definition

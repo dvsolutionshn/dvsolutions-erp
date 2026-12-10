@@ -1,4 +1,4 @@
-# API clínica nativa: acceso y consulta
+# API clínica nativa: acceso, consulta y edición autorizada
 
 Adaptador nuevo sobre Django y las funciones existentes de clínica/agenda. No
 duplica modelos ni introduce reglas fiscales, cuentas o permisos. Las rutas web,
@@ -6,8 +6,35 @@ PWA y Onix conservan sus implementaciones. El registro de URL y la bandera son
 aditivos; `CLINICA_NATIVE_API_ENABLED` permanece desactivada por defecto.
 
 Contrato implementado: [api_v1_contract.json](../mobile/clinica_mobile/docs/api_v1_contract.json).
-Incluye login/logout exclusivos del cliente nativo, bootstrap, pacientes y citas
-de sólo lectura. Crear/editar pacientes o citas todavía no forma parte del bloque.
+Incluye login/logout exclusivos del cliente nativo, bootstrap, pacientes y citas.
+Crear/editar pacientes y citas exige además `CLINICA_NATIVE_WRITES_ENABLED`,
+también desactivada por defecto. Publicar código no activa ninguna escritura.
+
+## Formularios y guardado
+
+Los esquemas nativos leen los mismos formularios Django: paciente corto (23
+campos visibles y cuatro secciones) y `CitaClienteForm`. No se crea un catálogo
+de validaciones en Dart. Los helpers actuales conservan numeración, sincronización
+de pacientes/clientes entre las cuatro clínicas, sincronización de citas y auditoría.
+Los campos clínicos/históricos fuera del formulario corto no se exponen al editor.
+Fotos, adjuntos y edición de series quedan pendientes; no se borran al editar.
+
+Dos hooks internos opcionales en CRM mantienen los valores predeterminados de
+la web: la app omite la inicialización de catálogos al preparar el formulario y
+difiere las notificaciones originales hasta después del commit. No se modificaron
+templates web ni lógica fiscal. Los avisos flash del guardado nativo usan un
+almacenamiento efímero separado, no cookies ni mensajes privados del proveedor.
+
+Cada formulario recibe una revisión HMAC y un grant específico de la sesión,
+empresa y acción. El guardado y su recibo comparten transacción con el bloqueo de
+la fila `Session`. Hasta 16 intentos de 15 minutos, sin cuerpo clínico almacenado:
+repetir explícitamente la misma clave y el mismo contenido devuelve el ID ya
+guardado después de revalidar la autorización. Una respuesta perdida no se debe
+reintentar creando una nueva intención. No hay reenvíos POST automáticos.
+
+Los cambios concurrentes detectados devuelven 409; los errores originales de
+validación, 422 por campo. Los bloqueos nativos no equivalen a certificar todas
+las carreras con escrituras web ni sustituyen pruebas de concurrencia PostgreSQL.
 
 ## Seguridad y dependencias
 
@@ -38,7 +65,7 @@ python -m django check --settings=config.settings_native_api_test
 
 Esta configuración usa SQLite **en memoria**, correo en memoria y un runner que
 bloquea sockets salientes. No cargar el archivo de entorno del servidor para estas
-pruebas. `device_integration_cases` no se descubre automáticamente: sólo se ejecuta
+pruebas. `device_integration_cases` y `write_integration_cases` no se descubren automáticamente: sólo se ejecutan
 en un checkout QA que incorpore los cuatro modelos de seguridad y los helpers
 aprobados, con una base sintética. No ejecutar esa suite en la base productiva.
 

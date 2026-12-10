@@ -37,6 +37,7 @@ class AgendaScreen extends StatefulWidget {
     this.onOpenAppointment,
     this.initialQuery = '',
     this.initialPeriod = 'all',
+    this.onCreateAppointment,
   });
   final ClinicSnapshot snapshot;
   final ValueChanged<DateTime> onDateChanged;
@@ -47,6 +48,7 @@ class AgendaScreen extends StatefulWidget {
   final ValueChanged<AppointmentSummary>? onOpenAppointment;
   final String initialQuery;
   final String initialPeriod;
+  final VoidCallback? onCreateAppointment;
 
   @override
   State<AgendaScreen> createState() => _AgendaScreenState();
@@ -199,23 +201,27 @@ class _AgendaScreenState extends State<AgendaScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: ClinicColors.navy2,
+                  if (widget.snapshot.isPreview ||
+                      widget.onCreateAppointment != null)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: ClinicColors.navy2,
+                      ),
+                      onPressed: !widget.snapshot.isPreview
+                          ? widget.onCreateAppointment
+                          : () => showClinicPreview(
+                              context,
+                              title: 'Nueva cita',
+                              isPreview: widget.snapshot.isPreview,
+                            ),
+                      icon: const Icon(Icons.add, size: 19),
+                      label: Text(
+                        widget.snapshot.isPreview
+                            ? 'Nueva cita · vista previa'
+                            : 'Nueva cita',
+                      ),
                     ),
-                    onPressed: () => showClinicPreview(
-                      context,
-                      title: 'Nueva cita',
-                      isPreview: widget.snapshot.isPreview,
-                    ),
-                    icon: const Icon(Icons.add, size: 19),
-                    label: Text(
-                      widget.snapshot.isPreview
-                          ? 'Nueva cita · vista previa'
-                          : 'Nueva cita · pendiente',
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -780,9 +786,11 @@ class ClinicAppointmentDetails extends StatelessWidget {
     super.key,
     required this.appointment,
     this.isPreview = true,
+    this.onEdit,
   });
   final AppointmentSummary appointment;
   final bool isPreview;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) => FractionallySizedBox(
@@ -795,7 +803,7 @@ class ClinicAppointmentDetails extends StatelessWidget {
           ClinicStatusChip(
             label: isPreview
                 ? 'Vista previa · sólo lectura'
-                : 'Consulta autorizada · sólo lectura',
+                : 'Consulta autorizada',
             icon: Icons.visibility_outlined,
           ),
           const SizedBox(height: 16),
@@ -858,10 +866,21 @@ class ClinicAppointmentDetails extends StatelessWidget {
           Text(
             isPreview
                 ? 'No se puede editar, reagendar ni guardar desde esta vista previa. Ningún cambio se envía al sistema.'
-                : 'Esta primera conexión es sólo de consulta. Crear, editar y reagendar todavía no están habilitados en el cliente nativo.',
+                : onEdit == null
+                ? 'Los campos mostrados dependen de los permisos de esta sesión.'
+                : 'Podés editar los datos de esta cita usando los permisos actuales del sistema.',
             style: const TextStyle(color: ClinicColors.muted, height: 1.5),
           ),
           const SizedBox(height: 20),
+          if (onEdit != null) ...[
+            FilledButton.icon(
+              key: const Key('edit-native-appointment'),
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Editar cita'),
+            ),
+            const SizedBox(height: 12),
+          ],
           FilledButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cerrar'),

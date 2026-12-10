@@ -4,6 +4,15 @@ import 'package:flutter/foundation.dart';
 
 import 'clinical_api.dart';
 import 'models.dart';
+import 'clinical_form_models.dart';
+
+/// Non-PHI reminder only. No payload, patient identifier or credential.
+class ClinicalSaveWarning {
+  const ClinicalSaveWarning(this.intent, this.companySlug, this.resource);
+  final int intent;
+  final String companySlug;
+  final ClinicalFormResource resource;
+}
 
 enum ClinicalSessionPhase { signedOut, signingIn, bootstrapping, ready }
 
@@ -24,6 +33,40 @@ class ClinicalSessionController extends ChangeNotifier {
   int generation = 0;
   int sourceGeneration = 0;
   ClinicalFailure? sourceFailure;
+  ClinicalSaveWarning? saveWarning;
+  ClinicalSaveWarning? _pendingSave;
+  int _nextSaveIntent = 0;
+
+  int beginNativeSave(ClinicalFormResource resource, {int? intent}) {
+    final key = intent ?? ++_nextSaveIntent;
+    _pendingSave = ClinicalSaveWarning(key, api.company!.slug, resource);
+    return key;
+  }
+
+  void finishNativeSave(int intent, {required bool confirmed}) {
+    final pending = _pendingSave;
+    if (pending == null || pending.intent != intent) return;
+    _pendingSave = null;
+    if (!confirmed) {
+      saveWarning = pending;
+    } else if (saveWarning?.intent == intent) {
+      saveWarning = null;
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  void acknowledgeSaveWarning() {
+    saveWarning = null;
+    if (!_disposed) notifyListeners();
+  }
+
+  void _interruptNativeSave() {
+    if (_pendingSave != null) {
+      saveWarning = _pendingSave;
+      _pendingSave = null;
+    }
+  }
+
   bool _disposed = false;
   Timer? _expiry;
   bool suspended = false;
@@ -90,6 +133,7 @@ class ClinicalSessionController extends ChangeNotifier {
   }
 
   void invalidate(ClinicalFailure? error) {
+    _interruptNativeSave();
     generation++;
     _expiry?.cancel();
     bootstrap = null;
@@ -103,6 +147,9 @@ class ClinicalSessionController extends ChangeNotifier {
   void logout() => invalidate(null);
 
   void invalidateSource(ClinicalFailure failure) {
+    if (_pendingSave?.resource == ClinicalFormResource.appointment) {
+      _interruptNativeSave();
+    }
     sourceGeneration++;
     sourceFailure = failure;
     api.clearSourceContext();
@@ -110,6 +157,7 @@ class ClinicalSessionController extends ChangeNotifier {
   }
 
   void suspend() {
+    _interruptNativeSave();
     if (busy) {
       invalidate(const ClinicalFailure('cancelled'));
       return;
@@ -154,6 +202,7 @@ class ClinicalSessionController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _interruptNativeSave();
     _disposed = true;
     generation++;
     _expiry?.cancel();

@@ -1,4 +1,4 @@
-# Cliente clínico nativo — acceso y consulta
+# Cliente clínico nativo — acceso, pacientes y agenda
 
 Proyecto Flutter separado para iOS y Android. No contiene una WebView ni abre
 la PWA para sustituir pantallas. **No es todavía la aplicación clínica completa
@@ -7,19 +7,23 @@ ni una versión apta para uso con pacientes.**
 ## Estado real
 
 - Implementado: modo offline explícito y modo conectado controlado, login,
-  selección de empresa, permisos actuales, Inicio, pacientes y agenda de sólo
-  lectura con búsqueda, paginación, detalles y fechas locales.
+  selección de empresa, permisos actuales, Inicio, pacientes y agenda con búsqueda,
+  paginación, detalles y fechas locales. El bloque nuevo añade crear/editar pacientes
+  y citas mediante los mismos formularios y guardados Django, sujeto a permiso.
 - Se conserva la paleta y el orden de accesos de la PWA como referencia. No se ha
   certificado paridad visual exacta: faltan pantallas, variantes, tipografía,
   logos y revisión comparativa con la doctora.
 - Los demás módulos muestran su estado pendiente. No emiten facturas, generan
-  enlaces, comparten documentos, guardan citas ni alteran existencias.
+  enlaces, comparten documentos ni alteran existencias.
 - El modo offline usa exclusivamente datos ficticios. El modo conectado nunca
   los usa como sustituto de una respuesta real o de un error del servidor.
 - El acceso real exige dos flags de build y la activación revisada de la API.
   Ambos están desactivados por defecto; publicar la rama no activa producción.
+  Crear/editar necesita además `CLINICA_NATIVE_WRITES_ENABLED` en Django (false
+  por defecto); los botones dependen de las capacidades actuales del servidor.
 - La API Django nueva es aditiva. La PWA, web, Onix y operaciones de facturación
-  conservan su código. No se crearon modelos, migraciones, cuentas o permisos.
+  conservan sus interfaces y operaciones. Dos hooks internos opcionales de CRM
+  mantienen sus defaults web; no se crearon modelos, migraciones, cuentas o permisos.
 
 Empresas de referencia: `hospital_mia`, `medical_spa`, `luque_aestetic` y
 `serviciosmedicos`. El selector offline no equivale a una autorización. En modo
@@ -78,14 +82,18 @@ en un teléfono ni se distribuyó como sustituto de la app actual.
   familia agrupa recorridos, no representa una pantalla nativa terminada.
 - [Propuesta de API](docs/api_contract.json): siete contratos iniciales propuestos,
   conservada como documento histórico, no como contrato runtime actual.
-- [Contrato implementado](docs/api_v1_contract.json): siete rutas registradas de
-  acceso y consulta, desactivadas por defecto. No son operaciones clínicas de escritura.
+- [Contrato implementado](docs/api_v1_contract.json): acceso/consulta y formularios
+  nativos de crear/editar pacientes y citas. Incluye revisión y reintentos explícitos
+  protegidos; las escrituras tienen su propia bandera desactivada por defecto.
 - [Validación histórica offline](docs/validation_report.json): 34 pruebas locales y
   dos pruebas de renderizado aprobadas, con 32 capturas sintéticas generadas.
   No equivalen a pruebas en teléfonos ni a todas las pantallas terminadas.
 - [Validación de acceso y consulta](docs/validation_connection_report.json):
   76 pruebas Flutter, 69 de la API, regresiones y una suite aislada de la política
   real de equipos; detalla el APK de prueba y las limitaciones de iOS y despliegue.
+- [Validación de crear/editar](docs/validation_writes_report.json): pruebas de
+  pacientes/citas, reintentos y formularios nativos. Incluye una prueba antigua
+  del actualizador que también falla en el commit base y no se ocultó.
 
 `preview_navigation.dart` contiene únicamente una referencia offline del menú.
 Una prueba compara sus 33 entradas con el inventario para detectar omisiones;
@@ -104,8 +112,10 @@ sustituirla por un mock para habilitar una instalación. Ver el [README API](../
 
 La autenticación, revocación y almacenamiento protegido están implementados y
 probados con datos sintéticos. Faltan la validación física de Keychain/almacenamiento,
-la compilación iOS y las pruebas reales autorizadas. Archivos protegidos, clínica de
-escritura y demás módulos siguen pendientes. No habilitar una distribución real sin
+la compilación iOS y las pruebas reales autorizadas. Archivos protegidos, otros
+flujos clínicos y demás módulos siguen pendientes. Fotos/adjuntos y edición de
+series tampoco forman parte de estos formularios; se conservan los datos existentes.
+No habilitar una distribución real sin
 revisar el logging del proxy: las búsquedas GET no deben registrar nombres de pacientes.
 
 Privacidad nativa: iOS añade una cobertura opaca «Clínica» al pasar a segundo plano.

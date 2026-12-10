@@ -1,0 +1,108 @@
+"""Bounded, company/session-bound mutation grants and transactional receipts.
+
+No new model, clinical payload cache, cookie authentication or automatic retry.
+The existing DB Session row serializes native submissions, and its receipt is
+committed in the SAME transaction as the existing clinical save helpers.
+"""
+
+import json
+import re
+import secrets
+
+from django.contrib.sessions.models import Session
+from django.db import transaction
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
+
+from . import auth
+from .errors import APIError
+
+
+SESSION_KEY = "clinica_native_mutations"
+MAX_GRANTS = 16
+TTL_SECONDS = 900
+KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
+ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit"})
+
+
+def fingerprint(parts):
+    encoded = json.dumps(parts, sort_keys=True, separators=(",", ":"), ensure_ascii=True, default=str)
+    return salted_hmac("clinica.native.revision.v1", encoded, algorithm="sha256").hexdigest()
+
+
+def _locked_session(request):
+    native = getattr(request, "clinica_native_session", None)
+    key = getattr(native, "session_key", None)
+    if not key:
+        raise APIError("authentication_required", "Volvé a iniciar sesión.", 401)
+    row = Session.objects.select_for_update().filter(session_key=key, expire_date__gt=timezone.now()).first()
+    if row is None:
+        raise APIError("authentication_required", "Volvé a iniciar sesión.", 401)
+    # Fresh policy and permission context, not a cached bootstrap capability.
+    auth.authenticate_request(request)
+    data = row.get_decoded()
+    if (data.get("clinica_audience") != auth.AUDIENCE
+            or str(data.get("clinica_user")) != str(request.user.pk)
+            or data.get("clinica_company") != request.empresa_erp.pk):
+        raise APIError("authentication_required", "Volvé a iniciar sesión.", 401)
+    return row, data, request.clinica_native_session
+
+
+def _store(row, data, native):
+    row.session_data = native.encode(data)
+    row.save(update_fields=["session_data"])
+    native[SESSION_KEY] = data[SESSION_KEY]
+
+
+def _scope(action, resource_id):
+    if action not in ACTIONS or (resource_id is not None and (isinstance(resource_id, bool) or not isinstance(resource_id, int) or resource_id <= 0)):
+        raise APIError("invalid_request", "La operación no es válida.")
+
+
+def issue(request, action, resource_id, revision):
+    _scope(action, resource_id)
+    with transaction.atomic():
+        row, data, native = _locked_session(request)
+        now = int(timezone.now().timestamp())
+        grants = [item for item in data.get(SESSION_KEY, []) if isinstance(item, dict) and item.get("expires", 0) > now]
+        key = secrets.token_hex(16)
+        grants.append({"key": key, "action": action, "resource_id": resource_id,
+                       "revision": revision, "expires": now + TTL_SECONDS})
+        data[SESSION_KEY] = grants[-MAX_GRANTS:]
+        _store(row, data, native)
+        return key
+
+
+def execute(request, action, resource_id, payload, *, authorize, revision, save):
+    _scope(action, resource_id)
+    if not isinstance(payload, dict) or set(payload) != {"fields", "revision", "submission_key"}:
+        raise APIError("invalid_request", "Revisá la solicitud del formulario.")
+    key = payload.get("submission_key")
+    supplied_revision = payload.get("revision")
+    fields = payload.get("fields")
+    if not isinstance(key, str) or not KEY_PATTERN.fullmatch(key) or not isinstance(supplied_revision, str) or len(supplied_revision) != 64 or not isinstance(fields, dict):
+        raise APIError("invalid_request", "Volvé a abrir el formulario para continuar.")
+    # HMAC, not a raw/unsalted PHI digest, and never the submitted clinical body.
+    payload_hash = fingerprint({"action": action, "id": resource_id, "fields": fields, "revision": supplied_revision})
+    with transaction.atomic():
+        row, data, native = _locked_session(request)
+        grants = data.get(SESSION_KEY, [])
+        grant = next((item for item in grants if isinstance(item, dict) and constant_time_compare(str(item.get("key", "")), key)), None)
+        if (grant is None or grant.get("expires", 0) <= timezone.now().timestamp()
+                or grant.get("action") != action or grant.get("resource_id") != resource_id
+                or not constant_time_compare(str(grant.get("revision", "")), supplied_revision)):
+            raise APIError("form_expired", "Este formulario venció. Volvé a abrirlo antes de guardar.", 409)
+        context = authorize()
+        if "result_id" in grant:
+            if not constant_time_compare(str(grant.get("payload_hash", "")), payload_hash):
+                raise APIError("submission_conflict", "Este intento ya fue utilizado. Consultá el registro antes de continuar.", 409)
+            return {"id": grant["result_id"], "saved": True}
+        if not constant_time_compare(str(revision(context)), supplied_revision):
+            raise APIError("revision_conflict", "El registro cambió desde otra sesión. Volvé a abrirlo para no sobrescribir cambios.", 409)
+        result_id = save(context, fields)
+        if isinstance(result_id, bool) or not isinstance(result_id, int) or result_id <= 0:
+            raise APIError("service_unavailable", "No se pudo confirmar el guardado.", 503)
+        grant.update({"payload_hash": payload_hash, "result_id": result_id})
+        data[SESSION_KEY] = grants
+        _store(row, data, native)
+        return {"id": result_id, "saved": True}

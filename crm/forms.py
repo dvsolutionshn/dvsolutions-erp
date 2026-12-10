@@ -649,6 +649,7 @@ class CitaClienteForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         empresa = kwargs.pop("empresa", None)
+        initialize_catalogs = kwargs.pop("initialize_catalogs", True)
         self.usuario = kwargs.pop("usuario", None)
         self.empresa = empresa
         self.ocultar_datos_clinicos = kwargs.pop("ocultar_datos_clinicos", False)
@@ -673,7 +674,7 @@ class CitaClienteForm(forms.ModelForm):
         self.notificaciones_cita_activas = bool(empresa and empresa.slug in self.EMPRESAS_WHATSAPP_CITAS)
         self.cirugia_extendida_activa = bool(empresa and empresa.slug in self.EMPRESAS_CIRUGIA_EXTENDIDA)
         self.detalles_agenda_activos = bool(empresa and empresa.slug == "hospital_mia")
-        if empresa:
+        if empresa and initialize_catalogs:
             asegurar_profesionales_agenda_base(empresa)
             if empresa.slug in self.SERVICIOS_AGENDA_BASE:
                 for servicio in ServicioClinico.objects.filter(empresa=empresa, activo=True):
@@ -742,6 +743,7 @@ class CitaClienteForm(forms.ModelForm):
                         nombre="Hidrofacial",
                         defaults={"orden": 10, "activo": True},
                     )
+        if empresa:
             self.fields["cliente"].queryset = Cliente.objects.filter(empresa=empresa, activo=True).order_by("nombre")
             self.fields["producto"].queryset = Producto.objects.filter(empresa=empresa, activo=True).order_by("nombre")
             self.fields["paciente"].queryset = Paciente.objects.filter(empresa=empresa, activo=True).order_by("nombre")

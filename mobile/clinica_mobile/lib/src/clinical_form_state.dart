@@ -1,0 +1,256 @@
+import 'package:flutter/foundation.dart';
+
+import 'clinical_api.dart';
+import 'clinical_form_models.dart';
+import 'clinical_state.dart';
+import 'models.dart';
+
+/// A single in-memory form intent. No drafts or mutation payloads are persisted.
+class ClinicalFormController extends ChangeNotifier {
+  ClinicalFormController(this.session, this.resource, {this.id}) {
+    _scope = session.generation;
+    _sourceScope = session.sourceGeneration;
+    session.addListener(_onSession);
+  }
+  final ClinicalSessionController session;
+  final ClinicalFormResource resource;
+  final String? id;
+  late final int _scope;
+  late final int _sourceScope;
+  int _request = 0;
+  bool _disposed = false;
+  ClinicalFormDefinition? definition;
+  final values = <String, Object?>{};
+  Map<String, List<String>> fieldErrors = const {};
+  List<String> nonFieldErrors = const [];
+  ClinicalFailure? failure;
+  bool loading = false;
+  bool saving = false;
+  bool ambiguous = false;
+  bool needsReload = false;
+  bool dirty = false;
+  String? savedId;
+  Map<String, Object?>? _frozen;
+  final _changedNames = <String>{};
+  int? _saveIntent;
+
+  bool get current =>
+      !_disposed &&
+      session.ready &&
+      session.generation == _scope &&
+      (resource != ClinicalFormResource.appointment ||
+          session.sourceGeneration == _sourceScope);
+  bool get editable =>
+      current &&
+      definition != null &&
+      !loading &&
+      !saving &&
+      !ambiguous &&
+      !needsReload &&
+      savedId == null;
+  bool get permitted {
+    final caps = session.bootstrap?.capabilities;
+    if (caps == null) return false;
+    return switch (resource) {
+      ClinicalFormResource.patient =>
+        id == null ? caps.patientCreate : caps.patientEdit,
+      ClinicalFormResource.appointment =>
+        id == null ? caps.agendaCreate : caps.agendaEdit,
+    };
+  }
+
+  void _discard() {
+    definition = null;
+    failure = null;
+    savedId = null;
+    values.clear();
+    _changedNames.clear();
+    _frozen = null;
+    fieldErrors = const {};
+    nonFieldErrors = const [];
+    dirty = false;
+  }
+
+  void _onSession() {
+    if (!current) {
+      _request++;
+      _discard();
+      saving = false;
+      loading = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> load() async {
+    if (!current || saving || ambiguous) return;
+    final request = ++_request;
+    _saveIntent = null;
+    _discard();
+    failure = null;
+    ambiguous = false;
+    needsReload = false;
+    savedId = null;
+    if (!permitted) {
+      failure = const ClinicalFailure('writes_disabled');
+      notifyListeners();
+      return;
+    }
+    loading = true;
+    notifyListeners();
+    try {
+      final form = await session.api.formDefinition(
+        resource,
+        id: id,
+        date: resource == ClinicalFormResource.appointment && id == null
+            ? clinicDate(session.selectedDate)
+            : null,
+      );
+      if (!current || request != _request) return;
+      definition = form;
+      for (final field in form.fields) {
+        if (!field.readOnly) values[field.name] = field.value;
+      }
+      loading = false;
+      notifyListeners();
+    } catch (error) {
+      if (current && request == _request) _error(error);
+    }
+  }
+
+  void change(String name, Object? value) {
+    if (!editable || !values.containsKey(name)) return;
+    values[name] = value;
+    _changedNames.add(name);
+    fieldErrors = {...fieldErrors}..remove(name);
+    dirty = true;
+    notifyListeners();
+  }
+
+  Map<String, Object?> _payload() => Map.unmodifiable(
+    Map<String, Object?>.fromEntries(
+      values.entries.where(
+        (entry) => id == null || _changedNames.contains(entry.key),
+      ),
+    ).map(
+      (key, value) => MapEntry(
+        key,
+        value is ClinicalRelationOption
+            ? value.id
+            : value is List<String>
+            ? List<String>.unmodifiable(value)
+            : value ?? '',
+      ),
+    ),
+  );
+
+  Future<void> submit() async {
+    if (!current ||
+        saving ||
+        loading ||
+        needsReload ||
+        definition == null ||
+        savedId != null) {
+      return;
+    }
+    if (!permitted) {
+      failure = const ClinicalFailure('writes_disabled');
+      notifyListeners();
+      return;
+    }
+    final form = definition!, request = ++_request;
+    // A retry after an unknown network outcome uses this exact same intent/body.
+    _frozen ??= _payload();
+    _saveIntent = session.beginNativeSave(resource, intent: _saveIntent);
+    saving = true;
+    failure = null;
+    fieldErrors = const {};
+    nonFieldErrors = const [];
+    notifyListeners();
+    try {
+      final result = await session.api.saveForm(form, _frozen!);
+      if (!current || request != _request) return;
+      session.finishNativeSave(_saveIntent!, confirmed: true);
+      _discard();
+      savedId = result;
+      saving = false;
+      ambiguous = false;
+      notifyListeners();
+    } catch (error) {
+      if (current && request == _request) _error(error);
+    }
+  }
+
+  void _error(Object error) {
+    final safe = error is ClinicalFailure
+        ? error
+        : const ClinicalFailure('network_unavailable');
+    final priorUnconfirmed = ambiguous;
+    final outcomeUnknown =
+        saving &&
+        (safe.code == 'network_unavailable' ||
+            safe.code == 'invalid_response' ||
+            (priorUnconfirmed && {401, 403, 409}.contains(safe.status)) ||
+            (safe.status >= 500 &&
+                !{
+                  'native_writes_disabled',
+                  'writes_disabled',
+                  'mutation_disabled',
+                }.contains(safe.code)));
+    if (saving && _saveIntent != null) {
+      session.finishNativeSave(_saveIntent!, confirmed: !outcomeUnknown);
+    }
+    saving = false;
+    loading = false;
+    failure = safe;
+    if (safe.endsSession) {
+      session.invalidate(safe);
+      return;
+    }
+    if (safe.code.startsWith('source_')) {
+      session.invalidateSource(safe);
+      return;
+    }
+    if (safe is ClinicalValidationFailure) {
+      final names =
+          definition?.fields
+              .where((field) => !field.readOnly && field.type != 'unsupported')
+              .map((field) => field.name)
+              .toSet() ??
+          <String>{};
+      fieldErrors = Map.unmodifiable(
+        Map<String, List<String>>.fromEntries(
+          safe.fieldErrors.entries.where((entry) => names.contains(entry.key)),
+        ),
+      );
+      nonFieldErrors = [
+        ...safe.nonFieldErrors,
+        if (safe.fieldErrors.keys.any((name) => !names.contains(name))) 'No se pudo validar un dato no editable. Volvé a cargar el formulario o revisalo en el sistema.',
+      ];
+      // Don't retain unknown/readonly field names or values from an error.
+      failure = const ClinicalFailure('validation_error', status: 422);
+      ambiguous = false;
+      _frozen = null;
+    } else if (definition != null && _frozen != null) {
+      ambiguous = outcomeUnknown;
+      needsReload =
+          safe.status == 409 ||
+          safe.code == 'form_expired' ||
+          safe.code == 'form_grant_invalid' ||
+          safe.code == 'stale_form' ||
+          safe.code == 'native_writes_disabled' ||
+          safe.code == 'writes_disabled' ||
+          safe.code == 'mutation_disabled';
+      if (!ambiguous) _frozen = null;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _request++;
+    session.removeListener(_onSession);
+    _discard();
+    super.dispose();
+  }
+}

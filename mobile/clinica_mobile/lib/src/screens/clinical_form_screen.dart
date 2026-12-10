@@ -1,0 +1,874 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../clinical_form_models.dart';
+import '../clinical_form_state.dart';
+import '../clinical_state.dart';
+import '../models.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+Future<String?> showClinicalForm(
+  BuildContext context, {
+  required ClinicalSessionController session,
+  required ClinicalFormResource resource,
+  String? id,
+}) => showModalBottomSheet<String>(
+  context: context,
+  isScrollControlled: true,
+  isDismissible: false,
+  enableDrag: false,
+  useSafeArea: true,
+  builder: (context) =>
+      ClinicalFormScreen(session: session, resource: resource, id: id),
+);
+
+class ClinicalFormScreen extends StatefulWidget {
+  const ClinicalFormScreen({
+    super.key,
+    required this.session,
+    required this.resource,
+    this.id,
+  });
+  final ClinicalSessionController session;
+  final ClinicalFormResource resource;
+  final String? id;
+  @override
+  State<ClinicalFormScreen> createState() => _ClinicalFormScreenState();
+}
+
+class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
+  late final ClinicalFormController _state;
+  final _formKey = GlobalKey<FormState>();
+  final _text = <String, TextEditingController>{};
+  final _retiredText = <TextEditingController>[];
+  ClinicalFormDefinition? _rendered;
+  bool _allowClose = false, _closing = false, _savedHandled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _state = ClinicalFormController(
+      widget.session,
+      widget.resource,
+      id: widget.id,
+    )..addListener(_changed);
+    unawaited(_state.load());
+  }
+
+  void _clearText() {
+    for (final controller in _text.values) {
+      controller.clear();
+      _retiredText.add(controller);
+    }
+    _text.clear();
+    // Drop PHI now; old EditableText widgets unmount before disposal next frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final controller in _retiredText) {
+        controller.dispose();
+      }
+      _retiredText.clear();
+    });
+  }
+
+  void _changed() {
+    final definition = _state.definition;
+    if (!identical(definition, _rendered)) {
+      if (definition == null) FocusManager.instance.primaryFocus?.unfocus();
+      _clearText();
+      _rendered = definition;
+      if (definition != null) {
+        for (final field in definition.fields) {
+          if (!field.readOnly &&
+              !_longLegacy(field) &&
+              !{
+                'boolean',
+                'relation',
+                'choice',
+                'multichoice',
+                'unsupported',
+              }.contains(field.type)) {
+            _text[field.name] = TextEditingController(
+              text: '${field.value ?? ''}',
+            );
+          }
+        }
+      }
+    }
+    if (_state.savedId != null && !_savedHandled) {
+      _savedHandled = true;
+      _allowClose = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.pop(context, _state.savedId);
+      });
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _close() async {
+    if (_closing || (_state.current && _state.saving)) return;
+    _closing = true;
+    var close = true;
+    if (_state.current && _state.ambiguous) {
+      close =
+          await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Guardado sin confirmar'),
+              content: const Text(
+                'El servidor podría haber guardado este registro. Si cerrás, se descartará el intento que permite comprobarlo. Consultá la lista antes de crear otro registro para evitar duplicados.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Seguir verificando'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('Cerrar y consultar'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+    } else if (_state.current && _state.dirty) {
+      close =
+          await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('¿Descartar cambios?'),
+              content: const Text(
+                'Los datos de este formulario no se han guardado.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Seguir editando'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('Descartar'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+    }
+    if (mounted && close) {
+      setState(() => _allowClose = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.pop(context);
+      });
+    }
+    _closing = false;
+  }
+
+  Future<void> _reload() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Recargar formulario'),
+        content: const Text(
+          'Se volverán a consultar los valores actuales. Los datos sin guardar se descartarán.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Recargar'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true && _state.current) await _state.load();
+  }
+
+  Future<void> _submit() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_state.ambiguous || (_formKey.currentState?.validate() ?? false)) {
+      await _state.submit();
+    }
+  }
+
+  @override
+  void dispose() {
+    _state.removeListener(_changed);
+    _state.dispose();
+    _clearText();
+    for (final controller in _retiredText) {
+      controller.dispose();
+    }
+    _retiredText.clear();
+    _rendered = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _state.current;
+    final title =
+        '${widget.id == null ? 'Crear' : 'Editar'} ${widget.resource.label}';
+    return PopScope<String>(
+      canPop:
+          _allowClose ||
+          !current ||
+          (!_state.dirty && !_state.saving && !_state.ambiguous),
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) unawaited(_close());
+      },
+      child: FractionallySizedBox(
+        heightFactor: .96,
+        child: Scaffold(
+          resizeToAvoidBottomInset: true,
+          backgroundColor: ClinicColors.background,
+          appBar: AppBar(
+            automaticallyImplyLeading: false,
+            title: Text(
+              title,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            actions: [
+              IconButton(
+                key: const Key('native-form-close'),
+                tooltip: 'Cerrar formulario',
+                onPressed: _state.saving && current ? null : _close,
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            top: false,
+            child: !current
+                ? ListView(
+                    padding: const EdgeInsets.all(22),
+                    children: [
+                      ClinicCard(
+                        child: Text(
+                          widget.session.saveWarning == null
+                              ? 'El acceso cambió o la app pasó a segundo plano. Los datos sin guardar se quitaron de la memoria.'
+                              : 'Los datos locales se quitaron de la memoria. Un guardado quedó sin confirmar: al volver, revisá la lista antes de crear otro registro.',
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton(
+                        onPressed: _close,
+                        child: const Text('Cerrar'),
+                      ),
+                    ],
+                  )
+                : Form(
+                    key: _formKey,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                      children: [
+                        ClinicCard(
+                          gradient: const LinearGradient(
+                            colors: [ClinicColors.navy, ClinicColors.navy2],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.session.bootstrap!.company.name,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                title,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 24,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Se usan los permisos y validaciones actuales del sistema.',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  height: 1.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        if (_state.loading)
+                          const ClinicReadFeedback(
+                            status: ClinicReadStatus(loading: true),
+                          ),
+                        if (_state.failure != null)
+                          ClinicCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  _state.failure!.message,
+                                  style: const TextStyle(
+                                    color: ClinicColors.danger,
+                                    height: 1.5,
+                                  ),
+                                ),
+                                for (final error in _state.nonFieldErrors)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: Text(
+                                      error,
+                                      style: const TextStyle(
+                                        color: ClinicColors.danger,
+                                      ),
+                                    ),
+                                  ),
+                                if (_state.definition == null)
+                                  OutlinedButton(
+                                    onPressed: _state.load,
+                                    child: const Text('Volver a intentar'),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        if (_state.ambiguous) ...[
+                          const SizedBox(height: 12),
+                          const ClinicCard(
+                            child: Text(
+                              'El resultado del guardado no se pudo confirmar. No cambies los datos ni crees otro registro. Podés verificar este mismo intento; el servidor reconocerá si ya se guardó. No se reintenta automáticamente.',
+                              style: TextStyle(height: 1.5),
+                            ),
+                          ),
+                        ],
+                        if (_state.definition != null) ...[
+                          for (final section
+                              in _state.definition!.sections) ...[
+                            const SizedBox(height: 14),
+                            ClinicCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    section.title,
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 18),
+                                  for (final field in section.fields)
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 18,
+                                      ),
+                                      child: _field(field),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          const Text(
+                            'Los datos sin guardar se descartan al cerrar sesión o pasar la app a segundo plano. Fotos, adjuntos y opciones avanzadas que no aparecen aquí se conservan; todavía no se editan desde esta pantalla.',
+                            style: TextStyle(
+                              color: ClinicColors.muted,
+                              fontSize: 12,
+                              height: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          if (_state.needsReload)
+                            OutlinedButton(
+                              onPressed: _state.ambiguous ? _close : _reload,
+                              child: Text(
+                                _state.ambiguous
+                                    ? 'Cerrar y consultar'
+                                    : 'Recargar formulario',
+                              ),
+                            )
+                          else
+                            FilledButton.icon(
+                              key: const Key('native-form-submit'),
+                              onPressed: _state.saving || _state.loading
+                                  ? null
+                                  : _submit,
+                              icon: _state.saving
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.check),
+                              label: Text(
+                                _state.saving
+                                    ? 'Guardando…'
+                                    : _state.ambiguous
+                                    ? 'Verificar el mismo intento'
+                                    : widget.id == null
+                                    ? 'Crear ${widget.resource.label}'
+                                    : 'Guardar cambios',
+                              ),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String? _required(ClinicalFormField field, Object? value) {
+    if (!field.required || field.readOnly) return null;
+    if (value == null ||
+        value == '' ||
+        value == false ||
+        (value is List && value.isEmpty)) {
+      return 'Este campo es obligatorio.';
+    }
+    return null;
+  }
+
+  bool _longLegacy(ClinicalFormField field) {
+    final limit = field.maxLength == null || field.maxLength! > 16000
+        ? 16000
+        : field.maxLength!;
+    return widget.id != null &&
+        field.value is String &&
+        (field.value as String).length > limit;
+  }
+
+  Widget _field(ClinicalFormField field) {
+    final value = _state.values[field.name],
+        errors = _state.fieldErrors[field.name]?.join('\n');
+    final enabled = _state.editable && !field.readOnly;
+    final label = '${field.label}${field.required ? ' *' : ''}';
+    final decoration = InputDecoration(
+      labelText: label,
+      helperText: field.helpText,
+      helperMaxLines: 5,
+      errorText: errors,
+      errorMaxLines: 5,
+      counterText: '',
+    );
+    if (field.readOnly || field.type == 'unsupported' || _longLegacy(field)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            field.label,
+            style: const TextStyle(color: ClinicColors.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _longLegacy(field)
+                ? 'Este campo contiene texto extenso. Se conserva íntegro y no se edita desde esta pantalla.'
+                : field.type == 'unsupported'
+                ? 'Disponible en el sistema. Su valor se conserva.'
+                : field.value is ClinicalRelationOption
+                ? (field.value as ClinicalRelationOption).label
+                : field.value is bool
+                ? (field.value == true ? 'Sí' : 'No')
+                : '${field.value ?? ''}',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          if (field.helpText != null)
+            Text(
+              field.helpText!,
+              style: const TextStyle(color: ClinicColors.muted, fontSize: 12),
+            ),
+        ],
+      );
+    }
+    if (field.type == 'boolean') {
+      return FormField<bool>(
+        key: ValueKey('native-field-${field.name}'),
+        initialValue: value == true,
+        validator: (_) => errors ?? _required(field, _state.values[field.name]),
+        builder: (state) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                label,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: field.helpText == null ? null : Text(field.helpText!),
+              value: _state.values[field.name] == true,
+              onChanged: enabled
+                  ? (value) {
+                      state.didChange(value);
+                      _state.change(field.name, value);
+                    }
+                  : null,
+            ),
+            if (state.errorText != null)
+              Text(
+                state.errorText!,
+                style: const TextStyle(color: ClinicColors.danger),
+              ),
+          ],
+        ),
+      );
+    }
+    if (field.type == 'choice') {
+      final selected =
+          value is String &&
+              field.choices.any((choice) => choice.value == value)
+          ? value
+          : null;
+      return DropdownButtonFormField<String>(
+        key: ValueKey('native-field-${field.name}'),
+        initialValue: selected,
+        isExpanded: true,
+        decoration: decoration,
+        style: Theme.of(context).textTheme.bodyMedium,
+        items: [
+          for (final choice in field.choices)
+            DropdownMenuItem(value: choice.value, child: Text(choice.label)),
+        ],
+        validator: (value) => errors ?? _required(field, value),
+        onChanged: enabled
+            ? (value) => _state.change(field.name, value ?? '')
+            : null,
+      );
+    }
+    if (field.type == 'multichoice') {
+      return FormField<List<String>>(
+        key: ValueKey('native-field-${field.name}'),
+        initialValue: value is List<String> ? value : const [],
+        validator: (_) => errors ?? _required(field, _state.values[field.name]),
+        builder: (state) => InputDecorator(
+          decoration: decoration.copyWith(errorText: state.errorText),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final choice in field.choices)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(choice.label),
+                  value:
+                      (_state.values[field.name] as List<String>? ?? const [])
+                          .contains(choice.value),
+                  onChanged: enabled
+                      ? (checked) {
+                          final selected = <String>[
+                            ...(_state.values[field.name] as List<String>? ??
+                                const []),
+                          ];
+                          if (checked == true) {
+                            selected.add(choice.value);
+                          } else {
+                            selected.remove(choice.value);
+                          }
+                          state.didChange(selected);
+                          _state.change(field.name, selected);
+                        }
+                      : null,
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (field.type == 'relation') {
+      final fieldName = field.name,
+          fieldLabel = field.label,
+          lookupField = field.lookupField!;
+      return FormField<ClinicalRelationOption>(
+        key: ValueKey('native-field-${field.name}'),
+        initialValue: value as ClinicalRelationOption?,
+        validator: (_) => errors ?? _required(field, _state.values[field.name]),
+        builder: (state) => InputDecorator(
+          decoration: decoration.copyWith(errorText: state.errorText),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (value is ClinicalRelationOption)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    value.label,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              OutlinedButton.icon(
+                onPressed: enabled
+                    ? () async {
+                        final option =
+                            await showModalBottomSheet<ClinicalRelationOption>(
+                              context: context,
+                              isScrollControlled: true,
+                              useSafeArea: true,
+                              builder: (context) => ClinicalRelationPicker(
+                                session: widget.session,
+                                resource: widget.resource,
+                                resourceId: widget.id,
+                                label: fieldLabel,
+                                lookupField: lookupField,
+                              ),
+                            );
+                        if (mounted && _state.editable && option != null) {
+                          state.didChange(option);
+                          _state.change(fieldName, option);
+                        }
+                      }
+                    : null,
+                icon: const Icon(Icons.search),
+                label: Text(
+                  value == null
+                      ? 'Buscar ${field.label.toLowerCase()}'
+                      : 'Cambiar selección',
+                ),
+              ),
+              if (value != null)
+                TextButton(
+                  onPressed: enabled
+                      ? () {
+                          state.didChange(null);
+                          _state.change(field.name, null);
+                        }
+                      : null,
+                  child: const Text('Quitar selección'),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+    final dateType = {'date', 'datetime', 'time'}.contains(field.type);
+    return TextFormField(
+      key: ValueKey('native-field-${field.name}'),
+      controller: _text[field.name],
+      enabled: enabled,
+      readOnly: dateType,
+      maxLength: field.maxLength ?? (field.type == 'textarea' ? 16000 : 1000),
+      minLines: field.type == 'textarea' ? 3 : 1,
+      maxLines: field.type == 'textarea' ? 6 : 1,
+      autocorrect: false,
+      enableSuggestions: false,
+      enableIMEPersonalizedLearning: false,
+      autofillHints: const [],
+      decoration: decoration.copyWith(
+        suffixIcon: dateType ? const Icon(Icons.calendar_month_outlined) : null,
+      ),
+      keyboardType: switch (field.type) {
+        'email' => TextInputType.emailAddress,
+        'phone' => TextInputType.phone,
+        'integer' => TextInputType.number,
+        'decimal' => const TextInputType.numberWithOptions(
+          decimal: true,
+          signed: true,
+        ),
+        'textarea' => TextInputType.multiline,
+        _ => TextInputType.text,
+      },
+      validator: (value) => errors ?? _required(field, value),
+      onChanged: (value) => _state.change(field.name, value),
+      onTap: dateType && enabled ? () => _pickDateTime(field) : null,
+    );
+  }
+
+  Future<void> _pickDateTime(ClinicalFormField field) async {
+    final text = _text[field.name]!.text;
+    final fallback = widget.session.selectedDate;
+    var date =
+        DateTime.tryParse(
+          field.type == 'time' ? '${clinicDate(fallback)}T$text' : text,
+        ) ??
+        fallback;
+    if (field.type != 'time') {
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: DateTime(date.year, date.month, date.day),
+        firstDate: DateTime(date.year < 1900 ? date.year : 1900),
+        lastDate: DateTime(date.year > 2150 ? date.year : 2150, 12, 31),
+        helpText: field.label,
+        cancelText: 'Cancelar',
+        confirmText: 'Seleccionar',
+      );
+      if (picked == null || !mounted || !_state.editable) return;
+      date = DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        date.hour,
+        date.minute,
+      );
+    }
+    if (field.type != 'date') {
+      final time = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay(hour: date.hour, minute: date.minute),
+        helpText: field.label,
+        cancelText: 'Cancelar',
+        confirmText: 'Seleccionar',
+      );
+      if (time == null || !mounted || !_state.editable) return;
+      date = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    }
+    if (!mounted || !_state.editable) return;
+    final clock =
+        '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+    final value = field.type == 'date'
+        ? clinicDate(date)
+        : field.type == 'time'
+        ? clock
+        : '${clinicDate(date)}T$clock';
+    _text[field.name]!.text = value;
+    _state.change(field.name, value);
+  }
+}
+
+class ClinicalRelationPicker extends StatefulWidget {
+  const ClinicalRelationPicker({
+    super.key,
+    required this.session,
+    required this.resource,
+    required this.resourceId,
+    required this.label,
+    required this.lookupField,
+  });
+  final ClinicalSessionController session;
+  final ClinicalFormResource resource;
+  final String? resourceId;
+  final String label;
+  final String lookupField;
+  @override
+  State<ClinicalRelationPicker> createState() => _ClinicalRelationPickerState();
+}
+
+class _ClinicalRelationPickerState extends State<ClinicalRelationPicker> {
+  late final ClinicalReadController<ClinicalRelationOption> _items;
+  final _search = TextEditingController();
+  late final int _scope, _sourceScope;
+  bool get _current =>
+      widget.session.ready &&
+      widget.session.generation == _scope &&
+      (widget.resource != ClinicalFormResource.appointment ||
+          widget.session.sourceGeneration == _sourceScope);
+  @override
+  void initState() {
+    super.initState();
+    _scope = widget.session.generation;
+    _sourceScope = widget.session.sourceGeneration;
+    widget.session.addListener(_privacy);
+    _items = ClinicalReadController(
+      widget.session,
+      (query, date, period, page) => widget.session.api.formOptions(
+        widget.resource,
+        field: widget.lookupField,
+        resourceId: widget.resourceId,
+        query: query,
+        page: page,
+      ),
+      sourceScoped: widget.resource == ClinicalFormResource.appointment,
+    );
+    _items.refresh();
+  }
+
+  void _privacy() {
+    if (!_current) _search.clear();
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_privacy);
+    _items.dispose();
+    _search.clear();
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: Listenable.merge([_items, widget.session]),
+    builder: (context, _) => FractionallySizedBox(
+      heightFactor: .85,
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          title: Text('Buscar ${widget.label.toLowerCase()}'),
+          actions: [
+            IconButton(
+              onPressed: () => Navigator.pop(context),
+              tooltip: 'Cerrar búsqueda',
+              icon: const Icon(Icons.close),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: !_current
+              ? const Padding(
+                  padding: EdgeInsets.all(22),
+                  child: Text('La autorización cambió. Cerrá esta búsqueda.'),
+                )
+              : ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    TextField(
+                      key: const Key('native-relation-search'),
+                      controller: _search,
+                      maxLength: 100,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      enableIMEPersonalizedLearning: false,
+                      autofillHints: const [],
+                      decoration: const InputDecoration(
+                        hintText: 'Buscar por nombre...',
+                        prefixIcon: Icon(Icons.search),
+                        counterText: '',
+                      ),
+                      onChanged: _items.search,
+                    ),
+                    const SizedBox(height: 16),
+                    ClinicReadFeedback(
+                      status: ClinicReadStatus(
+                        loading: _items.loading,
+                        error: _items.failure?.message,
+                        onRetry: _items.refresh,
+                      ),
+                    ),
+                    if (_items.data != null) ...[
+                      for (final item in _items.data!.items)
+                        Card(
+                          child: ListTile(
+                            title: Text(item.label),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => Navigator.pop(context, item),
+                          ),
+                        ),
+                      if (_items.data!.items.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(18),
+                          child: Text('No encontramos resultados autorizados.'),
+                        ),
+                      ClinicReadPager(
+                        status: ClinicReadStatus(
+                          page: _items.data!.page,
+                          total: _items.data!.total,
+                          onNext: _items.data!.nextPage == null
+                              ? null
+                              : _items.nextPage,
+                          onPrevious: _items.data!.page == 1
+                              ? null
+                              : _items.previousPage,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+      ),
+    ),
+  );
+}

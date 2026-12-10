@@ -13,6 +13,8 @@ class PatientsScreen extends StatefulWidget {
     this.onSearch,
     this.onOpenPatient,
     this.initialQuery = '',
+    this.onCreatePatient,
+    this.onEditPatient,
   });
   final ClinicSnapshot snapshot;
   final VoidCallback onBack;
@@ -20,6 +22,8 @@ class PatientsScreen extends StatefulWidget {
   final ValueChanged<String>? onSearch;
   final ValueChanged<PatientSummary>? onOpenPatient;
   final String initialQuery;
+  final VoidCallback? onCreatePatient;
+  final ValueChanged<PatientSummary>? onEditPatient;
   @override
   State<PatientsScreen> createState() => _PatientsScreenState();
 }
@@ -154,11 +158,23 @@ class _PatientsScreenState extends State<PatientsScreen> {
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 subtitle: patient.code == null ? null : Text(patient.code!),
-                trailing:
-                    patient.canViewDetail &&
-                        (preview || widget.onOpenPatient != null)
-                    ? const Icon(Icons.chevron_right)
-                    : null,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!preview &&
+                        patient.canEdit &&
+                        widget.onEditPatient != null)
+                      IconButton(
+                        key: ValueKey('edit-patient-row-${patient.id}'),
+                        tooltip: 'Editar paciente',
+                        onPressed: () => widget.onEditPatient!(patient),
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                    if (patient.canViewDetail &&
+                        (preview || widget.onOpenPatient != null))
+                      const Icon(Icons.chevron_right),
+                  ],
+                ),
                 onTap:
                     patient.canViewDetail &&
                         (preview || widget.onOpenPatient != null)
@@ -173,11 +189,14 @@ class _PatientsScreenState extends State<PatientsScreen> {
           ),
         if (status != null) ClinicReadPager(status: status),
         const SizedBox(height: 22),
-        FilledButton.icon(
-          onPressed: () => _notice('Crear paciente'),
-          icon: const Icon(Icons.add),
-          label: const Text('Crear paciente'),
-        ),
+        if (preview || widget.onCreatePatient != null)
+          FilledButton.icon(
+            onPressed: preview
+                ? () => _notice('Crear paciente')
+                : widget.onCreatePatient,
+            icon: const Icon(Icons.add),
+            label: const Text('Crear paciente'),
+          ),
       ],
     );
   }

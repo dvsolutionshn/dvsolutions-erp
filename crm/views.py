@@ -858,7 +858,7 @@ def _contexto_calendario(
     return contexto
 
 
-def _guardar_cita_formulario(request, empresa, form, objeto=None):
+def _guardar_cita_formulario(request, empresa, form, objeto=None, *, defer_notifications=False):
     detalles = form.cleaned_data.get("detalles_agenda_limpios") or []
     inicios_serie = form.cleaned_data.get("inicios_serie") or []
     if objeto and len(detalles) > 1:
@@ -923,12 +923,18 @@ def _guardar_cita_formulario(request, empresa, form, objeto=None):
             _sincronizar_cita_clinica(cita)
             creadas.append(cita)
         _guardar_fotos_cirugia_cita(cita_base, form.cleaned_data.get("fotos_cirugia"), request.user)
-    _programar_whatsapp_cita(request, cita_base)
-    for cita_adicional in creadas[1:]:
-        try:
-            programar_notificaciones_cita(cita_adicional)
-        except Exception:
-            logger.exception("No se pudieron programar recordatorios para la cita %s de una serie", cita_adicional.pk)
+    def notify_saved_appointments():
+        _programar_whatsapp_cita(request, cita_base)
+        for cita_adicional in creadas[1:]:
+            try:
+                programar_notificaciones_cita(cita_adicional)
+            except Exception:
+                logger.exception("No se pudieron programar recordatorios para la cita %s de una serie", cita_adicional.pk)
+
+    if defer_notifications:
+        transaction.on_commit(notify_saved_appointments, robust=True)
+    else:
+        notify_saved_appointments()
     return cita_base, creadas
 
 
