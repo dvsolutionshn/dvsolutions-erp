@@ -351,7 +351,7 @@ void main() {
   });
 
   testWidgets(
-    'Los cinco calendarios pendientes se identifican y no fingen carga',
+    'Los cinco calendarios en demostración no fingen consultar datos reales',
     (tester) async {
       final events = <DateTime>[];
       final snapshot = PreviewRepository().load(
@@ -382,7 +382,7 @@ void main() {
         await _revealAgenda(tester, preview);
         expect(preview, findsOneWidget);
         expect(
-          find.textContaining('todavía no está implementado.'),
+          find.textContaining('Esta demostración no consulta el calendario real.'),
           findsOneWidget,
         );
         expect(

@@ -24,7 +24,7 @@ TTL_SECONDS = 900
 KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
 ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit",
                      "history_note_create", "history_note_edit", "recipe_create", "document_create",
-                     "treatment_create", "plan_create", "control_session_save", "control_slot_add", "linked_control_edit"})
+                     "treatment_create", "plan_create", "control_session_save", "control_slot_add", "linked_control_edit", "agenda_action"})
 LINKED_OUTCOMES = frozenset({"draft", "finalized", "draft_saved"})
 
 
@@ -60,6 +60,14 @@ def _store(row, data, native):
 def _scope(action, resource_id, scope=None):
     if action not in ACTIONS or (resource_id is not None and (isinstance(resource_id, bool) or not isinstance(resource_id, int) or resource_id <= 0)):
         raise APIError("invalid_request", "La operación no es válida.")
+    if action == "agenda_action":
+        if (not isinstance(scope, dict) or set(scope) != {"appointment_id", "action", "source_company_slug"}
+                or not _positive_id(scope.get("appointment_id")) or resource_id != scope["appointment_id"]
+                or not isinstance(scope.get("action"), str) or scope["action"] not in {"reschedule", "state", "cancel", "marks"}
+                or not isinstance(scope.get("source_company_slug"), str)
+                or scope["source_company_slug"] not in {"hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"}):
+            raise APIError("invalid_request", "El contexto de la acción de agenda no es válido.")
+        return dict(scope)
     if action == "linked_control_edit":
         if (not isinstance(scope, dict) or set(scope) != {
                 "patient_id", "kind", "program_id", "session_id", "appointment_id", "source_company_slug"}

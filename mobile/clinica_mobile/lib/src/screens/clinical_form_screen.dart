@@ -28,6 +28,7 @@ Future<String?> showClinicalForm(
   ClinicalControlScope? controlScope,
   ClinicalLinkedControlScope? linkedScope,
   String? sourceCompanyName,
+  ClinicalAppointmentActionScope? appointmentScope,
 }) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
@@ -45,6 +46,7 @@ Future<String?> showClinicalForm(
     controlScope: controlScope,
     linkedScope: linkedScope,
     sourceCompanyName: sourceCompanyName,
+    appointmentScope: appointmentScope,
   ),
 );
 
@@ -61,6 +63,7 @@ class ClinicalFormScreen extends StatefulWidget {
     this.controlScope,
     this.linkedScope,
     this.sourceCompanyName,
+    this.appointmentScope,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
@@ -70,6 +73,7 @@ class ClinicalFormScreen extends StatefulWidget {
   final ClinicalControlScope? controlScope;
   final ClinicalLinkedControlScope? linkedScope;
   final String? sourceCompanyName;
+  final ClinicalAppointmentActionScope? appointmentScope;
   @override
   State<ClinicalFormScreen> createState() => _ClinicalFormScreenState();
 }
@@ -99,6 +103,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       documentCategory: widget.documentCategory,
       controlScope: widget.controlScope,
       linkedScope: widget.linkedScope,
+      appointmentScope: widget.appointmentScope,
     )..addListener(_changed);
     unawaited(_state.load());
   }
@@ -302,7 +307,15 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _state.current;
-    final title = widget.resource == ClinicalFormResource.controlCapacity
+    final title = widget.appointmentScope != null
+        ? switch (widget.appointmentScope!.action) {
+            'reschedule' => 'Reagendar cita',
+            'state' => 'Estado de la cita',
+            'cancel' => 'Cancelar cita',
+            'marks' => 'Marcas de la cita',
+            _ => 'Acción de cita',
+          }
+        : widget.resource == ClinicalFormResource.controlCapacity
         ? 'Habilitar sesión adicional'
         : '${widget.id == null ? 'Crear' : 'Editar'} ${widget.resource.label}';
     return PopScope<String>(
@@ -393,10 +406,11 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                   ),
                                 ),
                               ],
-                              if (widget.linkedScope != null) ...[
+                              if (widget.linkedScope != null ||
+                                  widget.appointmentScope != null) ...[
                                 const SizedBox(height: 8),
                                 Text(
-                                  'Origen: ${widget.sourceCompanyName ?? 'Hospital Mía'} · Sesión vinculada a la cita',
+                                  'Origen: ${widget.sourceCompanyName ?? 'Hospital Mía'}${widget.linkedScope != null ? ' · Sesión vinculada a la cita' : ''}',
                                   key: const Key(
                                     'native-linked-control-source',
                                   ),

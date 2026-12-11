@@ -55,6 +55,8 @@ urlpatterns = [
     path("agenda/", views.agenda, name="agenda"),
     path("agenda/form/options/", views.appointment_options, name="appointment_options"),
     path("agenda/form/", views.appointment_form, name="appointment_create_form"),
+    path("agenda/<int:appointment_id>/actions/<slug:action>/form/", views.agenda_action_form, name="agenda_action_form"),
+    path("agenda/<int:appointment_id>/actions/<slug:action>/", views.agenda_action_save, name="agenda_action_save"),
     path("agenda/<int:appointment_id>/form/", views.appointment_form, name="appointment_edit_form"),
     path("agenda/<int:appointment_id>/", views.appointment, name="appointment"),
 ]

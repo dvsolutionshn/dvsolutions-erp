@@ -12,6 +12,52 @@ const clinicCompanies = <ClinicCompany>[
 String clinicDate(DateTime value) =>
     '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
+const clinicAgendaViews = {
+  'day',
+  'week',
+  'month',
+  'agenda',
+  'upcoming',
+  'year',
+};
+
+class ClinicalCalendarSelection {
+  const ClinicalCalendarSelection(this.date, this.view);
+  final DateTime date;
+  final String view;
+}
+
+class ClinicalCalendarDay {
+  const ClinicalCalendarDay(this.date, this.total);
+  final DateTime date;
+  final int total;
+}
+
+class ClinicalCalendarMonth {
+  const ClinicalCalendarMonth(this.month, this.total);
+  final DateTime month;
+  final int total;
+}
+
+class ClinicalAgendaCalendar {
+  const ClinicalAgendaCalendar({
+    required this.view,
+    required this.rangeStart,
+    required this.rangeEnd,
+    required this.previousDate,
+    required this.nextDate,
+    required this.searchScope,
+    required this.days,
+    required this.months,
+  });
+  final String view;
+  final DateTime rangeStart, rangeEnd;
+  final DateTime? previousDate, nextDate;
+  final String searchScope;
+  final List<ClinicalCalendarDay> days;
+  final List<ClinicalCalendarMonth> months;
+}
+
 enum ClinicSection {
   home('Inicio', Icons.home_outlined),
   patients('Pacientes', Icons.person_outline),
@@ -75,6 +121,7 @@ class AppointmentSummary {
     this.wallClock = false,
     this.canEdit = false,
     this.linkedControls = const [],
+    this.actions = const [],
   });
   final String id;
   final String patientName;
@@ -93,6 +140,7 @@ class AppointmentSummary {
   /// API values are clinic wall-clock components, never device-zone instants.
   final bool wallClock;
   final List<ClinicalLinkedControlDescriptor> linkedControls;
+  final List<ClinicalAppointmentAction> actions;
   DateTime get displayStart => wallClock ? startsAt : startsAt.toLocal();
   DateTime get displayEnd => wallClock ? endsAt : endsAt.toLocal();
 }

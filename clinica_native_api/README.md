@@ -182,6 +182,28 @@ El recibo guarda sólo ID/enum, no los errores clínicos. La app conserva la pan
 como borrador confirmado y Corregir obtiene explícitamente un formulario nuevo;
 no reenvía el POST. Un422 normal sigue significando que no hubo guardado.
 
+## Calendario y acciones de agenda nativos
+
+Las seis vistas (`day`, `week`, `month`, `agenda`, `upcoming`, `year`) usan los
+rangos civiles originales. Sin `view` se conserva la API antigua del día. Cada
+vista entrega una sola página y resúmenes de hasta61 días o12 meses; no descarga
+todos los pacientes del año. Servicios Médicos sigue aplicando el predicado
+original del profesional antes de contar/paginar, mediante streaming acotado.
+Las búsquedas por nombre conservan su alcance global, anteriores/futuras, aunque
+esté seleccionada una vista mensual/anual. GET no inicializa catálogos.
+
+Las acciones dedicadas `reschedule`, `state`, `cancel`, `marks` usan los permisos
+existentes por acción, sin exigir el editor general a quien sólo puede reagendar
+o marcar pago/cortesía. Reagendar reutiliza ambos horarios y sus validadores.
+Estado/cancelación conservan confirmación, motivo y nota original. Las marcas
+actualizan únicamente los campos autorizados y su sincronización clínica: no
+ejecutan facturación ni el guardado general que recalcula otros campos.
+
+Los guardados originales de CRM se comparten mediante helpers con defaults web
+intactos. Sólo la llamada nativa difiere sus avisos originales hasta el commit;
+rollback/recibo repetido no envían de nuevo. No se certifica entrega al paciente.
+Disponibilidad/bloqueos, series y fotos de citas siguen como subbloques pendientes.
+
 ## Antes de activar una conexión real
 
 Este commit no despliega el servicio. Deben revisarse el release realmente activo,

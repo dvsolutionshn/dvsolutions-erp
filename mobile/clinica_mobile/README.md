@@ -14,6 +14,10 @@ ni una versión apta para uso con pacientes.**
   con registro/edición autorizados, sin borrado ni nueva operación de firma.
   También recetas nuevas con medicamentos/plantillas originales, consulta de
   recetas/PDF, anexos clínicos con altas de archivos y manuales autorizados.
+  La agenda ya conecta Día, Semana, Mes, Agenda, Próximas y Año, con resúmenes
+  acotados y páginas; búsqueda por nombre en fechas anteriores/futuras. Incluye
+  Reagendar (inicio y fin), Estado, Cancelar y Pagada/Cortesía bajo permisos
+  independientes, sin convertir esas marcas en operaciones de facturación.
 - Se conserva la paleta y el orden de accesos de la PWA como referencia. No se ha
   certificado paridad visual exacta: faltan pantallas, variantes, tipografía,
   logos y revisión comparativa con la doctora.
@@ -188,6 +192,23 @@ resultados en vuelo, igual que el resto de datos sensibles.
 Se mantiene el tema, tarjetas, navegación y controlador de formularios; esto no
 certifica una copia pixel a pixel de la PWA ni una prueba física en iPhone. La
 compilación y firma iOS siguen pendientes del paso de Mac/Xcode.
+
+## Agenda nativa
+
+Las seis vistas conservan los chips, tarjetas, colores y selección de fecha de
+la interfaz actual. Mes muestra conteos por día y Año por mes; ambos abren el
+nivel siguiente al tocarlo. Cada vista recibe sólo una página, nunca el año entero
+de pacientes. La búsqueda por nombre conserva el alcance global que ya tenía.
+
+Las acciones del detalle dependen del descriptor y del permiso exacto del servidor,
+sin exigir el editor general a recepción que sólo puede reagendar o marcar pago.
+La fuente se toma del detalle autorizado, no se inventa desde la empresa activa.
+Cancelar conserva historial y pide confirmación; no incorpora borrado físico.
+
+Al revocarse el acceso a la agenda central se descartan datos y texto de búsqueda
+del origen, conservando fecha/vista y el acceso propio autorizado a pacientes.
+No se reenvían guardados automáticamente. Disponibilidad/bloqueos, series y fotos
+de citas todavía son subbloques pendientes, al igual que otros módulos no clínicos.
 
 ## Despliegue
 

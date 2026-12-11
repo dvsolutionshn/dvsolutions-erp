@@ -17,6 +17,7 @@ import 'clinical_files.dart';
 part 'clinical_documents_api.dart';
 part 'clinical_workflows_api.dart';
 part 'clinical_linked_controls_api.dart';
+part 'clinical_agenda_api.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {
@@ -345,6 +346,7 @@ class ClinicalPage<T> {
     this.timezone,
     this.selectedDate,
     this.sourceCompany,
+    this.calendar,
   });
   final List<T> items;
   final int page;
@@ -355,6 +357,7 @@ class ClinicalPage<T> {
   final String? timezone;
   final String? selectedDate;
   final String? sourceCompany;
+  final ClinicalAgendaCalendar? calendar;
 }
 
 class ClinicalLoginGrant {
@@ -655,6 +658,7 @@ class ClinicalApiClient {
 
   Future<ClinicalPage<AppointmentSummary>> agenda({
     required String date,
+    String? view,
     String query = '',
     String period = 'all',
     int page = 1,
@@ -662,7 +666,8 @@ class ClinicalApiClient {
   }) async {
     final scope = _active();
     _day(date);
-    if (!{'all', 'past', 'future'}.contains(period)) {
+    if (!{'all', 'past', 'future'}.contains(period) ||
+        (view != null && !clinicAgendaViews.contains(view))) {
       throw const ClinicalFailure('invalid_request');
     }
     final json = await _request(
@@ -670,9 +675,22 @@ class ClinicalApiClient {
       'agenda/',
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
-      query: {..._query(query, page, pageSize), 'date': date, 'period': period},
+      query: {
+        ..._query(query, page, pageSize),
+        'date': date,
+        'period': period,
+        'view': ?view,
+      },
     );
     final parsed = _page(json, _appointment);
+    final calendar = view == null
+        ? null
+        : _agendaCalendar(
+            json,
+            view: view,
+            selectedDate: date,
+            searching: query.trim().isNotEmpty,
+          );
     if (parsed.selectedDate != date ||
         parsed.timezone == null ||
         parsed.sourceCompany == null ||
@@ -680,12 +698,35 @@ class ClinicalApiClient {
         parsed.page != page ||
         parsed.pageSize != pageSize ||
         (query.trim().isEmpty &&
+            (view == null || view == 'day') &&
             parsed.items.any(
               (item) => clinicDate(item.displayStart) != date,
             ))) {
       throw const ClinicalFailure('invalid_response');
     }
-    return parsed;
+    if (calendar != null &&
+        query.trim().isEmpty &&
+        parsed.items.any(
+          (item) => DateUtilsCompat.outsideDayRange(
+            item.displayStart,
+            calendar.rangeStart,
+            calendar.rangeEnd,
+          ),
+        )) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return ClinicalPage(
+      items: parsed.items,
+      page: parsed.page,
+      pageSize: parsed.pageSize,
+      total: parsed.total,
+      hasMore: parsed.hasMore,
+      nextPage: parsed.nextPage,
+      timezone: parsed.timezone,
+      selectedDate: parsed.selectedDate,
+      sourceCompany: parsed.sourceCompany,
+      calendar: calendar,
+    );
   }
 
   Future<AppointmentSummary> appointmentDetail(String id) async {
@@ -697,7 +738,13 @@ class ClinicalApiClient {
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
     );
-    final appointment = _appointment(_object(json['data']));
+    final appointment = _appointment(
+      _object(json['data']),
+      sourceFromMeta: _optionalString(
+        _object(json['meta'] ?? <String, dynamic>{}),
+        'source_company_slug',
+      ),
+    );
     if (appointment.id != id) throw const ClinicalFailure('invalid_response');
     return appointment;
   }
@@ -860,6 +907,7 @@ class ClinicalApiClient {
     String? patientId,
     ClinicalControlScope? controlScope,
     ClinicalLinkedControlScope? linkedScope,
+    ClinicalAppointmentActionScope? appointmentScope,
     String? documentKind,
     String? documentCategory,
   }) async {
@@ -868,7 +916,7 @@ class ClinicalApiClient {
     if (date != null) _day(date);
     final json = await _request(
       'GET',
-      '${_formResourcePath(resource, id: resource == ClinicalFormResource.controlSession ? null : id, noteScope: noteScope, patientId: patientId, documentKind: documentKind, controlScope: controlScope, linkedScope: linkedScope)}form/',
+      '${_formResourcePath(resource, id: resource == ClinicalFormResource.controlSession ? null : id, noteScope: noteScope, patientId: patientId, documentKind: documentKind, controlScope: controlScope, linkedScope: linkedScope, appointmentScope: appointmentScope)}form/',
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
       query: {
@@ -888,6 +936,7 @@ class ClinicalApiClient {
       documentCategory: documentCategory,
       controlScope: controlScope,
       linkedScope: linkedScope,
+      appointmentScope: appointmentScope,
     );
   }
 
@@ -979,6 +1028,7 @@ class ClinicalApiClient {
           patientId: form.patientId,
           documentKind: form.documentKind,
           controlScope: form.controlScope,
+          appointmentScope: form.appointmentScope,
         ),
         query: {
           if (form.documentCategory != null) 'category': form.documentCategory!,
@@ -1280,7 +1330,10 @@ int? _color(Map<String, dynamic> map, String key) {
   throw const ClinicalFailure('invalid_response');
 }
 
-AppointmentSummary _appointment(Map<String, dynamic> map) {
+AppointmentSummary _appointment(
+  Map<String, dynamic> map, {
+  String? sourceFromMeta,
+}) {
   final start = _wallTime(_string(map, 'starts_at')),
       end = _wallTime(_string(map, 'ends_at'));
   if (!end.isAfter(start)) throw const ClinicalFailure('invalid_response');
@@ -1300,6 +1353,7 @@ AppointmentSummary _appointment(Map<String, dynamic> map) {
     wallClock: true,
     canEdit: _capability(map, 'can_edit'),
     linkedControls: _appointmentLinkedControls(map),
+    actions: _appointmentActions(map, sourceFromMeta: sourceFromMeta),
   );
 }
 
@@ -1375,7 +1429,16 @@ ClinicalFormDefinition _clinicalForm(
   String? documentCategory,
   ClinicalControlScope? controlScope,
   ClinicalLinkedControlScope? linkedScope,
+  ClinicalAppointmentActionScope? appointmentScope,
 }) {
+  if (resource == ClinicalFormResource.appointmentAction) {
+    if (appointmentScope == null ||
+        requestedId != appointmentScope.appointmentId) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _validateAppointmentScope(appointmentScope);
+    _matchAppointmentScope(_object(data['scope']), appointmentScope);
+  }
   if (resource == ClinicalFormResource.linkedControlSession) {
     if (linkedScope == null) throw const ClinicalFailure('invalid_request');
     _validateLinkedScope(linkedScope);
@@ -1622,6 +1685,7 @@ ClinicalFormDefinition _clinicalForm(
     documentCategory: documentCategory,
     controlScope: controlScope,
     linkedScope: linkedScope,
+    appointmentScope: appointmentScope,
     recipe: resource == ClinicalFormResource.recipe
         ? _recipeForm(data['recipe'])
         : null,
@@ -1646,8 +1710,16 @@ String _formResourcePath(
   String? documentKind,
   ClinicalControlScope? controlScope,
   ClinicalLinkedControlScope? linkedScope,
+  ClinicalAppointmentActionScope? appointmentScope,
 }) {
   if (id != null) _validateId(id);
+  if (resource == ClinicalFormResource.appointmentAction) {
+    if (appointmentScope == null || id != appointmentScope.appointmentId) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _validateAppointmentScope(appointmentScope);
+    return 'agenda/$id/actions/${appointmentScope.action}/';
+  }
   if (resource == ClinicalFormResource.linkedControlSession) {
     if (linkedScope == null || id != linkedScope.sessionId) {
       throw const ClinicalFailure('invalid_request');

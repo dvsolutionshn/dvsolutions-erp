@@ -39,6 +39,10 @@ class AgendaScreen extends StatefulWidget {
     this.initialQuery = '',
     this.initialPeriod = 'all',
     this.onCreateAppointment,
+    this.initialView = 'day',
+    this.calendar,
+    this.onViewChanged,
+    this.onCalendarChanged,
   });
   final ClinicSnapshot snapshot;
   final ValueChanged<DateTime> onDateChanged;
@@ -50,6 +54,10 @@ class AgendaScreen extends StatefulWidget {
   final String initialQuery;
   final String initialPeriod;
   final VoidCallback? onCreateAppointment;
+  final String initialView;
+  final ClinicalAgendaCalendar? calendar;
+  final ValueChanged<String>? onViewChanged;
+  final ValueChanged<ClinicalCalendarSelection>? onCalendarChanged;
 
   @override
   State<AgendaScreen> createState() => _AgendaScreenState();
@@ -65,6 +73,10 @@ class _AgendaScreenState extends State<AgendaScreen> {
   void initState() {
     super.initState();
     _selectedDate = DateUtils.dateOnly(widget.snapshot.date);
+    _view = _CalendarView.values.firstWhere(
+      (item) => item.name == widget.initialView,
+      orElse: () => _CalendarView.day,
+    );
     _search.text = widget.initialQuery;
     _period = _SearchPeriod.values.firstWhere(
       (item) => item.name == widget.initialPeriod,
@@ -77,6 +89,22 @@ class _AgendaScreenState extends State<AgendaScreen> {
     super.didUpdateWidget(oldWidget);
     if (!DateUtils.isSameDay(oldWidget.snapshot.date, widget.snapshot.date)) {
       _selectedDate = DateUtils.dateOnly(widget.snapshot.date);
+    }
+    if (oldWidget.initialView != widget.initialView) {
+      _view = _CalendarView.values.firstWhere(
+        (item) => item.name == widget.initialView,
+        orElse: () => _CalendarView.day,
+      );
+    }
+    if (oldWidget.initialQuery != widget.initialQuery &&
+        _search.text != widget.initialQuery) {
+      _search.text = widget.initialQuery;
+    }
+    if (oldWidget.initialPeriod != widget.initialPeriod) {
+      _period = _SearchPeriod.values.firstWhere(
+        (item) => item.name == widget.initialPeriod,
+        orElse: () => _SearchPeriod.all,
+      );
     }
     if (oldWidget.snapshot.company.slug != widget.snapshot.company.slug) {
       _selectedDate = DateUtils.dateOnly(widget.snapshot.date);
@@ -96,6 +124,25 @@ class _AgendaScreenState extends State<AgendaScreen> {
     final day = DateTime(date.year, date.month, date.day);
     setState(() => _selectedDate = day);
     widget.onDateChanged(day);
+  }
+
+  void _selectView(_CalendarView view) {
+    setState(() => _view = view);
+    widget.onViewChanged?.call(view.name);
+  }
+
+  void _navigate(DateTime date, _CalendarView view) {
+    final day = DateTime(date.year, date.month, date.day);
+    setState(() {
+      _selectedDate = day;
+      _view = view;
+    });
+    if (widget.onCalendarChanged != null) {
+      widget.onCalendarChanged!(ClinicalCalendarSelection(day, view.name));
+    } else {
+      widget.onDateChanged(day);
+      widget.onViewChanged?.call(view.name);
+    }
   }
 
   Future<void> _pickDate() async {
@@ -310,6 +357,7 @@ class _AgendaScreenState extends State<AgendaScreen> {
                     Padding(
                       padding: const EdgeInsets.only(right: 7),
                       child: ChoiceChip(
+                        key: ValueKey('agenda-view-${view.name}'),
                         label: Text(view.label),
                         selected: _view == view,
                         showCheckmark: false,
@@ -321,7 +369,7 @@ class _AgendaScreenState extends State<AgendaScreen> {
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                         ),
-                        onSelected: (_) => setState(() => _view = view),
+                        onSelected: (_) => _selectView(view),
                       ),
                     ),
                 ],
@@ -367,17 +415,30 @@ class _AgendaScreenState extends State<AgendaScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            if (_view != _CalendarView.day)
+            if (widget.snapshot.isPreview && _view != _CalendarView.day)
               _ViewPreview(
                 view: _view,
                 isPreview: widget.snapshot.isPreview,
-                onDay: () => setState(() => _view = _CalendarView.day),
+                onDay: () => _selectView(_CalendarView.day),
               )
             else ...[
-              _dayStrip(),
+              if (_view == _CalendarView.day) _dayStrip(),
+              if (!widget.snapshot.isPreview &&
+                  widget.calendar != null &&
+                  !searching) ...[
+                _rangeNavigation(widget.calendar!),
+                if (_view == _CalendarView.month)
+                  _monthCalendar(widget.calendar!),
+                if (_view == _CalendarView.year)
+                  _yearCalendar(widget.calendar!),
+                if (_view == _CalendarView.week)
+                  _weekCalendar(widget.calendar!),
+              ],
               const SizedBox(height: 20),
               ClinicSectionHeader(
-                eyebrow: searching ? 'Citas por paciente' : 'Agenda del día',
+                eyebrow: searching
+                    ? 'Citas por paciente'
+                    : 'Agenda · ${_view.label}',
                 title: ready
                     ? '${widget.readStatus?.total ?? appointments.length} cita${(widget.readStatus?.total ?? appointments.length) == 1 ? '' : 's'}'
                     : 'Consultar citas',
@@ -412,7 +473,7 @@ class _AgendaScreenState extends State<AgendaScreen> {
                 for (final appointment in appointments) ...[
                   _AppointmentCard(
                     appointment: appointment,
-                    showDate: searching,
+                    showDate: searching || _view != _CalendarView.day,
                     onOpen: () {
                       if (widget.snapshot.isPreview) {
                         _showAppointment(context, appointment);
@@ -549,6 +610,258 @@ class _AgendaScreenState extends State<AgendaScreen> {
       ),
     );
   }
+
+  Widget _rangeNavigation(ClinicalAgendaCalendar value) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Row(
+      children: [
+        IconButton(
+          tooltip: 'Período anterior',
+          key: const Key('agenda-previous-range'),
+          onPressed: value.previousDate == null
+              ? null
+              : () => _selectDate(value.previousDate!),
+          icon: const Icon(Icons.chevron_left),
+        ),
+        Expanded(
+          child: Text(
+            '${clinicShortDate(value.rangeStart)} – ${clinicShortDate(value.rangeEnd)}',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: ClinicColors.navy2,
+              fontWeight: FontWeight.w700,
+              height: 1.5,
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Período siguiente',
+          key: const Key('agenda-next-range'),
+          onPressed: value.nextDate == null
+              ? null
+              : () => _selectDate(value.nextDate!),
+          icon: const Icon(Icons.chevron_right),
+        ),
+      ],
+    ),
+  );
+
+  Widget _weekCalendar(ClinicalAgendaCalendar value) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final day in value.days)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ActionChip(
+                key: ValueKey('agenda-week-${clinicDate(day.date)}'),
+                label: Text('${clinicShortDate(day.date)} · ${day.total}'),
+                onPressed: () => _navigate(day.date, _CalendarView.day),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _monthCalendar(ClinicalAgendaCalendar value) {
+    if (MediaQuery.textScalerOf(context).scale(14) > 20) {
+      return Column(
+        children: [
+          for (final day in value.days)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ClinicCard(
+                key: ValueKey('agenda-month-${clinicDate(day.date)}'),
+                onTap: () => _navigate(day.date, _CalendarView.day),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      clinicLongDate(day.date),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      '${day.total} citas',
+                      style: const TextStyle(color: ClinicColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+    final first = DateTime(_selectedDate.year, _selectedDate.month, 1);
+    final length = DateTime(_selectedDate.year, _selectedDate.month + 1, 0).day;
+    final leading = first.weekday - 1;
+    final rows = ((leading + length) / 7).ceil();
+    final counts = {
+      for (final day in value.days) clinicDate(day.date): day.total,
+    };
+    const labels = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: ClinicCard(
+        child: Column(
+          children: [
+            Row(
+              children: [
+                for (final label in labels)
+                  Expanded(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: ClinicColors.muted,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            for (var row = 0; row < rows; row++)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var col = 0; col < 7; col++)
+                    Expanded(
+                      child: Builder(
+                        builder: (context) {
+                          final number = row * 7 + col - leading + 1;
+                          if (number < 1 || number > length) {
+                            return const SizedBox(height: 62);
+                          }
+                          final day = DateTime(first.year, first.month, number),
+                              count =
+                                  counts[clinicDate(
+                                    DateTime(first.year, first.month, number),
+                                  )];
+                          final selected = DateUtils.isSameDay(
+                            day,
+                            _selectedDate,
+                          );
+                          return Semantics(
+                            button: true,
+                            selected: selected,
+                            excludeSemantics: true,
+                            onTap: () => _navigate(day, _CalendarView.day),
+                            label:
+                                '${clinicLongDate(day)}${count == null ? '' : ', $count citas'}',
+                            child: InkWell(
+                              key: ValueKey('agenda-month-${clinicDate(day)}'),
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => _navigate(day, _CalendarView.day),
+                              child: Container(
+                                constraints: const BoxConstraints(
+                                  minHeight: 62,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected ? ClinicColors.navy2 : null,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                child: Column(
+                                  children: [
+                                    Text(
+                                      '$number',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: selected
+                                            ? Colors.white
+                                            : ClinicColors.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      count == null ? '—' : '$count',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: selected
+                                            ? Colors.white70
+                                            : ClinicColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _yearCalendar(ClinicalAgendaCalendar value) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Column(
+      children: [
+        for (final month in value.months)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: ClinicCard(
+              key: ValueKey('agenda-year-${month.month.month}'),
+              onTap: () => _navigate(month.month, _CalendarView.month),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.calendar_month_outlined,
+                    color: ClinicColors.navy2,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _monthLabel(month.month),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${month.total} citas',
+                          style: const TextStyle(color: ClinicColors.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  String _monthLabel(DateTime month) {
+    const labels = [
+      'Enero',
+      'Febrero',
+      'Marzo',
+      'Abril',
+      'Mayo',
+      'Junio',
+      'Julio',
+      'Agosto',
+      'Septiembre',
+      'Octubre',
+      'Noviembre',
+      'Diciembre',
+    ];
+    return '${labels[month.month - 1]} ${month.year}';
+  }
 }
 
 String _normalize(String value) {
@@ -584,7 +897,7 @@ class _ViewPreview extends StatelessWidget {
       children: [
         ClinicStatusChip(
           label: isPreview
-              ? 'Vista previa · en preparación'
+              ? 'Vista previa · sin conexión'
               : 'Adaptación nativa pendiente',
           icon: Icons.info_outline,
         ),
@@ -595,7 +908,7 @@ class _ViewPreview extends StatelessWidget {
         ),
         const SizedBox(height: 9),
         const Text(
-          'Este calendario nativo todavía no está implementado. La selección de fecha se conserva; no se cargan ni modifican citas reales.',
+          'Esta demostración no consulta el calendario real. La selección de fecha se conserva. Iniciá sesión en la conexión clínica autorizada para usar las vistas completas.',
           style: TextStyle(color: ClinicColors.muted, height: 1.5),
         ),
         const SizedBox(height: 18),
@@ -790,12 +1103,16 @@ class ClinicAppointmentDetails extends StatelessWidget {
     this.onEdit,
     this.onEditLinkedControl,
     this.editableLinkedKinds = const {},
+    this.onAction,
+    this.executableActions = const {},
   });
   final AppointmentSummary appointment;
   final bool isPreview;
   final VoidCallback? onEdit;
   final ValueChanged<ClinicalLinkedControlDescriptor>? onEditLinkedControl;
   final Set<String> editableLinkedKinds;
+  final ValueChanged<ClinicalAppointmentAction>? onAction;
+  final Set<String> executableActions;
 
   @override
   Widget build(BuildContext context) => FractionallySizedBox(
@@ -901,6 +1218,26 @@ class ClinicAppointmentDetails extends StatelessWidget {
                     label: Text(
                       'Editar sesión de ${descriptor.scope.kind == 'camara_hiperbarica' ? 'cámara hiperbárica' : 'terapia postquirúrgica'} · ${descriptor.sourceName}',
                     ),
+                  ),
+                ),
+          if (onAction != null)
+            for (final action in appointment.actions)
+              if (action.canExecute &&
+                  executableActions.contains(action.scope.action))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: OutlinedButton.icon(
+                    key: ValueKey(
+                      'native-appointment-action-${action.scope.action}',
+                    ),
+                    onPressed: () => onAction!(action),
+                    icon: Icon(switch (action.scope.action) {
+                      'reschedule' => Icons.edit_calendar_outlined,
+                      'state' => Icons.fact_check_outlined,
+                      'cancel' => Icons.event_busy_outlined,
+                      _ => Icons.bookmark_border,
+                    }),
+                    label: Text(action.label),
                   ),
                 ),
           FilledButton(

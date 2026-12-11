@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.5.0-native-appointment-linked-control-editing",
+  "contract_version": "1.6.0-native-calendar-ranges-and-dedicated-actions",
   "reviewed_at": "2026-12-11",
   "implementation": "clinica_native_api",
   "status": "implemented_default_disabled_pending_controlled_activation",
@@ -50,6 +50,8 @@
     "error_note": "The error envelope is FLAT. Never display arbitrary server exception text, redirects, SQL errors or HTML. All responses no-store."
   },
   "routes": [
+    {"method": "GET", "path": "agenda/<appointment_id>/actions/<reschedule|state|cancel|marks>/form/", "response": ["ok", "company", "data{scope,sections,resource_id,revision,submission_key,optional:submit_confirmation}"]},
+    {"method": "POST", "path": "agenda/<appointment_id>/actions/<reschedule|state|cancel|marks>/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id,saved:true}"]},
     {"method": "GET", "path": "patients/<source_patient_id>/controls/<kind>/sessions/<session_id>/linked/form/", "response": ["ok", "company:selected", "data{scope,patient,resource_id,sections,revision,submission_key,submit_confirmation}"]},
     {"method": "POST", "path": "patients/<source_patient_id>/controls/<kind>/sessions/<session_id>/linked/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company:selected", "data{id,saved:true,outcome:draft|finalized|draft_saved,finalized,errors_need_reload,optional:field_errors/non_field_errors}"]},
     {"method": "GET", "path": "treatments/", "query": ["q<=200", "state=original choice", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta"]},
@@ -73,7 +75,7 @@
     {"method": "GET", "path": "bootstrap/", "response": ["ok", "company", "user{id,display_name}", "companies", "capabilities{patients_list,patient_detail,agenda_read,patient_create,patient_edit,agenda_create,agenda_edit,clinical_record_read,clinical_note_create,recipes_read,recipe_create,recipe_pdf,clinical_documents_read,clinical_documents_create,clinical_documents_download,clinical_manuals_read,clinical_manuals_share}"]},
     {"method": "GET", "path": "patients/", "query": ["q<=200", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta"]},
     {"method": "GET", "path": "patients/<id>/", "response": ["ok", "company", "data", "meta"]},
-    {"method": "GET", "path": "agenda/", "query": ["date=YYYY-MM-DD", "q<=200", "period=all|past|future", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta{pagination,projection,timezone,selected_date,source_company_slug,search_scope}"]},
+    {"method": "GET", "path": "agenda/", "query": ["date=YYYY-MM-DD", "optional:view=day|week|month|agenda|upcoming|year", "q<=200", "period=all|past|future", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "optional:data.calendar{days,months}", "meta{pagination,projection,timezone,selected_date,source_company_slug,search_scope,optional:view/range_start/range_end/previous_date/next_date}"]},
     {"method": "GET", "path": "agenda/<id>/", "response": ["ok", "company", "data", "meta{projection,timezone,source_company_slug}"]},
     {"method": "GET", "path": "patients/form/", "response": ["ok", "company", "data{schema_version,resource_id,revision,submission_key,sections}"]},
     {"method": "GET", "path": "patients/<id>/form/", "response": ["ok", "company", "data{schema_version,resource_id,revision,submission_key,sections}"]},
@@ -195,6 +197,23 @@
     "receipt": "Same session-locked keyed receipt and exact body/revision/scope, fresh source/account/area authorization before replay. Persist only result_id and outcome enum, never clinical errors/values. Initial response can include original safe field errors; exact replay preserves original outcome but draft_saved sets errors_need_reload:true without storing those errors.",
     "recovery": "Committed fallback keeps the visible fields readonly with an explicit draft warning. Corregir performs a NEW authorized GET/schema/grant of the actual saved draft, never a POST; no automatic finalize retry. Unknown outcomes retain the original frozen intent for explicit retry. Source revocation, suspension, timeout, company/session changes discard sensitive state and invalidate in-flight results.",
     "platforms": "Flutter native components only, existing navigation/theme and OS bridges unchanged; no Mac/iPhone compilation or production activation in this block."
+  },
+  "native_agenda_contract": {
+    "views": ["day", "week", "month", "agenda", "upcoming", "year"],
+    "compatibility": "No view query keeps the original day API path and shape. Explicit view uses the bounded range adapter; all views return at most one requested page, including year.",
+    "ranges": "Original PWA civil dates: day selected; week Monday-Sunday; month full calendar month; agenda selected through selected+30 inclusive; upcoming max(selected,today) through +60 inclusive; year January1-December31. Date/UTC overflow rejected400. Previous/next anchors come from the server, not a second business calendar in Dart.",
+    "summaries": "data.calendar.days[{date,count}] at most61 or months[{month:YYYY-MM,count}] exactly12 for year. Counts use the same authorized filters as page/total; ordinary SQL aggregation or bounded streamed original Servicios professional predicate. No patient records inside summaries, no whole-year PHI array.",
+    "search": "Nonempty q keeps the original global all-date patient search plus past/future, without silently restricting to the displayed calendar range; summaries empty and search_scope=all_dates. Otherwise search_scope=date for day or range. Page_size<=50.",
+    "authority": "Same _agenda_scope/source device callback, clinical/basic projection, card-only, readonly and original Unicode mirror eligibility before summaries/count/pagination. No catalogue initialization, writes, unrestricted source query or replacement predicate.",
+    "action_capabilities": ["agenda_reschedule", "agenda_state", "agenda_cancel", "agenda_mark_paid", "agenda_mark_courtesy"],
+    "descriptors": "Only appointment DETAIL data.actions=[{action,label,can_execute:true}] for currently authorized actions. Source authority is existing detail meta.source_company_slug, never inferred from selected company; absent descriptors do not grant access. No extra medical- or Hospital-control permission added to normal agenda actions.",
+    "action_scope": "agenda_action grant exactly {appointment_id,action:reschedule|state|cancel|marks,source_company_slug}; positive signed64 ID bound to resource_id, selected Session/company binding and original source callback. Cannot borrow an appointment_edit or another action/source receipt.",
+    "reschedule": "Original ReagendarCitaAppForm controls both start and end and original shared CRM save/sync/audit. Action-only staff need the existing reschedule permission, not general editor permission. Other appointment flags, virtual status and history preserved.",
+    "state_cancel": "Original allowed states and cancellation permission; cancel confirmation, original optional reason/note and notification handling, no physical delete. State action cannot switch to cancelled without its separate authorization.",
+    "marks": "Only original model paid/courtesy fields allowed by each independent existing permission, with original model mutual constraint. Update only those fields and original clinical sync; do not run the whole appointment save, recalculate duration, reactivate notification flags or touch invoices/payments.",
+    "notifications": "Extracted action save helpers keep original immediate web default. Native defers original configured callbacks until commit with robust handling; rollback/replay never resends. Tests simulate all external transports and do not claim delivery.",
+    "lifecycle": "Selected view/date persist in RAM across normal revalidation, with old day one-tap behavior retained. Source revocation clears source-bound records AND patient search text/period, preserving view/date and own patient directory; stale range and POST results ignored. No automatic POST retry.",
+    "remaining": "Availability/busy blocks, recurring-series capture and appointment photos are separate pending native subflows; no destructive deletion, new permissions or fiscal expansion introduced by these four actions."
   },
   "activation_requirements": [
     "Controlled review of actual active release and approved policy/schema, preserving all unpublished changes.",

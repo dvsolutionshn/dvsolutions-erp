@@ -34,6 +34,8 @@ documents = SimpleLazyObject(lambda: import_module("clinica_native_api.documents
 treatments = SimpleLazyObject(lambda: import_module("clinica_native_api.treatments"))
 controls = SimpleLazyObject(lambda: import_module("clinica_native_api.controls"))
 linked_controls = SimpleLazyObject(lambda: import_module("clinica_native_api.linked_controls"))
+agenda_reads = SimpleLazyObject(lambda: import_module("clinica_native_api.agenda_reads"))
+agenda_actions = SimpleLazyObject(lambda: import_module("clinica_native_api.agenda_actions"))
 
 
 logger = logging.getLogger(__name__)
@@ -248,7 +250,8 @@ def bootstrap(request):
         "capabilities": {**queries.capabilities(request.user, empresa),
                          **history_reads.capabilities(request), **history_reads.therapy_capabilities(request), **_write_permissions(request),
                          **recipes.permissions(request), **documents.permissions(request),
-                         **treatments.permissions(request), **controls.permissions(request), **linked_controls.permissions(request)},
+                         **treatments.permissions(request), **controls.permissions(request), **linked_controls.permissions(request),
+                         **agenda_actions.permissions(request)},
     }
 
 
@@ -307,10 +310,15 @@ def agenda(request):
     period = request.GET.get("period", "all")
     if period not in {"all", "past", "future"}:
         raise ValueError("Invalid period")
-    result = queries.agenda_list(
+    view = request.GET.get("view")
+    if view is not None and (len(request.GET.getlist("view")) != 1 or view not in {"day", "week", "month", "agenda", "upcoming", "year"}):
+        raise ValueError("Invalid calendar view")
+    reader = queries.agenda_list if view is None else agenda_reads.listing
+    result = reader(
         request, request.empresa_erp, selected, _query(request), period,
         _int_parameter(request, "page", 1, 9999),
         _int_parameter(request, "page_size", 25, 50),
+        **({"view": view} if view is not None else {}),
     )
     return {"company": _company(request.empresa_erp), **result}
 
@@ -323,7 +331,19 @@ def appointment(request, appointment_id):
     result["data"]["can_edit"] = bool(getattr(settings, "CLINICA_NATIVE_WRITES_ENABLED", False)
                                            and appointment_writes.can_edit(request, appointment_id))
     result["data"]["linked_controls"] = linked_controls.by_appointment(request, appointment_id)
+    result["data"]["actions"] = agenda_actions.descriptor(request, appointment_id)
     return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET", writing=True)
+def agenda_action_form(request, appointment_id, action):
+    return {"company": _company(request.empresa_erp), "data": agenda_actions.prepare(request, appointment_id, action)}
+
+
+@endpoint("POST", writing=True)
+def agenda_action_save(request, appointment_id, action):
+    return {"company": _company(request.empresa_erp),
+            "data": agenda_actions.submit(request, _write_payload(request), appointment_id, action)}
 
 
 @endpoint("GET", writing=True)

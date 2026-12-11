@@ -1,0 +1,64 @@
+{
+  "reviewed_at": "2026-12-11",
+  "baseline_commit": "3a1b31a73127eae6d952ab2c668f4e055a409f48",
+  "scope": {
+    "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+    "native_calendar": ["day", "week", "month", "agenda", "upcoming", "year"],
+    "dedicated_actions": ["reschedule", "state", "cancel", "marks"],
+    "shared_backend_change": "Extract only original CRM action saves into helpers. Original web forms, defaults, permissions, fields, messages, redirects and immediate notifications are unchanged; native calls defer original notifications until transaction commit.",
+    "web_templates_css_js_billing_models_migrations_roles_accounts_or_platform_bridges_changed": false,
+    "production_activation_or_deployment": false,
+    "real_patient_account_device_or_message_used": false
+  },
+  "backend_validation": {
+    "native_api_suite": {"executed": 347, "passed": 347, "skipped": 0, "command": "python -m django test clinica_native_api --settings=config.settings_native_api_test --noinput"},
+    "new_tests_included_in_total": {"calendar_reads": 13, "dedicated_actions": 17, "transport_and_scoped_receipts": 8},
+    "real_policy_synthetic_http": {"executed": 3, "passed": 3, "settings": "config.settings_native_device_qa", "module": "clinica_native_api.agenda_integration_cases", "note": "Existing private reviewed device-policy QA overlay; API modules and extracted crm/views.py helpers mechanically synchronized. No private Core/config/model dependencies published."},
+    "original_mobile_rescheduling": {"executed": 20, "passed": 20, "module": "crm.test_mobile_rescheduling"},
+    "original_virtual_appointments": {"executed": 20, "passed": 19, "errors": 1, "module": "crm.test_citas_virtuales", "known_baseline_error": "VirtualAppointmentSchemaIntegrationTests.test_reviewed_schema_helper_accepts_real_migrated_tables_idempotently: historical SchemaSafetyError in deploy/virtual_appointments_schema.py validate_plan, already independently reproduced on clean 0943a938 and documented in validation_writes_report.json. The schema updater and this test were not modified or suppressed."},
+    "checks": {"django": "No issues", "makemigrations_check_dry_run": "No changes detected"},
+    "isolation": "Synthetic in-memory SQLite; LocMem mail/cache, outgoing sockets blocked by NoNetworkRunner; original message transports mocked. No production database, credentials, patient files or real notification sends."
+  },
+  "flutter_validation": {
+    "suite": {"executed": 255, "passed": 255, "command": "flutter --suppress-analytics test --reporter compact"},
+    "breakdown": {"existing_tests": 229, "new_backend_contract_tests": 15, "new_calendar_and_action_widgets": 11},
+    "analyze": "No issues found",
+    "responsive": {
+      "unique_pngs": 88,
+      "matrix": "11 scenes (six calendar views, four action forms, cancellation confirmation) x four companies x 320/390 widths; separate 320px text-scale2 widgets cover year tiles and action forms.",
+      "root_sampled_visual_review": ["320-luque_aestetic-calendar-year-synthetic.png", "320-serviciosmedicos-calendar-month-synthetic.png", "390-medical_spa-action-cancel-confirmation-synthetic.png", "390-hospital_mia-action-reschedule-synthetic.png"],
+      "note": "Native component rendering with synthetic wire responses and simulated saves only. Not a physical iPhone test or a pixel-identical PWA certification."
+    }
+  },
+  "verified_behaviors": [
+    "Original inclusive civil-date ranges and navigation; no local-to-UTC date shift, date/view retained across revalidation; name search remains all-date with past/future filters",
+    "One bounded appointment page per response, at most61 day or12 month counts; year never returns all patient records. Aggregates use the same authorized query and reduced projection as the item page",
+    "Servicios Medicos preserves the original Unicode professional/responsible predicate before totals, pagination and counts; streaming retains only the requested page and bounded counters",
+    "Default GET agenda without view retains the previous contract; explicit view is validated exactly once, unknown/duplicate values and unsafe date boundaries return400",
+    "Action-only users do not gain the general appointment editor; paid/courtesy fields are individually authorized and use the existing model constraint",
+    "Reschedule reuses original start/end validation, duration, clinical synchronization and notes; invalid input, conflicts and synchronization errors roll back without sending notifications",
+    "Cancellation preserves the record and history, requires its original permission and visible confirmation; no physical delete route was introduced",
+    "Exact appointment/action/source grant scope, fresh permission checks before replay, no duplicate save on retry, no clinical body in the stored receipt",
+    "Source-bound revocation clears only source reads/forms and the patient-name search, without automatic reload or loss of unrelated selected-company patient access",
+    "Original virtual/paid/courtesy and linked-control data remain intact; no fiscal or invoice operation is called"
+  ],
+  "platforms": {
+    "android_debug": {
+      "compiled": true,
+      "variant": "debug/default-live-disabled",
+      "artifact_sha256": "360bdda8ff190fd2159be5824c7edfc33e50af0ce220629dad17ffad4913af07",
+      "artifact_bytes": 161339348,
+      "artifact_committed_or_distributed": false,
+      "physical_device_tested": false,
+      "build_environment_note": "Initial Flutter build interrupted by temporary loss of local F drive; source returned intact and was backed up on C. A second attempt hit the interrupted daemon cache lock. Final build succeeded with gradlew app:assembleDebug --no-daemon --project-cache-dir in a fresh C temporary directory, retaining the original source, debug variant and Flutter target platforms. No cache deletion, disk repair, SDK changes or system configuration changes."
+    },
+    "ios": "Mac/Xcode, signing, distribution and physical iPhone validation remain deferred by the user; no installed-iPhone or App Store completion claim."
+  },
+  "remaining": [
+    "Availability/blocks with impacted-appointment confirmation, appointment series and appointment photos are not introduced by this block.",
+    "Patient registration/preconsultation links, specialized evaluation/tricopigmentation forms, native inventory/products, purchases/providers and authorized configuration still require their own completed blocks.",
+    "The user excluded invoicing from this work. Existing PWA/web invoicing remains unchanged; this does not claim native invoicing parity.",
+    "Exact Unicode mirror counts require scanning authorized candidates; PostgreSQL server-side cursors remain a deployment prerequisite. Synthetic SQLite tests do not certify production PostgreSQL concurrency or device performance.",
+    "API and writes remain disabled by default; publishing this feature branch does not activate the server or release a native app."
+  ]
+}

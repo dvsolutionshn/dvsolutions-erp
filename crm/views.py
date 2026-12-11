@@ -3253,12 +3253,8 @@ def _redirect_agenda_accion(request, empresa):
     return redirect(f"{destino}?{urlencode({'vista': vista, 'fecha': fecha})}")
 
 
-@login_required
-@require_POST
-def cancelar_cita_whatsapp(request, empresa_slug, cita_id):
-    empresa = _empresa_desde_slug(empresa_slug)
-    cita = get_object_or_404(CitaCliente.objects.select_related("paciente", "cliente", "servicio_clinico", "profesional_salud"), empresa=empresa, id=cita_id)
-    motivo = (request.POST.get("motivo") or "").strip()
+def _guardar_cancelacion_cita(request, cita, motivo, *, defer_notifications=False):
+    """Original cancellation save; native callers defer only its notification."""
     nota = f"Cita cancelada desde agenda el {timezone.localtime(timezone.now()):%d/%m/%Y %I:%M %p}."
     if motivo:
         nota = f"{nota} Motivo: {motivo}"
@@ -3267,18 +3263,32 @@ def cancelar_cita_whatsapp(request, empresa_slug, cita_id):
     cita.save(update_fields=["estado", "observacion"])
     cita.notificaciones_whatsapp.filter(estado__in=["pendiente", "error"]).update(estado="omitido")
     _sincronizar_cita_clinica(cita)
-    try:
-        _enviar_aviso_cita_whatsapp(cita, aviso="cita cancelada")
-        messages.success(request, "Cita cancelada y aviso enviado por WhatsApp.")
-    except WhatsAppAPIError as exc:
-        messages.warning(request, f"Cita cancelada, pero no se pudo enviar WhatsApp: {exc}")
+    def notify():
+        try:
+            _enviar_aviso_cita_whatsapp(cita, aviso="cita cancelada")
+            messages.success(request, "Cita cancelada y aviso enviado por WhatsApp.")
+        except WhatsAppAPIError as exc:
+            messages.warning(request, f"Cita cancelada, pero no se pudo enviar WhatsApp: {exc}")
+    if defer_notifications:
+        transaction.on_commit(notify, robust=True)
+    else:
+        notify()
+    return cita
+
+
+@login_required
+@require_POST
+def cancelar_cita_whatsapp(request, empresa_slug, cita_id):
+    empresa = _empresa_desde_slug(empresa_slug)
+    cita = get_object_or_404(CitaCliente.objects.select_related("paciente", "cliente", "servicio_clinico", "profesional_salud"), empresa=empresa, id=cita_id)
+    motivo = (request.POST.get("motivo") or "").strip()
+    _guardar_cancelacion_cita(request, cita, motivo)
     return _redirect_agenda_accion(request, empresa)
 
 
 @login_required
 @require_POST
 def reagendar_cita_whatsapp(request, empresa_slug, cita_id):
-    from contextlib import nullcontext
     from .mobile_rescheduling import EMPRESAS_REAGENDADO_APP, ReagendarCitaAppForm
 
     empresa = _empresa_desde_slug(empresa_slug)
@@ -3303,7 +3313,6 @@ def reagendar_cita_whatsapp(request, empresa_slug, cita_id):
             nueva_fecha_raw = f"{fecha_form}T{hora_num:02d}:{minuto_num:02d}"
         except (TypeError, ValueError):
             nueva_fecha_raw = ""
-    campos_actualizados = ["fecha_hora", "estado", "observacion"]
     if reagendado_app:
         datos = request.POST.copy()
         datos["nueva_fecha_hora"] = nueva_fecha_raw or ""
@@ -3316,9 +3325,6 @@ def reagendar_cita_whatsapp(request, empresa_slug, cita_id):
             fecha_original = timezone.localtime(cita.fecha_hora).date().isoformat()
             return redirect(f"{destino}?vista=dia&fecha={fecha_original}&app=agenda#agenda-app")
         nueva_fecha = form.cleaned_data["nueva_fecha_hora"]
-        cita.cirugia_fin_estimada = form.cleaned_data["nueva_fecha_hora_fin"]
-        cita.duracion_minutos = form.cleaned_data["duracion_minutos"]
-        campos_actualizados.extend(["cirugia_fin_estimada", "duracion_minutos"])
     else:
         # Keep the existing web and other-company request contract unchanged.
         nueva_fecha = parse_datetime(nueva_fecha_raw or "")
@@ -3327,6 +3333,26 @@ def reagendar_cita_whatsapp(request, empresa_slug, cita_id):
             return _redirect_agenda_accion(request, empresa)
         if timezone.is_naive(nueva_fecha):
             nueva_fecha = timezone.make_aware(nueva_fecha, timezone.get_current_timezone())
+    _guardar_reagendado_cita(request, cita, nueva_fecha,
+        nuevo_fin=form.cleaned_data["nueva_fecha_hora_fin"] if reagendado_app else None,
+        duracion_minutos=form.cleaned_data["duracion_minutos"] if reagendado_app else None,
+        fin_anterior=form.fin_anterior if reagendado_app else None, atomic=reagendado_app)
+    local = timezone.localtime(cita.fecha_hora)
+    vista = "agenda_mobile" if request.POST.get("return_to") == "mobile" else "agenda_citas"
+    return redirect(f"{reverse(vista, args=[empresa.slug])}?vista=dia&fecha={local.date().isoformat()}")
+
+
+def _guardar_reagendado_cita(request, cita, nueva_fecha, *, nuevo_fin=None,
+                              duracion_minutos=None, fin_anterior=None, atomic=False,
+                              defer_notifications=False):
+    """Share the original interval save without rebuilding its form rules."""
+    from contextlib import nullcontext
+
+    campos_actualizados = ["fecha_hora", "estado", "observacion"]
+    if fin_anterior is not None:
+        cita.cirugia_fin_estimada = nuevo_fin
+        cita.duracion_minutos = duracion_minutos
+        campos_actualizados.extend(["cirugia_fin_estimada", "duracion_minutos"])
     fecha_anterior = timezone.localtime(cita.fecha_hora)
     cita.fecha_hora = nueva_fecha
     cita.estado = "confirmada" if cita.estado == "cancelada" else cita.estado
@@ -3334,24 +3360,38 @@ def reagendar_cita_whatsapp(request, empresa_slug, cita_id):
         f"Cita reagendada desde agenda el {timezone.localtime(timezone.now()):%d/%m/%Y %I:%M %p}. "
         f"Antes: {fecha_anterior:%d/%m/%Y %I:%M %p}. Nueva: {timezone.localtime(nueva_fecha):%d/%m/%Y %I:%M %p}."
     )
-    if reagendado_app:
+    if fin_anterior is not None:
         nota = (
-            f"{nota} Fin anterior: {timezone.localtime(form.fin_anterior):%d/%m/%Y %I:%M %p}. "
+            f"{nota} Fin anterior: {timezone.localtime(fin_anterior):%d/%m/%Y %I:%M %p}. "
             f"Nuevo fin: {timezone.localtime(cita.cirugia_fin_estimada):%d/%m/%Y %I:%M %p}."
         )
     cita.observacion = f"{cita.observacion}\n{nota}".strip() if cita.observacion else nota
-    with (transaction.atomic() if reagendado_app else nullcontext()):
+    with (transaction.atomic() if atomic else nullcontext()):
         cita.save(update_fields=campos_actualizados)
         _sincronizar_cita_clinica(cita)
-    programar_notificaciones_cita(cita)
-    try:
-        _enviar_aviso_cita_whatsapp(cita, aviso="cita reagendada")
-        messages.success(request, "Cita reagendada y aviso enviado por WhatsApp.")
-    except WhatsAppAPIError as exc:
-        messages.warning(request, f"Cita reagendada, pero no se pudo enviar WhatsApp: {exc}")
-    local = timezone.localtime(cita.fecha_hora)
-    vista = "agenda_mobile" if request.POST.get("return_to") == "mobile" else "agenda_citas"
-    return redirect(f"{reverse(vista, args=[empresa.slug])}?vista=dia&fecha={local.date().isoformat()}")
+    def notify():
+        programar_notificaciones_cita(cita)
+        try:
+            _enviar_aviso_cita_whatsapp(cita, aviso="cita reagendada")
+            messages.success(request, "Cita reagendada y aviso enviado por WhatsApp.")
+        except WhatsAppAPIError as exc:
+            messages.warning(request, f"Cita reagendada, pero no se pudo enviar WhatsApp: {exc}")
+    if defer_notifications:
+        transaction.on_commit(notify, robust=True)
+    else:
+        notify()
+    return cita
+
+
+def _guardar_estado_cita(cita, estado, *, defer_notifications=False):
+    cita.estado = estado
+    cita.save(update_fields=["estado"])
+    _sincronizar_cita_clinica(cita)
+    if defer_notifications:
+        transaction.on_commit(lambda: programar_notificaciones_cita(cita), robust=True)
+    else:
+        programar_notificaciones_cita(cita)
+    return cita
 
 
 @login_required
@@ -3366,10 +3406,7 @@ def actualizar_estado_cita(request, empresa_slug, cita_id):
     if estado not in estados_validos:
         messages.error(request, "El estado solicitado no es válido.")
     else:
-        cita.estado = estado
-        cita.save(update_fields=["estado"])
-        _sincronizar_cita_clinica(cita)
-        programar_notificaciones_cita(cita)
+        _guardar_estado_cita(cita, estado)
         messages.success(request, f"Cita marcada como {cita.get_estado_display()}.")
     regreso_movil = request.POST.get("return_to") == "mobile"
     vista = request.POST.get("vista", "dia" if regreso_movil else "mes")

@@ -18,6 +18,7 @@ class ClinicalFormController extends ChangeNotifier {
     this.documentCategory,
     this.controlScope,
     this.linkedScope,
+    this.appointmentScope,
   }) {
     _scope = session.generation;
     _sourceScope = session.sourceGeneration;
@@ -32,6 +33,7 @@ class ClinicalFormController extends ChangeNotifier {
   final String? documentCategory;
   final ClinicalControlScope? controlScope;
   final ClinicalLinkedControlScope? linkedScope;
+  final ClinicalAppointmentActionScope? appointmentScope;
   late final int _scope;
   late final int _sourceScope;
   int _request = 0;
@@ -59,6 +61,7 @@ class ClinicalFormController extends ChangeNotifier {
       session.generation == _scope &&
       (!{
             ClinicalFormResource.appointment,
+            ClinicalFormResource.appointmentAction,
             ClinicalFormResource.linkedControlSession,
           }.contains(resource) ||
           session.sourceGeneration == _sourceScope);
@@ -79,6 +82,13 @@ class ClinicalFormController extends ChangeNotifier {
         id == null ? caps.patientCreate : caps.patientEdit,
       ClinicalFormResource.appointment =>
         id == null ? caps.agendaCreate : caps.agendaEdit,
+      ClinicalFormResource.appointmentAction =>
+        appointmentScope != null &&
+            id == appointmentScope!.appointmentId &&
+            (appointmentScope!.action == 'marks'
+                ? caps.allows('agenda_mark_paid') ||
+                      caps.allows('agenda_mark_courtesy')
+                : caps.allows('agenda_${appointmentScope!.action}')),
       ClinicalFormResource.note =>
         noteScope != null &&
             (id == null
@@ -160,6 +170,7 @@ class ClinicalFormController extends ChangeNotifier {
         documentCategory: documentCategory,
         controlScope: controlScope,
         linkedScope: linkedScope,
+        appointmentScope: appointmentScope,
         date: resource == ClinicalFormResource.appointment && id == null
             ? clinicDate(session.selectedDate)
             : null,

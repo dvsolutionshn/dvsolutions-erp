@@ -161,13 +161,16 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
   late final ClinicalReadController<AppointmentSummary> _agenda;
   ClinicSection _section = ClinicSection.home;
   late DateTime _date;
+  late String _agendaView;
   bool _openingLinkedControl = false;
+  bool _openingAppointmentAction = false;
   ClinicalSessionController get _session => widget.session;
 
   @override
   void initState() {
     super.initState();
     _date = _session.selectedDate;
+    _agendaView = _session.selectedAgendaView;
     _section = _session.selectedSection;
     final capabilities = _session.bootstrap!.capabilities;
     if ((_section == ClinicSection.patients && !capabilities.patientsList) ||
@@ -183,6 +186,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       _session,
       (query, date, period, page) => _session.api.agenda(
         date: date,
+        view: _agendaView,
         query: query,
         period: period,
         page: page,
@@ -394,6 +398,14 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           Navigator.pop(context);
           unawaited(_linkedControl(descriptor));
         },
+        executableActions: {
+          for (final action in item.actions)
+            if (_canAppointmentAction(action)) action.scope.action,
+        },
+        onAction: (action) {
+          Navigator.pop(context);
+          unawaited(_appointmentAction(action));
+        },
         onEdit: item.canEdit && _session.bootstrap!.capabilities.agendaEdit
             ? () {
                 Navigator.pop(context);
@@ -428,6 +440,53 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       }
     } finally {
       _openingLinkedControl = false;
+    }
+  }
+
+  bool _canAppointmentAction(ClinicalAppointmentAction action) {
+    if (!_session.ready || !action.canExecute) return false;
+    final caps = _session.bootstrap!.capabilities;
+    return action.scope.action == 'marks'
+        ? caps.allows('agenda_mark_paid') || caps.allows('agenda_mark_courtesy')
+        : caps.allows('agenda_${action.scope.action}');
+  }
+
+  Future<void> _appointmentAction(ClinicalAppointmentAction action) async {
+    if (!mounted ||
+        _openingAppointmentAction ||
+        !_canAppointmentAction(action)) {
+      return;
+    }
+    if (_session.saveWarning?.resource ==
+        ClinicalFormResource.appointmentAction) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Primero revisá el guardado anterior.')),
+      );
+      return;
+    }
+    _openingAppointmentAction = true;
+    final generation = _session.generation, source = _session.sourceGeneration;
+    try {
+      await showClinicalForm(
+        context,
+        session: _session,
+        resource: ClinicalFormResource.appointmentAction,
+        id: action.scope.appointmentId,
+        appointmentScope: action.scope,
+        sourceCompanyName: clinicCompanies
+            .firstWhere(
+              (company) => company.slug == action.scope.sourceCompanySlug,
+            )
+            .name,
+      );
+      if (mounted &&
+          _session.ready &&
+          generation == _session.generation &&
+          source == _session.sourceGeneration) {
+        _agenda.refresh();
+      }
+    } finally {
+      _openingAppointmentAction = false;
     }
   }
 
@@ -696,6 +755,22 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           readStatus: _status(_agenda),
           initialQuery: _agenda.query,
           initialPeriod: _agenda.period,
+          initialView: _agendaView,
+          calendar: _agenda.data?.calendar,
+          onViewChanged: (view) {
+            setState(() => _agendaView = view);
+            _session.selectedAgendaView = view;
+            _agenda.refresh();
+          },
+          onCalendarChanged: (selection) {
+            setState(() {
+              _date = selection.date;
+              _agendaView = selection.view;
+            });
+            _session.selectedDate = selection.date;
+            _session.selectedAgendaView = selection.view;
+            _agenda.selectDate(selection.date);
+          },
           onSearch: _agenda.search,
           onPeriod: _agenda.selectPeriod,
           onOpenAppointment: _appointment,
@@ -763,12 +838,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                   children: [
                     Expanded(
                       child: Text(
-                        capabilities.patientCreate ||
-                                capabilities.patientEdit ||
-                                capabilities.agendaCreate ||
-                                capabilities.agendaEdit
-                            ? 'CONEXIÓN CLÍNICA · PACIENTES Y CITAS'
-                            : 'CONEXIÓN CLÍNICA · SÓLO CONSULTA',
+                        'CONEXIÓN CLÍNICA · ACCESO AUTORIZADO',
                         style: const TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
@@ -792,6 +862,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                               bootstrap.company.slug ||
                           (!{
                                 ClinicalFormResource.appointment,
+                                ClinicalFormResource.appointmentAction,
                                 ClinicalFormResource.linkedControlSession,
                               }.contains(_session.saveWarning!.resource)
                               ? !capabilities.patientsList
@@ -800,6 +871,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                       : () => _open(
                           !{
                                 ClinicalFormResource.appointment,
+                                ClinicalFormResource.appointmentAction,
                                 ClinicalFormResource.linkedControlSession,
                               }.contains(_session.saveWarning!.resource)
                               ? ClinicSection.patients

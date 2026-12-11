@@ -27,6 +27,7 @@ class ClinicalSessionController extends ChangeNotifier {
   // Calendar preference only, retained while PHI is discarded on suspension.
   late DateTime selectedDate;
   ClinicSection selectedSection = ClinicSection.home;
+  String selectedAgendaView = 'day';
   ClinicalSessionPhase phase = ClinicalSessionPhase.signedOut;
   ClinicalBootstrap? bootstrap;
   ClinicalFailure? failure;
@@ -271,6 +272,7 @@ class ClinicalSessionController extends ChangeNotifier {
   void invalidateSource(ClinicalFailure failure) {
     if ({
       ClinicalFormResource.appointment,
+      ClinicalFormResource.appointmentAction,
       ClinicalFormResource.linkedControlSession,
     }.contains(_pendingSave?.resource)) {
       _interruptNativeSave();
@@ -374,15 +376,15 @@ class ClinicalReadController<T> extends ChangeNotifier {
 
   void _onSession() {
     final scopeChanged = session.generation != _scope;
-    if (scopeChanged ||
-        !session.ready ||
-        (sourceScoped && session.sourceGeneration != _sourceScope)) {
+    final sourceChanged =
+        sourceScoped && session.sourceGeneration != _sourceScope;
+    if (scopeChanged || !session.ready || sourceChanged) {
       _scope = session.generation;
       _sourceScope = session.sourceGeneration;
       _request++;
       _debounce?.cancel();
       data = null;
-      if (!session.ready || scopeChanged) {
+      if (!session.ready || scopeChanged || sourceChanged) {
         query = '';
         period = 'all';
       }

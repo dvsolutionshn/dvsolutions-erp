@@ -1,6 +1,7 @@
 enum ClinicalFormResource {
   patient('patients', 'paciente'),
   appointment('agenda', 'cita'),
+  appointmentAction('agenda', 'acción de cita'),
   note('notes', 'nota clínica'),
   recipe('recipes', 'receta'),
   document('documents', 'documento clínico'),
@@ -46,6 +47,28 @@ class ClinicalControlScope {
   final String patientId, kind;
   final String? programId, sessionId;
   final int? phase, number;
+}
+
+const clinicalAppointmentActions = {'reschedule', 'state', 'cancel', 'marks'};
+
+class ClinicalAppointmentActionScope {
+  const ClinicalAppointmentActionScope({
+    required this.appointmentId,
+    required this.action,
+    required this.sourceCompanySlug,
+  });
+  final String appointmentId, action, sourceCompanySlug;
+}
+
+class ClinicalAppointmentAction {
+  const ClinicalAppointmentAction({
+    required this.scope,
+    required this.label,
+    required this.canExecute,
+  });
+  final ClinicalAppointmentActionScope scope;
+  final String label;
+  final bool canExecute;
 }
 
 /// Server-authorized identity of one existing Hospital appointment control.
@@ -174,6 +197,7 @@ class ClinicalFormDefinition {
     this.documentCategory,
     this.controlScope,
     this.linkedScope,
+    this.appointmentScope,
   });
   final ClinicalFormResource resource;
   final String? id;
@@ -190,6 +214,7 @@ class ClinicalFormDefinition {
   final String? documentCategory;
   final ClinicalControlScope? controlScope;
   final ClinicalLinkedControlScope? linkedScope;
+  final ClinicalAppointmentActionScope? appointmentScope;
   Iterable<ClinicalFormField> get fields =>
       sections.expand((section) => section.fields);
 }
