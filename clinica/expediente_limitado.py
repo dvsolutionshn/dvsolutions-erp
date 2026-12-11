@@ -118,7 +118,17 @@ def consultar_seccion(request, empresa_slug, paciente_id, tipo):
         ]
     elif tipo == "terapias":
         historias = HistoriaClinicaEspecialidad.objects.filter(empresa=empresa, paciente=paciente, tipo=tipo)
-        contexto["notas"] = notas_historia_app(historias.select_related("profesional", "creado_por", "actualizado_por"))
+        registros = list(historias.select_related("profesional", "creado_por", "actualizado_por"))
+        notas = notas_historia_app(registros)
+        puede_planes = request.user.tiene_permiso_erp("puede_ver_planes_tratamiento", empresa)
+        for historia, nota in zip(registros, notas):
+            plan_visible = puede_planes and isinstance(historia.datos_especialidad, dict) and historia.datos_especialidad.get("_plan_compartido") is True
+            nota["campos"] = [
+                campo for campo in nota["campos"]
+                if campo["label"] != "Enfermedad actual"
+                and (campo["label"] != "Plan de tratamiento" or plan_visible)
+            ]
+        contexto["notas"] = notas
     else:
         Programa, Sesion = (
             (ProgramaCamaraHiperbarica, SesionCamaraHiperbarica)

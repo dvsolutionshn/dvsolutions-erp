@@ -3187,13 +3187,17 @@ def historias_especialidad(request, empresa_slug, paciente_id):
 @login_required
 @clinical_workflow_view
 def planes_tratamiento_paciente(request, empresa_slug, paciente_id):
+    from .specialty_plans import puede_consultar_planes, reunir_planes_lectura
+
     empresa = _empresa_desde_slug(empresa_slug)
+    if not request.user.puede_acceder_empresa(empresa):
+        raise PermissionDenied("No tiene acceso a esta empresa.")
     modo_app = es_planes_app(request, empresa)
     limitado = datos_paciente_limitados(request.user, empresa)
-    puede_ver_planes = not limitado or request.user.tiene_permiso_erp("puede_ver_planes_tratamiento", empresa)
+    puede_ver_planes = puede_consultar_planes(request.user, empresa)
     if modo_app:
         autorizar_planes_app(request, empresa, paciente_id)
-    elif limitado and request.method != "POST" and (
+    elif request.method != "POST" and (
         request.method not in {"GET", "HEAD"}
         or not puede_ver_planes
     ):
@@ -3229,12 +3233,14 @@ def planes_tratamiento_paciente(request, empresa_slug, paciente_id):
             return render_plan_form_app(request, empresa, paciente, form)
     if modo_app:
         return listar_planes_app(request, empresa, paciente)
-    planes = paciente.planes_tratamiento.select_related(
+    planes = paciente.planes_tratamiento.filter(empresa=empresa).select_related(
         "profesional",
         "creado_por",
     ).order_by("-fecha_creacion", "-id")
-    if limitado:
-        planes = planes.filter(empresa=empresa) if puede_ver_planes else planes.none()
+    planes = (
+        reunir_planes_lectura(planes, empresa, paciente, request.user)
+        if puede_ver_planes else []
+    )
     return render(
         request,
         "clinica/planes_tratamiento_paciente.html",
@@ -3477,7 +3483,11 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
         if historia.tipo in {"enfermeria", "terapias", "camara_hiperbarica"}:
             historia.observaciones = texto
         else:
+            from .specialty_plans import actualizar_plan_compartido
+
+            plan_anterior = historia.plan_tratamiento
             historia.plan_tratamiento = texto
+            actualizar_plan_compartido(historia, plan_anterior=plan_anterior)
         asignar_autoria_clinica(historia, empresa, request.user)
         try:
             historia.save()
@@ -3535,6 +3545,8 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
                 tipo="evaluacion_integral",
                 profesional=profesional_usuario,
                 fecha_atencion=evaluacion_form.cleaned_data["fecha_atencion"],
+                historia_enfermedad_actual=evaluacion_form.cleaned_data.get("historia_enfermedad_actual", ""),
+                plan_tratamiento=evaluacion_form.cleaned_data.get("plan_tratamiento", ""),
                 signos_vitales="\n".join(examen_resumen),
                 examen_fisico=evaluacion_form.cleaned_data.get("examen_fisico", ""),
                 evaluacion_clinica="\n".join(funciones_resumen),
@@ -3543,6 +3555,8 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
                 creado_por=request.user,
                 actualizado_por=request.user,
             )
+            from .specialty_plans import actualizar_plan_compartido
+            actualizar_plan_compartido(historia, nuevo=True)
             historia.save()
             if seccion_formulario == "funciones_organicas":
                 mensaje = "Funciones orgánicas guardadas correctamente."
@@ -3576,6 +3590,8 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
                 tipo="tricopigmentacion",
                 profesional=profesional_usuario,
                 fecha_atencion=tricopigmentacion_form.cleaned_data["fecha_atencion"],
+                historia_enfermedad_actual=tricopigmentacion_form.cleaned_data.get("historia_enfermedad_actual", ""),
+                plan_tratamiento=tricopigmentacion_form.cleaned_data.get("plan_tratamiento", ""),
                 evaluacion_clinica=tricopigmentacion_form.cleaned_data.get("evaluacion", ""),
                 procedimiento=tricopigmentacion_form.cleaned_data.get("procedimiento", ""),
                 indicaciones=tricopigmentacion_form.cleaned_data.get("indicaciones", ""),
@@ -3585,6 +3601,8 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
                 creado_por=request.user,
                 actualizado_por=request.user,
             )
+            from .specialty_plans import actualizar_plan_compartido
+            actualizar_plan_compartido(historia, nuevo=True)
             historia.save()
             messages.success(request, "Control de tricopigmentación guardado correctamente.")
             if formulario_especial_app:
@@ -4248,8 +4266,10 @@ def agregar_sesion_terapia_postquirurgica(request, empresa_slug, paciente_id):
 @transaction.atomic
 def crear_historia_especialidad(request, empresa_slug, paciente_id, tipo):
     from .mobile_clinical_read_scope import validar_historias_lectura_app
+    from .specialty_followup_panels import es_seguimiento_control, validar_seguimiento_control, url_tablero_seguimiento
 
     empresa = _empresa_desde_slug(empresa_slug)
+    seguimiento_control = es_seguimiento_control(request, tipo)
     if es_historias_app(request, empresa) and tipo in {"evaluacion_integral", "tricopigmentacion"}:
         autorizar_pacientes_app(request, empresa, "puede_crear_historia_clinica", "puede_expediente_clinico")
         autorizar_historia_especial_app(request, empresa)
@@ -4257,15 +4277,17 @@ def crear_historia_especialidad(request, empresa_slug, paciente_id, tipo):
             raise PermissionDenied("Registre esta sección desde su formulario móvil autorizado.")
         paciente = get_object_or_404(Paciente, id=paciente_id, empresa=empresa)
         return respuesta_pacientes_app(request, empresa, redirect(url_historia_especial_app(empresa, paciente, tipo)))
-    if es_historias_app(request, empresa) and tipo in {"camara_hiperbarica", "terapias_postquirurgicas"}:
+    if es_historias_app(request, empresa) and tipo in {"camara_hiperbarica", "terapias_postquirurgicas"} and not seguimiento_control:
         autorizar_control_app(request, empresa, tipo, tablero=True)
     else:
-        autorizar_historias_app(request, empresa, tipo)
+        autorizar_historias_app(request, empresa, tipo, seguimiento=seguimiento_control)
     _requiere_interfaz_clinica(empresa)
     paciente = get_object_or_404(Paciente, id=paciente_id, empresa=empresa)
     if request.method == "POST":
         Paciente.objects.select_for_update().only("pk").get(pk=paciente.pk, empresa=empresa)
-    if es_historias_app(request, empresa) and tipo in {"camara_hiperbarica", "terapias_postquirurgicas"}:
+    if seguimiento_control:
+        validar_seguimiento_control(request, empresa, paciente, tipo)
+    elif es_historias_app(request, empresa) and tipo in {"camara_hiperbarica", "terapias_postquirurgicas"}:
         validar_seleccion_control_app(request, empresa, paciente, tipo, tablero=True)
     acceso_granular = bool(rol_clinico_granular(request.user, empresa))
     puede_ver_historia = request.user.tiene_permiso_erp(
@@ -4283,8 +4305,10 @@ def crear_historia_especialidad(request, empresa_slug, paciente_id, tipo):
             "clinica_historial_clinico_consolidado",
             args=[empresa.slug, paciente.id],
         )
-        return redirect(f"{destino}#{ancla}")
-    if tipo == "camara_hiperbarica":
+        if tipo == "evaluacion_integral":
+            return redirect(f"{destino}?seccion=especialidad&tipo=evaluacion_integral#{ancla}")
+        return redirect(f"{destino}?seccion=tricopigmentacion#{ancla}")
+    if tipo == "camara_hiperbarica" and not seguimiento_control:
         programas = list(
             ProgramaCamaraHiperbarica.objects.filter(
                 empresa=empresa,
@@ -4352,7 +4376,7 @@ def crear_historia_especialidad(request, empresa_slug, paciente_id, tipo):
             },
             tablero=True,
         )
-    if tipo == "terapias_postquirurgicas":
+    if tipo == "terapias_postquirurgicas" and not seguimiento_control:
         programas = list(
             ProgramaTerapiaPostQuirurgica.objects.filter(empresa=empresa, paciente=paciente)
             .prefetch_related("sesiones__cita", "sesiones__creado_por", "sesiones__actualizado_por")
@@ -4438,6 +4462,7 @@ def crear_historia_especialidad(request, empresa_slug, paciente_id, tipo):
         usuario=request.user,
         tipo=tipo,
         paciente=paciente,
+        seccion="seguimiento" if seguimiento_control else None,
         puede_editar_respuestas_base=_puede_historia_tipo(request.user, empresa, tipo, editar=True),
         puede_ver_respuestas_base=_puede_historia_tipo(request.user, empresa, tipo),
         initial=initial,
@@ -4453,6 +4478,8 @@ def crear_historia_especialidad(request, empresa_slug, paciente_id, tipo):
         _guardar_clasificacion_alopecia(historia, form, request.user)
         _actualizar_sexo_paciente_desde_capilar(paciente, form)
         messages.success(request, f"Historia de {historia.get_tipo_display()} guardada correctamente.")
+        if seguimiento_control:
+            return respuesta_pacientes_app(request, empresa, redirect(url_tablero_seguimiento(request, empresa, paciente, tipo)))
         destino = url_lectura_expediente_limitado(request, empresa, paciente, tipo)
         if destino:
             return respuesta_pacientes_app(request, empresa, redirect(destino))
@@ -4496,6 +4523,8 @@ def crear_historia_especialidad(request, empresa_slug, paciente_id, tipo):
             "ultima_preconsulta": ultima_preconsulta,
             "resumen_preconsulta": _resumen_preconsulta(ultima_preconsulta) if ultima_preconsulta else None,
             "tipo": tipo,
+            "seguimiento_control": seguimiento_control,
+            "historia_back_url": url_tablero_seguimiento(request, empresa, paciente, tipo) if seguimiento_control else None,
             "preconsultas_tipo": preconsultas_tipo,
             "historias_previas": historias_previas,
             "clasificaciones_alopecia": clasificaciones_alopecia,
@@ -4540,6 +4569,14 @@ def editar_historia_especialidad(request, empresa_slug, paciente_id, historia_id
         empresa=empresa,
         paciente=paciente,
     )
+    if historial_limitado and historia.tipo in {"camara_hiperbarica", "terapias_postquirurgicas"}:
+        raise PermissionDenied("No tiene acceso al seguimiento médico privado.")
+    if historial_limitado and historia.tipo == "terapias" and (
+        historia.historia_enfermedad_actual or (
+            isinstance(historia.datos_especialidad, dict) and historia.datos_especialidad.get("_plan_compartido")
+        )
+    ):
+        raise PermissionDenied("No tiene permiso para editar el seguimiento médico privado.")
     if historial_limitado and historia.tipo == "enfermeria":
         if not puede_editar_enfermeria or not request.user.puede_acceder_empresa(empresa):
             raise PermissionDenied("No tiene permiso para editar notas de enfermería.")

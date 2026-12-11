@@ -94,11 +94,11 @@
     <div class="doctor-workflow">
         <div class="erp-kpi-label">AtenciÃ³n mÃ©dica interna</div>
         <h3>Formulario privado para la doctora durante la consulta</h3>
-        <p>Esta sección es privada de la doctora/equipo. Las respuestas de la especialidad se conservan para próximas consultas. Registre por separado la historia de la enfermedad actual y el diagnóstico y plan de cada atención.</p>
+        <p>Esta sección es privada de la doctora/equipo. Las respuestas de la especialidad se conservan para próximas consultas. Registre por separado la historia de la enfermedad actual y el plan y tratamiento de cada atención.</p>
         <div class="doctor-workflow-grid">
             <div class="doctor-step"><strong>1. Confirmar datos</strong><span>Revisar motivo, antecedentes, medicamentos, alergias y riesgos reportados.</span></div>
             <div class="doctor-step"><strong>2. Revisar respuestas</strong><span>Complete las preguntas una vez y edítelas cuando sea necesario.</span></div>
-            <div class="doctor-step"><strong>3. Documentar la atención</strong><span>Escriba la historia y el diagnóstico y plan en sus respectivos cuadros.</span></div>
+            <div class="doctor-step"><strong>3. Documentar la atención</strong><span>Escriba la historia y el plan y tratamiento en sus respectivos cuadros.</span></div>
         </div>
     </div>
     {% endif %}
@@ -117,6 +117,9 @@
             {% endfor %}
         </div>
     </div>
+    {% endif %}
+    {% if tipo != "enfermeria" and historia.observaciones and not form.observaciones %}
+    <section class="general-summary"><h3>Nota anterior conservada</h3><p>{{ historia.observaciones|linebreaksbr }}</p></section>
     {% endif %}
     <form method="post" novalidate>
         {% csrf_token %}
@@ -140,7 +143,7 @@
             {% if field.name not in form.nombres_respuestas_base and field.name != "editar_respuestas_base" and field.name != "version_respuestas_base" %}
             {% if tipo != "capilar" and not form.nombres_respuestas_base or field.name != "profesional" and field.name != "fecha_atencion" %}
             {% if field.name != "alopecia_escala" and field.name != "alopecia_grado" and field.name != "paciente_sexo_confirmado" and field.name != "capilar_hallazgos_tricologicos" and field.name != "capilar_hallazgos_tricologicos_otros" and field.name != "capilar_distribucion_tricologica" and field.name != "capilar_distribucion_tricologica_otros" and field.name != "capilar_patron_clinico" and field.name != "capilar_patron_clinico_otros" %}
-            {% if tipo == "capilar" and field.name == "plan_tratamiento" %}
+            {% if tipo == "capilar" and field.name == "historia_enfermedad_actual" %}
             <section class="alopecia-classification" data-alopecia-classification data-initial-scale="{{ form.escala_alopecia_activa|default:'' }}">
                 <div class="alopecia-heading">
                     <h3>Clasificación de Alopecia: Hamilton-Norwood / Ludwig</h3>
@@ -216,6 +219,7 @@
                 {% else %}
                     <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                     {{ field }}
+                    {% if field.help_text %}<span class="erp-card-muted">{{ field.help_text }}</span>{% endif %}
                     {% for error in field.errors %}<span class="clinical-error">{{ error }}</span>{% endfor %}
                 {% endif %}
             </div>

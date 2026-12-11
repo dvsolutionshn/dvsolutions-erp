@@ -10,10 +10,30 @@ bitácora y su bloqueo de notas finalizadas.
 - En atenciones posteriores se muestra «Ver respuestas guardadas» y, con permiso
   de edición, «Editar respuestas guardadas».
 - Escribir cada atención en dos campos: «Historia de la enfermedad actual» y
-  «Diagnóstico y plan». Los textos anteriores no se copian como una nueva nota.
+  «Plan y tratamiento». Los textos anteriores no se copian como una nueva nota.
 - Las atenciones se leen juntas con fecha, hora y autor en web y app. Los textos
   combinados históricos se conservan sin intentar dividirlos automáticamente.
-- La clasificación de alopecia continúa registrándose por evaluación.
+- En Capilar, ambos cuadros quedan juntos después de la clasificación de alopecia,
+  que continúa registrándose por evaluación.
+- Evaluación Integral y Tricopigmentación conservan sus datos clínicos y técnicos
+  e incorporan los mismos dos textos. Cámara y Postquirúrgicas muestran el
+  seguimiento médico junto a sus controles, sin modificar programas ni sesiones.
+- Terapias muestra los dos textos al profesional clínico; el personal con
+  expediente limitado conserva su bitácora operativa y no accede a la historia privada.
+
+## Plan compartido con enfermería
+
+El segundo cuadro guarda en `HistoriaClinicaEspecialidad.plan_tratamiento`. El
+apartado existente «Plan y tratamiento» consulta ese mismo contenido junto con
+los planes manuales, sin crear registros duplicados. Su lectura sigue requiriendo
+el permiso de planes y queda limitada a paciente y empresa actuales. La proyección
+solo consulta el plan y su autoría; no carga historia privada ni el JSON clínico.
+
+Los nuevos planes separados se identifican internamente mediante
+`_plan_compartido`. Los textos históricos que mezclaban historia y plan no se
+publican automáticamente: el profesional debe revisar y actualizar el plan para
+compartirlo. Cambiar únicamente antecedentes, fecha o historia no publica ese
+texto anterior. Los borradores de autoguardado tampoco generan un plan visible.
 
 ## Conservación y seguridad
 

@@ -20,12 +20,16 @@ from .models import HistoriaClinicaEspecialidad
 
 
 TIPOS_HISTORIA_APP = frozenset({"capilar", "cirugia_plastica", "medicina_estetica", "enfermeria", "terapias"})
-TIPOS_HISTORIA_EDITABLES_APP = TIPOS_HISTORIA_APP | {"evaluacion_integral", "tricopigmentacion"}
+TIPOS_HISTORIA_EDITABLES_APP = TIPOS_HISTORIA_APP | {"evaluacion_integral", "tricopigmentacion", "camara_hiperbarica", "terapias_postquirurgicas"}
 es_historias_app = es_pacientes_app
 
 
 def _permiso_crear_tipo(tipo):
-    return {"enfermeria": "puede_escribir_enfermeria", "terapias": "puede_escribir_terapias"}.get(tipo, "puede_crear_historia_clinica")
+    return {
+        "enfermeria": "puede_escribir_enfermeria", "terapias": "puede_escribir_terapias",
+        "camara_hiperbarica": "puede_escribir_camara_hiperbarica",
+        "terapias_postquirurgicas": "puede_escribir_postquirurgicas",
+    }.get(tipo, "puede_crear_historia_clinica")
 
 
 def permiso_historia_app(request, empresa, tipo=None, *, editar=False):
@@ -51,10 +55,14 @@ def permiso_historia_app(request, empresa, tipo=None, *, editar=False):
     )
 
 
-def autorizar_historias_app(request, empresa, tipo=None, editar=False):
+def autorizar_historias_app(request, empresa, tipo=None, editar=False, *, seguimiento=False):
     if not es_historias_app(request, empresa):
         return
     permitidos = TIPOS_HISTORIA_EDITABLES_APP if editar else TIPOS_HISTORIA_APP
+    if seguimiento:
+        permitidos = permitidos | {"camara_hiperbarica", "terapias_postquirurgicas"}
+        if historial_paciente_limitado(request.user, empresa):
+            raise PermissionDenied("No tiene acceso al seguimiento médico privado.")
     if tipo is not None and tipo not in permitidos:
         raise Http404("Este formulario especializado aún no está adaptado a la app.")
     if not empresa.tiene_modulo_activo("clinica_medica"):
@@ -108,8 +116,6 @@ def _secciones_historia_app(form):
             secciones.append({"key": key, "titulo": titulo, "campos": campos})
 
     agregar("registro", "Datos del registro", ("fecha_atencion",))
-    if form.tipo == "capilar":
-        agregar("historia_actual", "Historia de la enfermedad actual", ("historia_enfermedad_actual",))
     agregar("alopecia", "Clasificación capilar", ("paciente_sexo_confirmado", "alopecia_grado"))
     for nombre, etiqueta, *_ in form.campos_estructurados:
         agregar(nombre, etiqueta, (nombre, f"{nombre}_otros"))
@@ -160,6 +166,9 @@ def render_historia_app(request, empresa, paciente, tipo, contexto):
         )
     if es_historias_app(request, empresa):
         contexto.update(contexto_historia_app(request, empresa, paciente, tipo, contexto["form"], contexto.get("historia")))
+        if contexto.get("seguimiento_control"):
+            contexto["app_history_back_url"] = contexto["historia_back_url"]
+            contexto["app_history_safe_cancel_url"] = contexto["historia_back_url"]
         contexto["mobile_history_previous_notes"] = notas_historia_app(contexto.get("historias_previas", [])) if contexto["can_view_history"] else []
         template = "clinica/mobile_history_form.html"
     else:

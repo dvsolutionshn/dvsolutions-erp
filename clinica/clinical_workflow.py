@@ -120,6 +120,14 @@ def _authorize(request, scope, *, receipt=False):
     from .views import _puede_historia_tipo
     kind, tipo = scope["kind"], scope.get("tipo", "")
     if kind == "especialidad":
+        from core.clinical_permissions import historial_paciente_limitado
+
+        if historial_paciente_limitado(user, empresa):
+            privados = {"historia_enfermedad_actual", "plan_tratamiento"}
+            if tipo in {"camara_hiperbarica", "terapias_postquirurgicas"} or (
+                tipo == "terapias" and any(spec.get("canonical") in privados for spec in scope.get("fields", {}).values())
+            ):
+                raise PermissionDenied("No tiene acceso al seguimiento médico privado.")
         allowed = _puede_historia_tipo(user, empresa, tipo, editar=bool(scope.get("object")), crear=not scope.get("object"))
         if not receipt and not (
             _puede_historia_tipo(user, empresa, tipo)

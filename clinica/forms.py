@@ -1015,6 +1015,17 @@ class EvaluacionClinicaIntegralForm(forms.Form):
         label="Examen físico",
         widget=forms.Textarea(attrs={"rows": 5}),
     )
+    historia_enfermedad_actual = forms.CharField(
+        required=False,
+        label="Historia de la enfermedad actual",
+        widget=forms.Textarea(attrs={"rows": 6}),
+    )
+    plan_tratamiento = forms.CharField(
+        required=False,
+        label="Plan y tratamiento",
+        help_text="Lo escrito aquí se mostrará en Plan y tratamiento al personal autorizado, incluidas las enfermeras.",
+        widget=forms.Textarea(attrs={"rows": 6}),
+    )
     estado = forms.ChoiceField(choices=HistoriaClinicaEspecialidad.ESTADO_CHOICES, initial="borrador")
 
     def __init__(self, *args, empresa=None, usuario=None, instance=None, seccion=None, **kwargs):
@@ -1041,6 +1052,9 @@ class EvaluacionClinicaIntegralForm(forms.Form):
             for codigo, etiqueta in EXAMEN_FISICO_CAMPOS:
                 campos[f"examen_{codigo}"] = forms.CharField(required=False, label=etiqueta)
             campos["examen_fisico"] = self.fields["examen_fisico"]
+        if self.seccion not in {"funciones_organicas", "examen_fisico"}:
+            campos["historia_enfermedad_actual"] = self.fields["historia_enfermedad_actual"]
+            campos["plan_tratamiento"] = self.fields["plan_tratamiento"]
         campos["estado"] = self.fields["estado"]
         self.fields = campos
 
@@ -1050,6 +1064,8 @@ class EvaluacionClinicaIntegralForm(forms.Form):
                 "fecha_atencion": timezone.localtime(instance.fecha_atencion).strftime("%Y-%m-%dT%H:%M"),
                 "funciones_generales": datos.get("funciones_generales", ""),
                 "examen_fisico": instance.examen_fisico,
+                "historia_enfermedad_actual": instance.historia_enfermedad_actual,
+                "plan_tratamiento": instance.plan_tratamiento,
                 "estado": instance.estado,
             })
             for codigo, _etiqueta in FUNCIONES_ORGANICAS_SISTEMAS:
@@ -1094,6 +1110,17 @@ class TricopigmentacionForm(forms.Form):
     indicaciones = forms.CharField(required=False, label="Indicaciones y cuidados", widget=forms.Textarea(attrs={"rows": 4}))
     proxima_sesion = forms.DateField(required=False, label="Próxima sesión", widget=forms.DateInput(attrs={"type": "date"}))
     observaciones = forms.CharField(required=False, label="Observaciones", widget=forms.Textarea(attrs={"rows": 4}))
+    historia_enfermedad_actual = forms.CharField(
+        required=False,
+        label="Historia de la enfermedad actual",
+        widget=forms.Textarea(attrs={"rows": 6}),
+    )
+    plan_tratamiento = forms.CharField(
+        required=False,
+        label="Plan y tratamiento",
+        help_text="Lo escrito aquí se mostrará en Plan y tratamiento al personal autorizado, incluidas las enfermeras.",
+        widget=forms.Textarea(attrs={"rows": 6}),
+    )
     estado = forms.ChoiceField(choices=HistoriaClinicaEspecialidad.ESTADO_CHOICES, initial="borrador")
 
     CAMPOS_DATOS = ["numero_sesion", "zona_tratada", "pigmento", "marca_lote", "tecnica", "aguja_cartucho", "proxima_sesion"]
@@ -1200,12 +1227,18 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
                  puede_editar_respuestas_base=None, puede_ver_respuestas_base=None, **kwargs):
         super().__init__(*args, empresa=empresa, **kwargs)
         self.tipo = tipo or getattr(self.instance, "tipo", None)
+        self._plan_anterior = self.instance.plan_tratamiento or ""
         self.seccion = seccion
         self.paciente = paciente or getattr(self.instance, "paciente", None)
+        from core.clinical_permissions import historial_paciente_limitado
+
+        self.es_bitacora = self.tipo == "enfermeria" or (
+            self.tipo == "terapias" and self.usuario and historial_paciente_limitado(self.usuario, empresa)
+        )
         self.fields["fecha_atencion"].input_formats = ["%Y-%m-%dT%H:%M"]
         for campo, etiqueta in self.CAMPOS_POR_TIPO.get(self.tipo, {}).items():
             self.fields[campo].label = etiqueta
-        if self.tipo in BITACORA_TIPOS:
+        if self.es_bitacora:
             for campo in [
                 "motivo_consulta", "antecedentes", "historia_enfermedad_actual",
                 "signos_vitales", "examen_fisico", "evaluacion_clinica",
@@ -1417,7 +1450,7 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
                 "placeholder": "Describa la evolución y los hallazgos de esta atención.",
             })
             if "plan_tratamiento" in self.fields:
-                self.fields["plan_tratamiento"].label = "Diagnóstico y plan"
+                self.fields["plan_tratamiento"].label = "Plan y tratamiento"
                 self.fields["plan_tratamiento"].widget.attrs.update({
                     "rows": 6,
                     "placeholder": "Escriba el diagnóstico, la conducta médica, el tratamiento, las indicaciones y el seguimiento de esta atención.",
@@ -1483,6 +1516,28 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
                 for nombre in orden
                 if nombre in self.fields
             )
+        elif self.tipo in {"terapias", "camara_hiperbarica", "terapias_postquirurgicas"} and not self.es_bitacora:
+            self.fields = OrderedDict(
+                (nombre, self.fields[nombre])
+                for nombre in ("fecha_atencion", "historia_enfermedad_actual", "plan_tratamiento", "estado")
+            )
+        if self.tipo != "enfermeria":
+            if "historia_enfermedad_actual" in self.fields:
+                self.fields["historia_enfermedad_actual"].label = "Historia de la enfermedad actual"
+                self.fields["historia_enfermedad_actual"].widget.attrs.update({"rows": 6})
+            if "plan_tratamiento" in self.fields:
+                self.fields["plan_tratamiento"].label = "Plan y tratamiento"
+                self.fields["plan_tratamiento"].help_text = (
+                    "Lo escrito aquí se mostrará en Plan y tratamiento al personal autorizado, incluidas las enfermeras."
+                )
+                if self.instance.pk and self._plan_anterior.strip() and not (
+                    isinstance(self.instance.datos_especialidad, dict) and self.instance.datos_especialidad.get("_plan_compartido") is True
+                ):
+                    self.fields["plan_tratamiento"].help_text = (
+                        "Este registro anterior puede contener historia y plan juntos. Revise y separe la historia privada; "
+                        "al actualizar el texto del plan se mostrará en Plan y tratamiento al personal autorizado."
+                    )
+                self.fields["plan_tratamiento"].widget.attrs.update({"rows": 6})
 
     def clean(self):
         cleaned_data = super().clean()
@@ -1618,6 +1673,10 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
             historia.datos_especialidad = datos
             if not historia.evaluacion_clinica:
                 historia.evaluacion_clinica = "\n".join(resumen[:12])
+        if self.tipo != "enfermeria" and "plan_tratamiento" in self.fields:
+            from .specialty_plans import actualizar_plan_compartido
+
+            actualizar_plan_compartido(historia, plan_anterior=self._plan_anterior, nuevo=not historia.pk)
         if commit:
             historia.save()
             self.save_m2m()

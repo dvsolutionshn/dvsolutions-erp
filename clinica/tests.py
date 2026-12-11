@@ -317,8 +317,8 @@ class ClinicaPacienteTests(TestCase):
             contenido.index('<label for="id_historia_capilar-historia_enfermedad_actual">'),
         )
         self.assertLess(
-            contenido.index('<label for="id_historia_capilar-historia_enfermedad_actual">'),
             contenido.index("<h5>Clasificación de Alopecia: Hamilton-Norwood / Ludwig</h5>"),
+            contenido.index('<label for="id_historia_capilar-historia_enfermedad_actual">'),
         )
         self.assertLess(
             contenido.index("<h5>Clasificación de Alopecia: Hamilton-Norwood / Ludwig</h5>"),
@@ -2266,8 +2266,8 @@ class ClinicaPacienteTests(TestCase):
             contenido.index('<label for="id_historia_enfermedad_actual">'),
         )
         self.assertLess(
-            contenido.index('<label for="id_historia_enfermedad_actual">'),
             contenido.index("<h3>Clasificación de Alopecia: Hamilton-Norwood / Ludwig</h3>"),
+            contenido.index('<label for="id_historia_enfermedad_actual">'),
         )
         self.assertLess(
             contenido.index("<h3>Clasificación de Alopecia: Hamilton-Norwood / Ludwig</h3>"),

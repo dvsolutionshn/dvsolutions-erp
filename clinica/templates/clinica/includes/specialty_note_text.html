@@ -1,7 +1,7 @@
 <div class="specialty-note-text">
 {% include "clinica/includes/specialty_note_field.html" with value=nota.historia_enfermedad_actual label="Historia de la enfermedad actual" %}
 {% include "clinica/includes/specialty_note_field.html" with value=nota.diagnostico label="Diagnóstico" %}
-{% if nota.historia_enfermedad_actual %}{% include "clinica/includes/specialty_note_field.html" with value=nota.plan_tratamiento label="Diagnóstico y plan" %}{% else %}{% include "clinica/includes/specialty_note_field.html" with value=nota.plan_tratamiento label="Texto clínico registrado" %}{% endif %}
+{% if nota.historia_enfermedad_actual %}{% include "clinica/includes/specialty_note_field.html" with value=nota.plan_tratamiento label="Plan y tratamiento" %}{% else %}{% include "clinica/includes/specialty_note_field.html" with value=nota.plan_tratamiento label="Texto clínico registrado" %}{% endif %}
 {% include "clinica/includes/specialty_note_field.html" with value=nota.motivo_consulta label="Motivo de consulta" %}
 {% include "clinica/includes/specialty_note_field.html" with value=nota.antecedentes label="Antecedentes" %}
 {% include "clinica/includes/specialty_note_field.html" with value=nota.signos_vitales label="Signos vitales" %}

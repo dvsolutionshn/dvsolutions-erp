@@ -298,6 +298,9 @@
     </section>
     {% endif %}
 
+    {% if seccion_activa == "especialidad" and tipo_enfoque == "evaluacion_integral" %}
+    {% include "clinica/includes/historial_evaluacion_integral.html" %}
+    {% endif %}
     {% if puede_ver_evaluacion or puede_editar_evaluacion or bloques_funciones_preconsulta %}{% if seccion_activa == "completa" or seccion_activa == "funciones_organicas" %}
     {% include "clinica/includes/historial_funciones_organicas.html" %}
     {% endif %}{% endif %}
@@ -451,7 +454,7 @@
                             {% if field.name not in tipo.form.nombres_respuestas_base and field.name != "editar_respuestas_base" and field.name != "version_respuestas_base" %}
                             {% if tipo.codigo != "capilar" and not tipo.form.nombres_respuestas_base or field.name != "profesional" and field.name != "fecha_atencion" %}
                             {% if field.name != "alopecia_escala" and field.name != "alopecia_grado" and field.name != "paciente_sexo_confirmado" and field.name != "capilar_hallazgos_tricologicos" and field.name != "capilar_hallazgos_tricologicos_otros" and field.name != "capilar_distribucion_tricologica" and field.name != "capilar_distribucion_tricologica_otros" and field.name != "capilar_patron_clinico" and field.name != "capilar_patron_clinico_otros" %}
-                            {% if tipo.codigo == "capilar" and field.name == "plan_tratamiento" %}
+                            {% if tipo.codigo == "capilar" and field.name == "historia_enfermedad_actual" %}
                             <section class="inline-alopecia-selector" data-inline-alopecia data-initial-scale="{{ tipo.form.escala_alopecia_activa|default:'' }}">
                                 <h5>Clasificación de Alopecia: Hamilton-Norwood / Ludwig</h5>
                                 <p class="inline-alopecia-intro">Seleccione una sola fotografía. La opción marcada se guardará como grado estructurado en el historial del paciente.</p>

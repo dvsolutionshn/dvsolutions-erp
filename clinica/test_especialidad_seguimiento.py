@@ -15,13 +15,13 @@ from .models import BorradorFormularioClinico, HistoriaClinicaEspecialidad, Paci
 
 
 class OrdenSeguimientoMovilTests(SimpleTestCase):
-    def test_capilar_muestra_historia_clasificacion_y_plan_en_ese_orden(self):
+    def test_capilar_muestra_clasificacion_y_los_dos_textos_juntos(self):
         from .mobile_histories import _secciones_historia_app
 
         form = HistoriaClinicaEspecialidadForm(tipo="capilar", paciente=Paciente(sexo="femenino"))
         fields = [field.name for section in _secciones_historia_app(form) for field in section["campos"]]
-        self.assertLess(fields.index("historia_enfermedad_actual"), fields.index("alopecia_grado"))
-        self.assertLess(fields.index("alopecia_grado"), fields.index("plan_tratamiento"))
+        self.assertLess(fields.index("alopecia_grado"), fields.index("historia_enfermedad_actual"))
+        self.assertEqual(fields.index("plan_tratamiento"), fields.index("historia_enfermedad_actual") + 1)
 
     def test_enfermeria_conserva_sus_secciones_originales(self):
         from .mobile_histories import _secciones_historia_app
@@ -107,7 +107,7 @@ class SeguimientoEspecialidadTests(TestCase):
                     form = HistoriaClinicaEspecialidadForm(empresa=paciente.empresa, usuario=self.autora, paciente=paciente, tipo=tipo)
                     self.assertIn("historia_enfermedad_actual", form.fields)
                     self.assertIn("plan_tratamiento", form.fields)
-                    self.assertEqual(form.fields["plan_tratamiento"].label, "Diagnóstico y plan")
+                    self.assertEqual(form.fields["plan_tratamiento"].label, "Plan y tratamiento")
                     self.assertNotIn("diagnostico", form.fields)
             nursing = HistoriaClinicaEspecialidadForm(empresa=paciente.empresa, usuario=self.autora, paciente=paciente, tipo="enfermeria")
             self.assertEqual(set(nursing.fields), {"fecha_atencion", "observaciones", "estado"})
@@ -383,13 +383,16 @@ class SeguimientoEspecialidadTests(TestCase):
         response = self.client.post(self.url(historia=old), self.payload())
         self.assertEqual(response.status_code, 302)
         old.refresh_from_db()
-        self.assertEqual(old.datos_especialidad, {})
+        self.assertNotIn("_respuestas_base", old.datos_especialidad)
+        self.assertEqual(old.datos_especialidad, {"_plan_compartido": True})
         self.assertFalse(self.current_form().respuestas_base_guardadas)
 
     def test_primera_nota_sin_marcar_casillas_no_da_por_completadas_las_respuestas(self):
         response = self.client.post(self.url(), self.payload())
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(HistoriaClinicaEspecialidad.objects.get().datos_especialidad, {})
+        datos = HistoriaClinicaEspecialidad.objects.get().datos_especialidad
+        self.assertNotIn("_respuestas_base", datos)
+        self.assertEqual(datos, {"_plan_compartido": True})
         self.assertFalse(self.current_form().respuestas_base_guardadas)
 
     def test_primera_captura_abierta_antes_de_otra_atencion_no_sobrescribe_la_base(self):
