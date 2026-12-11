@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import sys
 import tempfile
 from urllib.request import urlopen
@@ -20,7 +21,7 @@ DROPINS = Path('/etc/systemd/system/dvsolutions.service.d')
 try:
     from .deploy_inventory_release import (
         BACKUPS, RELEASES, ENV_FILE, WEB, TIMER, DeploymentError,
-        activate, copy_release, healthy, http_status, inside, property_value, run, state,
+        activate, copy_owned, healthy, http_status, inside, property_value, run, state,
     )
     from .deploy_app_search_release import choose_dropin, deployment_lock, process_cwd, APP_ROUTES
     from .deploy_virtual_appointments_release import code_snapshot
@@ -28,7 +29,7 @@ try:
 except ImportError:
     from deploy_inventory_release import (
         BACKUPS, RELEASES, ENV_FILE, WEB, TIMER, DeploymentError,
-        activate, copy_release, healthy, http_status, inside, property_value, run, state,
+        activate, copy_owned, healthy, http_status, inside, property_value, run, state,
     )
     from deploy_app_search_release import choose_dropin, deployment_lock, process_cwd, APP_ROUTES
     from deploy_virtual_appointments_release import code_snapshot
@@ -41,6 +42,29 @@ def event(step, **details):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def copy_release(active, release):
+    active, release = Path(active), Path(release)
+    ignored_patterns = shutil.ignore_patterns('.git', '__pycache__', '*.pyc')
+
+    def ignore(directory, names):
+        ignored = ignored_patterns(directory, names)
+        if Path(directory) == active and 'gunicorn.ctl' in names:
+            if stat.S_ISSOCK((active / 'gunicorn.ctl').lstat().st_mode):
+                ignored.add('gunicorn.ctl')
+        return ignored
+
+    # El socket pertenece al proceso activo; no se copia ni se modifica.
+    shutil.copytree(active, release, symlinks=True, copy_function=copy_owned, ignore=ignore)
+    for directory, _, _ in os.walk(release, followlinks=False):
+        destination = Path(directory)
+        info = (active / destination.relative_to(release)).stat()
+        os.chown(destination, info.st_uid, info.st_gid, follow_symlinks=False)
+    for name in ('.venv', 'media', 'staticfiles'):
+        original, copied = active / name, release / name
+        if not original.is_symlink() or not copied.is_symlink() or original.resolve() != copied.resolve():
+            raise DeploymentError(f'No se conservo el enlace compartido {name}.')
 
 
 def atomic_write(path, data, uid, gid, mode=0o644):

@@ -4,6 +4,7 @@ from contextlib import nullcontext
 import json
 from pathlib import Path
 import shutil
+import stat
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -56,6 +57,79 @@ class InvoiceDetailContractTests(unittest.TestCase):
         with patch.object(deployment, "run", return_value="System check identified no issues"):
             with self.assertRaisesRegex(deployment.DeploymentError, "origen"):
                 deployment.service_check(Path("/safe/copy"), "app", "group")
+
+
+class InvoiceDetailReleaseCopyTests(unittest.TestCase):
+    def test_only_root_gunicorn_socket_is_omitted_without_touching_it(self):
+        active, release = Path('/synthetic/active'), Path('/synthetic/copy')
+        with patch.object(deployment.shutil, 'copytree') as copy, \
+             patch.object(deployment.os, 'walk', return_value=[]), \
+             patch.object(Path, 'is_symlink', return_value=True), \
+             patch.object(Path, 'resolve', return_value=Path('/synthetic/shared')), \
+             patch.object(Path, 'lstat', return_value=SimpleNamespace(st_mode=stat.S_IFSOCK)) as lstat, \
+             patch.object(Path, 'unlink') as unlink:
+            deployment.copy_release(active, release)
+            ignore = copy.call_args.kwargs['ignore']
+            self.assertEqual(ignore(active, ['gunicorn.ctl', 'other.ctl', '.git', '__pycache__', 'old.pyc', 'views.py']),
+                             {'gunicorn.ctl', '.git', '__pycache__', 'old.pyc'})
+            self.assertEqual(ignore(active / 'nested', ['gunicorn.ctl', 'other.ctl']), set())
+            self.assertEqual(lstat.call_count, 1)
+            unlink.assert_not_called()
+        self.assertTrue(copy.call_args.kwargs['symlinks'])
+        self.assertIs(copy.call_args.kwargs['copy_function'], deployment.copy_owned)
+
+    def test_same_root_name_is_kept_for_regular_files_and_symlinks(self):
+        active, release = Path('/synthetic/active'), Path('/synthetic/copy')
+        for mode in (stat.S_IFREG | 0o644, stat.S_IFLNK | 0o777):
+            with self.subTest(mode=mode), \
+                 patch.object(deployment.shutil, 'copytree') as copy, \
+                 patch.object(deployment.os, 'walk', return_value=[]), \
+                 patch.object(Path, 'is_symlink', return_value=True), \
+                 patch.object(Path, 'resolve', return_value=Path('/synthetic/shared')), \
+                 patch.object(Path, 'lstat', return_value=SimpleNamespace(st_mode=mode)):
+                deployment.copy_release(active, release)
+                self.assertEqual(copy.call_args.kwargs['ignore'](active, ['gunicorn.ctl']), set())
+
+    def test_directory_ownership_and_nonfollowing_shared_links_are_preserved(self):
+        active, release = Path('/synthetic/active'), Path('/synthetic/copy')
+        with patch.object(deployment.shutil, 'copytree'), \
+             patch.object(deployment.os, 'walk', return_value=[(str(release), [], []), (str(release / 'facturacion'), [], [])]) as walk, \
+             patch.object(Path, 'stat', return_value=SimpleNamespace(st_uid=123, st_gid=456)), \
+             patch.object(Path, 'is_symlink', return_value=True), \
+             patch.object(Path, 'resolve', return_value=Path('/synthetic/shared')), \
+             patch.object(deployment.os, 'chown', create=True) as chown:
+            deployment.copy_release(active, release)
+        walk.assert_called_once_with(release, followlinks=False)
+        self.assertEqual([call.args[0] for call in chown.call_args_list], [release, release / 'facturacion'])
+        for call in chown.call_args_list:
+            self.assertEqual(call.args[1:], (123, 456))
+            self.assertEqual(call.kwargs, {'follow_symlinks': False})
+
+    def test_regular_file_is_really_copied_and_active_file_is_unchanged(self):
+        with tempfile.TemporaryDirectory(prefix='invoice-copy-regular-') as temporary:
+            active, release = Path(temporary) / 'active', Path(temporary) / 'copy'
+            active.mkdir()
+            (active / 'gunicorn.ctl').write_bytes(b'REGULAR FILE TO PRESERVE')
+            with patch.object(deployment.os, 'chown', create=True):
+                # La copia debe rechazar la ausencia de los enlaces compartidos.
+                with self.assertRaisesRegex(deployment.DeploymentError, 'enlace compartido .venv'):
+                    deployment.copy_release(active, release)
+            self.assertEqual((release / 'gunicorn.ctl').read_bytes(), b'REGULAR FILE TO PRESERVE')
+            self.assertEqual((active / 'gunicorn.ctl').read_bytes(), b'REGULAR FILE TO PRESERVE')
+
+    def test_each_shared_link_must_remain_a_link_to_the_original_target(self):
+        active, release = Path('/synthetic/active'), Path('/synthetic/copy')
+        for name in ('.venv', 'media', 'staticfiles'):
+            for mismatch in (False, True):
+                with self.subTest(name=name, mismatch=mismatch), \
+                     patch.object(deployment.shutil, 'copytree'), \
+                     patch.object(deployment.os, 'walk', return_value=[]), \
+                     patch.object(Path, 'is_symlink', autospec=True,
+                                  side_effect=lambda path: mismatch or path != release / name), \
+                     patch.object(Path, 'resolve', autospec=True,
+                                  side_effect=lambda path: Path('/synthetic/other') if mismatch and path == release / name else Path('/synthetic/shared')):
+                    with self.assertRaisesRegex(deployment.DeploymentError, 'enlace compartido ' + name):
+                        deployment.copy_release(active, release)
 
 
 class InvoiceDetailOrchestrationTests(unittest.TestCase):
