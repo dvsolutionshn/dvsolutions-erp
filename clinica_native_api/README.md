@@ -130,7 +130,7 @@ Esta configuración usa SQLite **en memoria**, correo en memoria y un runner que
 bloquea sockets salientes. No cargar el archivo de entorno del servidor para estas
 pruebas. `device_integration_cases`, `write_integration_cases` y
 `history_integration_cases`, `document_integration_cases`, `workflow_integration_cases`
-y `control_integration_cases` no se descubren automáticamente: sólo se ejecutan
+y `control_integration_cases` y `linked_control_integration_cases` no se descubren automáticamente: sólo se ejecutan
 en un checkout QA que incorpore los cuatro modelos de seguridad y los helpers
 aprobados, con una base sintética. No ejecutar esa suite en la base productiva.
 
@@ -158,10 +158,29 @@ explícita, no crea una atención ni altera cobros. GET no inicializa programas.
 Revisiones y recibos se vinculan a paciente/tipo/programa/sesión/fase/número para
 no confundir historiales ni repetir un guardado con la misma intención.
 
-Las sesiones ligadas a una cita conservan únicamente su consulta ya autorizada,
-marcada como no editable desde este circuito. Adaptar su editor CRM de agenda es
-otra etapa: no se desligan citas ni se abre una vista web como sustituto.
+Las sesiones ligadas no se editan con el guardado de controles directos. El
+descriptor autorizado permite abrir su editor nativo separado, descrito abajo.
 No se cambia facturación, permisos, cuentas, inventario ni datos reales.
+
+## Sesiones vinculadas a citas
+
+La interfaz nativa se ofrece desde las cuatro empresas sobre el origen clínico
+original de Hospital Mía, igual que el enlace de la agenda web. Conserva filtros
+de espejo, acceso/equipo de ambas empresas y permisos clínicos de Hospital; no
+convierte permisos de una clínica en derechos sobre otra. Los controles propios
+históricos de las otras clínicas siguen en consulta, sin adquirir un gate nuevo
+de Hospital ni trasladarse entre pacientes/empresas.
+
+`linked_controls` sólo edita sesiones existentes, con los ModelForms y guardado
+atómico CRM originales. Fase/número impuestos por cita no son asignables. No
+inicializa ni crea sesiones/programas en GET, no altera citas/pagos y no envía
+avisos. Las sesiones finalizadas conservan su bloqueo.
+
+Si el intento original de finalizar permite guardar borrador, la respuesta es
+HTTP200 `outcome=draft_saved`, nunca finalización ni error422 después de un commit.
+El recibo guarda sólo ID/enum, no los errores clínicos. La app conserva la pantalla
+como borrador confirmado y Corregir obtiene explícitamente un formulario nuevo;
+no reenvía el POST. Un422 normal sigue significando que no hubo guardado.
 
 ## Antes de activar una conexión real
 

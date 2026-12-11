@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../clinical_form_models.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -787,10 +788,14 @@ class ClinicAppointmentDetails extends StatelessWidget {
     required this.appointment,
     this.isPreview = true,
     this.onEdit,
+    this.onEditLinkedControl,
+    this.editableLinkedKinds = const {},
   });
   final AppointmentSummary appointment;
   final bool isPreview;
   final VoidCallback? onEdit;
+  final ValueChanged<ClinicalLinkedControlDescriptor>? onEditLinkedControl;
+  final Set<String> editableLinkedKinds;
 
   @override
   Widget build(BuildContext context) => FractionallySizedBox(
@@ -881,6 +886,23 @@ class ClinicAppointmentDetails extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
+          if (onEditLinkedControl != null)
+            for (final descriptor in appointment.linkedControls)
+              if (descriptor.canEdit &&
+                  editableLinkedKinds.contains(descriptor.scope.kind))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: OutlinedButton.icon(
+                    key: ValueKey(
+                      'edit-native-appointment-control-${descriptor.scope.kind}',
+                    ),
+                    onPressed: () => onEditLinkedControl!(descriptor),
+                    icon: const Icon(Icons.edit_calendar_outlined),
+                    label: Text(
+                      'Editar sesión de ${descriptor.scope.kind == 'camara_hiperbarica' ? 'cámara hiperbárica' : 'terapia postquirúrgica'} · ${descriptor.sourceName}',
+                    ),
+                  ),
+                ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cerrar'),

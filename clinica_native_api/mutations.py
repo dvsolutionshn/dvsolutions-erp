@@ -24,7 +24,8 @@ TTL_SECONDS = 900
 KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
 ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit",
                      "history_note_create", "history_note_edit", "recipe_create", "document_create",
-                     "treatment_create", "plan_create", "control_session_save", "control_slot_add"})
+                     "treatment_create", "plan_create", "control_session_save", "control_slot_add", "linked_control_edit"})
+LINKED_OUTCOMES = frozenset({"draft", "finalized", "draft_saved"})
 
 
 def fingerprint(parts):
@@ -59,6 +60,15 @@ def _store(row, data, native):
 def _scope(action, resource_id, scope=None):
     if action not in ACTIONS or (resource_id is not None and (isinstance(resource_id, bool) or not isinstance(resource_id, int) or resource_id <= 0)):
         raise APIError("invalid_request", "La operación no es válida.")
+    if action == "linked_control_edit":
+        if (not isinstance(scope, dict) or set(scope) != {
+                "patient_id", "kind", "program_id", "session_id", "appointment_id", "source_company_slug"}
+                or any(not _positive_id(scope.get(name)) for name in ("patient_id", "program_id", "session_id", "appointment_id"))
+                or scope.get("session_id") != resource_id or scope.get("source_company_slug") != "hospital_mia"
+                or not isinstance(scope.get("kind"), str)
+                or scope["kind"] not in {"camara_hiperbarica", "terapias_postquirurgicas"}):
+            raise APIError("invalid_request", "El contexto de la atención vinculada no es válido.")
+        return dict(scope)
     if action in {"treatment_create", "plan_create"}:
         namespace = "treatment" if action == "treatment_create" else "plan"
         if (not isinstance(scope, dict) or set(scope) != {"patient_id", "namespace"}
@@ -117,6 +127,32 @@ def _positive_id(value):
     return isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 2**63 - 1
 
 
+def _linked_result(result):
+    """Only an enum/id is durable; original validation errors stay response-only."""
+    if (not isinstance(result, dict) or set(result) - {"id", "outcome", "field_errors", "non_field_errors"}
+            or not _positive_id(result.get("id")) or not isinstance(result.get("outcome"), str)
+            or result["outcome"] not in LINKED_OUTCOMES):
+        raise APIError("service_unavailable", "No se pudo confirmar el resultado de la atención.", 503)
+    fields, general = result.get("field_errors", {}), result.get("non_field_errors", [])
+    def messages(value):
+        return isinstance(value, list) and len(value) <= 80 and all(isinstance(item, str) and len(item) <= 16000 for item in value)
+    if (not isinstance(fields, dict) or len(fields) > 150 or not messages(general)
+            or any(not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,79}", name) or not messages(value)
+                   for name, value in fields.items())):
+        raise APIError("service_unavailable", "No se pudo confirmar la validación de la atención.", 503)
+    return {"id": result["id"], "saved": True, "outcome": result["outcome"],
+            "finalized": result["outcome"] == "finalized", "field_errors": fields,
+            "non_field_errors": general, "errors_need_reload": False}
+
+
+def _linked_receipt(grant):
+    outcome = grant.get("result_outcome")
+    if not _positive_id(grant.get("result_id")) or not isinstance(outcome, str) or outcome not in LINKED_OUTCOMES:
+        raise APIError("service_unavailable", "No se pudo confirmar el resultado guardado.", 503)
+    return {"id": grant["result_id"], "saved": True, "outcome": outcome,
+            "finalized": outcome == "finalized", "errors_need_reload": outcome == "draft_saved"}
+
+
 def issue(request, action, resource_id, revision, *, scope=None):
     scope = _scope(action, resource_id, scope)
     with transaction.atomic():
@@ -161,13 +197,20 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
         if "result_id" in grant:
             if not constant_time_compare(str(grant.get("payload_hash", "")), payload_hash):
                 raise APIError("submission_conflict", "Este intento ya fue utilizado. Consultá el registro antes de continuar.", 409)
-            return {"id": grant["result_id"], "saved": True}
+            return _linked_receipt(grant) if action == "linked_control_edit" else {"id": grant["result_id"], "saved": True}
         if not constant_time_compare(str(revision(context)), supplied_revision):
             raise APIError("revision_conflict", "El registro cambió desde otra sesión. Volvé a abrirlo para no sobrescribir cambios.", 409)
         result_id = save(context, fields)
+        linked = _linked_result(result_id) if action == "linked_control_edit" else None
+        if linked is not None:
+            result_id = linked["id"]
+            if result_id != resource_id:
+                raise APIError("service_unavailable", "No se pudo confirmar la sesión seleccionada.", 503)
         if isinstance(result_id, bool) or not isinstance(result_id, int) or result_id <= 0:
             raise APIError("service_unavailable", "No se pudo confirmar el guardado.", 503)
         grant.update({"payload_hash": payload_hash, "result_id": result_id})
+        if linked is not None:
+            grant["result_outcome"] = linked["outcome"]
         data[SESSION_KEY] = grants
         _store(row, data, native)
-        return {"id": result_id, "saved": True}
+        return linked if linked is not None else {"id": result_id, "saved": True}

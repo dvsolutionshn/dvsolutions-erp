@@ -1844,6 +1844,36 @@ def camara_hiperbarica(request, empresa_slug):
     return render_control_cita_app(request, empresa, "camara_hiperbarica", "crm/camara_hiperbarica.html", contexto)
 
 
+def _guardar_control_cita_formularios(programa_form, sesion_form, empresa, cita, usuario, estado, *, postquirurgica=False):
+    """Guardado original de controles con cita; compartido sin cambiar el flujo web."""
+    with transaction.atomic():
+        programa_guardado = programa_form.save(commit=False)
+        programa_guardado.empresa = empresa
+        programa_guardado.paciente = cita.paciente
+        if not programa_guardado.pk:
+            programa_guardado.creado_por = usuario
+        programa_guardado.actualizado_por = usuario
+        if postquirurgica:
+            programa_guardado.sesiones_habilitadas = max(
+                programa_guardado.sesiones_habilitadas,
+                sesion_form.cleaned_data["numero_sesion"],
+                sesion_form.cleaned_data.get("numero_sesion_adicional") or 0,
+                30,
+            )
+        programa_guardado.save()
+        sesion_guardada = sesion_form.save(commit=False)
+        sesion_guardada.programa = programa_guardado
+        sesion_guardada.empresa = empresa
+        sesion_guardada.paciente = cita.paciente
+        sesion_guardada.cita = cita
+        sesion_guardada.estado = estado
+        if not sesion_guardada.pk:
+            sesion_guardada.creado_por = usuario
+        sesion_guardada.actualizado_por = usuario
+        sesion_guardada.save()
+    return programa_guardado, sesion_guardada
+
+
 @login_required
 @require_POST
 @clinical_workflow_view
@@ -1938,24 +1968,10 @@ def guardar_control_camara_hiperbarica(request, empresa_slug, cita_id):
 
     if formularios_validos:
         with transaction.atomic():
-            programa_guardado = programa_form.save(commit=False)
-            programa_guardado.empresa = empresa
-            programa_guardado.paciente = cita.paciente
-            if not programa_guardado.pk:
-                programa_guardado.creado_por = request.user
-            programa_guardado.actualizado_por = request.user
-            programa_guardado.save()
-
-            sesion_guardada = sesion_form.save(commit=False)
-            sesion_guardada.programa = programa_guardado
-            sesion_guardada.empresa = empresa
-            sesion_guardada.paciente = cita.paciente
-            sesion_guardada.cita = cita
-            sesion_guardada.estado = "finalizada" if finalizar else "borrador"
-            if not sesion_guardada.pk:
-                sesion_guardada.creado_por = request.user
-            sesion_guardada.actualizado_por = request.user
-            sesion_guardada.save()
+            programa_guardado, sesion_guardada = _guardar_control_cita_formularios(
+                programa_form, sesion_form, empresa, cita, request.user,
+                "finalizada" if finalizar else "borrador",
+            )
             if finalizar:
                 messages.success(
                     request,
@@ -1991,24 +2007,9 @@ def guardar_control_camara_hiperbarica(request, empresa_slug, cita_id):
 
                 if not duplicada:
                     with transaction.atomic():
-                        programa_guardado = programa_form.save(commit=False)
-                        programa_guardado.empresa = empresa
-                        programa_guardado.paciente = cita.paciente
-                        if not programa_guardado.pk:
-                            programa_guardado.creado_por = request.user
-                        programa_guardado.actualizado_por = request.user
-                        programa_guardado.save()
-
-                        sesion_guardada = borrador_form.save(commit=False)
-                        sesion_guardada.programa = programa_guardado
-                        sesion_guardada.empresa = empresa
-                        sesion_guardada.paciente = cita.paciente
-                        sesion_guardada.cita = cita
-                        sesion_guardada.estado = "borrador"
-                        if not sesion_guardada.pk:
-                            sesion_guardada.creado_por = request.user
-                        sesion_guardada.actualizado_por = request.user
-                        sesion_guardada.save()
+                        programa_guardado, sesion_guardada = _guardar_control_cita_formularios(
+                            programa_form, borrador_form, empresa, cita, request.user, "borrador",
+                        )
                     programa = programa_guardado
                     sesion = sesion_guardada
                     borrador_guardado_automaticamente = True
@@ -2165,31 +2166,9 @@ def guardar_terapia_postquirurgica(request, empresa_slug, cita_id):
                 validos = False
 
     def guardar(programa_limpio, sesion_limpia, estado):
-        with transaction.atomic():
-            programa_guardado = programa_limpio.save(commit=False)
-            programa_guardado.empresa = empresa
-            programa_guardado.paciente = cita.paciente
-            if not programa_guardado.pk:
-                programa_guardado.creado_por = request.user
-            programa_guardado.actualizado_por = request.user
-            programa_guardado.sesiones_habilitadas = max(
-                programa_guardado.sesiones_habilitadas,
-                sesion_limpia.cleaned_data["numero_sesion"],
-                sesion_limpia.cleaned_data.get("numero_sesion_adicional") or 0,
-                30,
-            )
-            programa_guardado.save()
-            sesion_guardada = sesion_limpia.save(commit=False)
-            sesion_guardada.programa = programa_guardado
-            sesion_guardada.empresa = empresa
-            sesion_guardada.paciente = cita.paciente
-            sesion_guardada.cita = cita
-            sesion_guardada.estado = estado
-            if not sesion_guardada.pk:
-                sesion_guardada.creado_por = request.user
-            sesion_guardada.actualizado_por = request.user
-            sesion_guardada.save()
-        return programa_guardado, sesion_guardada
+        return _guardar_control_cita_formularios(
+            programa_limpio, sesion_limpia, empresa, cita, request.user, estado, postquirurgica=True,
+        )
 
     if validos:
         _, guardada = guardar(programa_form, sesion_form, "finalizada" if finalizar else "borrador")

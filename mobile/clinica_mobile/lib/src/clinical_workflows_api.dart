@@ -369,6 +369,18 @@ ClinicalControlSession _controlSession(
   }
   final stamp = _string(row, 'occurred_at');
   _wallTime(stamp);
+  final descriptor = row['linked_control'] == null
+      ? null
+      : _linkedDescriptor(
+          row['linked_control'],
+          patientId: requested.patientId,
+          sessionId: _id(row),
+          programId: program,
+          kind: requested.kind,
+        );
+  if (descriptor != null && (!linked || (locked && descriptor.canEdit))) {
+    throw const ClinicalFailure('invalid_response');
+  }
   return ClinicalControlSession(
     id: _id(row),
     programId: program,
@@ -386,6 +398,7 @@ ClinicalControlSession _controlSession(
         ? const []
         : _clinicalReadSections(row['sections']),
     linkedNotice: _clinicalText(row['linked_notice']),
+    linkedControl: descriptor,
   );
 }
 

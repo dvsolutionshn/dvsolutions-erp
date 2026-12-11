@@ -84,6 +84,7 @@ class ClinicalControlSession {
     this.additionalNumber,
     this.sections = const [],
     this.linkedNotice = '',
+    this.linkedControl,
   });
   final String id,
       programId,
@@ -96,6 +97,7 @@ class ClinicalControlSession {
   final int? phase, additionalNumber;
   final bool locked, appointmentLinked, canEdit;
   final List<ClinicalReadSection> sections;
+  final ClinicalLinkedControlDescriptor? linkedControl;
 }
 
 class ClinicalControlPage {

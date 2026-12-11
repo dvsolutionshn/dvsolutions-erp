@@ -7,6 +7,7 @@ enum ClinicalFormResource {
   treatment('treatments', 'tratamiento'),
   plan('plans', 'plan de tratamiento'),
   controlSession('controls', 'sesión de control'),
+  linkedControlSession('controls', 'sesión de la cita'),
   controlCapacity('controls', 'cupo de control');
 
   const ClinicalFormResource(this.path, this.label);
@@ -45,6 +46,49 @@ class ClinicalControlScope {
   final String patientId, kind;
   final String? programId, sessionId;
   final int? phase, number;
+}
+
+/// Server-authorized identity of one existing Hospital appointment control.
+/// It never changes the company selected for the native session.
+class ClinicalLinkedControlScope {
+  const ClinicalLinkedControlScope({
+    required this.patientId,
+    required this.kind,
+    required this.programId,
+    required this.sessionId,
+    required this.appointmentId,
+    required this.sourceCompanySlug,
+  });
+  final String patientId, kind, programId, sessionId, appointmentId;
+  final String sourceCompanySlug;
+}
+
+class ClinicalLinkedControlSave {
+  const ClinicalLinkedControlSave({
+    required this.id,
+    required this.outcome,
+    required this.finalized,
+    required this.errorsNeedReload,
+    this.fieldErrors = const {},
+    this.nonFieldErrors = const [],
+  });
+  final String id, outcome;
+  final bool finalized, errorsNeedReload;
+  final Map<String, List<String>> fieldErrors;
+  final List<String> nonFieldErrors;
+  bool get draftSaved => outcome == 'draft_saved';
+}
+
+class ClinicalLinkedControlDescriptor {
+  const ClinicalLinkedControlDescriptor({
+    required this.scope,
+    required this.canEdit,
+    required this.sourceName,
+    required this.sourceInitial,
+  });
+  final ClinicalLinkedControlScope scope;
+  final bool canEdit;
+  final String sourceName, sourceInitial;
 }
 
 class ClinicalFieldCondition {
@@ -129,6 +173,7 @@ class ClinicalFormDefinition {
     this.documentKind,
     this.documentCategory,
     this.controlScope,
+    this.linkedScope,
   });
   final ClinicalFormResource resource;
   final String? id;
@@ -144,6 +189,7 @@ class ClinicalFormDefinition {
   final String? documentKind;
   final String? documentCategory;
   final ClinicalControlScope? controlScope;
+  final ClinicalLinkedControlScope? linkedScope;
   Iterable<ClinicalFormField> get fields =>
       sections.expand((section) => section.fields);
 }

@@ -13,6 +13,39 @@ import '../widgets.dart';
 import 'clinical_form_screen.dart';
 import 'clinical_record_screen.dart';
 
+bool canEditClinicalLinkedControl(
+  ClinicalSessionController session,
+  ClinicalLinkedControlDescriptor descriptor,
+) =>
+    session.ready &&
+    descriptor.canEdit &&
+    session.bootstrap!.capabilities.allows(
+      'linked_control_write_${descriptor.scope.kind}',
+    );
+
+Future<String?> showClinicalLinkedControlForm(
+  BuildContext context, {
+  required ClinicalSessionController session,
+  required ClinicalLinkedControlDescriptor descriptor,
+}) async {
+  if (!canEditClinicalLinkedControl(session, descriptor)) return null;
+  if (session.saveWarning?.resource ==
+      ClinicalFormResource.linkedControlSession) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Primero revisá el guardado anterior.')),
+    );
+    return null;
+  }
+  return showClinicalForm(
+    context,
+    session: session,
+    resource: ClinicalFormResource.linkedControlSession,
+    id: descriptor.scope.sessionId,
+    linkedScope: descriptor.scope,
+    sourceCompanyName: descriptor.sourceName,
+  );
+}
+
 Future<void> showClinicalControls(
   BuildContext context, {
   required ClinicalSessionController session,
@@ -366,7 +399,13 @@ class _ControlBoardState extends State<_ControlBoardScreen> {
       builder: (context) =>
           _ControlSessionDetail(session: widget.session, scope: scope),
     );
-    if (edit == true && mounted && _read.current) await _edit(scope);
+    if (mounted && _read.current) {
+      if (edit == true) {
+        await _edit(scope);
+      } else {
+        await _read.load();
+      }
+    }
   }
 
   @override
@@ -491,7 +530,7 @@ class _ControlBoardState extends State<_ControlBoardScreen> {
                       else ...[
                         Text(
                           slot.appointmentLinked
-                              ? 'Desde cita · sólo consulta'
+                              ? 'Desde cita · ver atención'
                               : slot.locked
                               ? 'Finalizada · bloqueada'
                               : 'Ver registro',
@@ -541,14 +580,35 @@ class _ControlSessionDetail extends StatefulWidget {
 
 class _ControlSessionDetailState extends State<_ControlSessionDetail> {
   late final ClinicalScopedRead<ClinicalControlSession> _read;
+  bool _editingLinked = false;
   @override
   void initState() {
     super.initState();
     _read = ClinicalScopedRead(
       widget.session,
       () => widget.session.api.controlSession(widget.scope),
+      sourceScoped: widget.session.bootstrap?.company.slug == 'hospital_mia',
     );
     unawaited(_read.load());
+  }
+
+  Future<void> _editLinked(ClinicalLinkedControlDescriptor descriptor) async {
+    if (_editingLinked ||
+        !_read.current ||
+        !canEditClinicalLinkedControl(widget.session, descriptor)) {
+      return;
+    }
+    setState(() => _editingLinked = true);
+    try {
+      await showClinicalLinkedControlForm(
+        context,
+        session: widget.session,
+        descriptor: descriptor,
+      );
+      if (mounted && _read.current) await _read.load();
+    } finally {
+      if (mounted) setState(() => _editingLinked = false);
+    }
   }
 
   @override
@@ -561,7 +621,26 @@ class _ControlSessionDetailState extends State<_ControlSessionDetail> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _read,
     builder: (context, _) {
-      if (!_read.current) return const SizedBox.shrink();
+      if (!_read.current) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.session.sourceFailure?.message ?? 'El acceso cambió. Los datos del control se quitaron de la memoria.',
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Cerrar'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       final value = _read.data;
       return FractionallySizedBox(
         heightFactor: .94,
@@ -612,6 +691,31 @@ class _ControlSessionDetailState extends State<_ControlSessionDetail> {
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   child: ClinicCard(child: Text(value.linkedNotice)),
                 ),
+              if (value.linkedControl != null) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    'Origen: ${value.linkedControl!.sourceName}',
+                    key: const Key('native-linked-control-origin'),
+                  ),
+                ),
+                if (!value.locked &&
+                    canEditClinicalLinkedControl(
+                      widget.session,
+                      value.linkedControl!,
+                    ))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: FilledButton.icon(
+                      key: const Key('edit-native-linked-control-session'),
+                      onPressed: _editingLinked
+                          ? null
+                          : () => _editLinked(value.linkedControl!),
+                      icon: const Icon(Icons.edit_calendar_outlined),
+                      label: const Text('Editar sesión de la cita'),
+                    ),
+                  ),
+              ],
               for (final section in value.sections)
                 Padding(
                   padding: const EdgeInsets.only(top: 14),

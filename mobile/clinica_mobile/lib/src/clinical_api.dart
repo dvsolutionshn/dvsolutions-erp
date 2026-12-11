@@ -16,6 +16,7 @@ import 'clinical_files.dart';
 
 part 'clinical_documents_api.dart';
 part 'clinical_workflows_api.dart';
+part 'clinical_linked_controls_api.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {
@@ -858,6 +859,7 @@ class ClinicalApiClient {
     ClinicalNoteScope? noteScope,
     String? patientId,
     ClinicalControlScope? controlScope,
+    ClinicalLinkedControlScope? linkedScope,
     String? documentKind,
     String? documentCategory,
   }) async {
@@ -866,7 +868,7 @@ class ClinicalApiClient {
     if (date != null) _day(date);
     final json = await _request(
       'GET',
-      '${_formResourcePath(resource, id: resource == ClinicalFormResource.controlSession ? null : id, noteScope: noteScope, patientId: patientId, documentKind: documentKind, controlScope: controlScope)}form/',
+      '${_formResourcePath(resource, id: resource == ClinicalFormResource.controlSession ? null : id, noteScope: noteScope, patientId: patientId, documentKind: documentKind, controlScope: controlScope, linkedScope: linkedScope)}form/',
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
       query: {
@@ -885,6 +887,7 @@ class ClinicalApiClient {
       documentKind: documentKind,
       documentCategory: documentCategory,
       controlScope: controlScope,
+      linkedScope: linkedScope,
     );
   }
 
@@ -940,6 +943,9 @@ class ClinicalApiClient {
     Map<String, Object?> fields, {
     Map<String, ClinicalPickedFile> files = const {},
   }) async {
+    if (form.resource == ClinicalFormResource.linkedControlSession) {
+      throw const ClinicalFailure('invalid_request');
+    }
     final scope = _active();
     if (form.id != null) _validateId(form.id!);
     final permitted = form.fields
@@ -1293,6 +1299,7 @@ AppointmentSummary _appointment(Map<String, dynamic> map) {
     professionalColor: _color(map, 'professional_color'),
     wallClock: true,
     canEdit: _capability(map, 'can_edit'),
+    linkedControls: _appointmentLinkedControls(map),
   );
 }
 
@@ -1367,7 +1374,18 @@ ClinicalFormDefinition _clinicalForm(
   String? documentKind,
   String? documentCategory,
   ClinicalControlScope? controlScope,
+  ClinicalLinkedControlScope? linkedScope,
 }) {
+  if (resource == ClinicalFormResource.linkedControlSession) {
+    if (linkedScope == null) throw const ClinicalFailure('invalid_request');
+    _validateLinkedScope(linkedScope);
+    if (requestedId != linkedScope.sessionId ||
+        (patientId != null && patientId != linkedScope.patientId)) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _matchLinkedScope(_object(data['scope']), linkedScope);
+    patientId = linkedScope.patientId;
+  }
   if (resource == ClinicalFormResource.controlSession ||
       resource == ClinicalFormResource.controlCapacity) {
     if (controlScope == null) throw const ClinicalFailure('invalid_request');
@@ -1603,6 +1621,7 @@ ClinicalFormDefinition _clinicalForm(
     documentKind: documentKind,
     documentCategory: documentCategory,
     controlScope: controlScope,
+    linkedScope: linkedScope,
     recipe: resource == ClinicalFormResource.recipe
         ? _recipeForm(data['recipe'])
         : null,
@@ -1626,8 +1645,19 @@ String _formResourcePath(
   String? patientId,
   String? documentKind,
   ClinicalControlScope? controlScope,
+  ClinicalLinkedControlScope? linkedScope,
 }) {
   if (id != null) _validateId(id);
+  if (resource == ClinicalFormResource.linkedControlSession) {
+    if (linkedScope == null || id != linkedScope.sessionId) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _validateLinkedScope(linkedScope);
+    if (patientId != null && patientId != linkedScope.patientId) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    return 'patients/${linkedScope.patientId}/controls/${linkedScope.kind}/sessions/${linkedScope.sessionId}/linked/';
+  }
   if (resource == ClinicalFormResource.controlSession ||
       resource == ClinicalFormResource.controlCapacity) {
     if (controlScope == null) throw const ClinicalFailure('invalid_request');

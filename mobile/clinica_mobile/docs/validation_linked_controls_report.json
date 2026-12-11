@@ -1,0 +1,59 @@
+{
+  "reviewed_at": "2026-12-11",
+  "baseline_commit": "ee65b0ccf9bbe22ef98decce6178202ef87cc59b",
+  "scope": {
+    "selected_companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+    "clinical_source": "hospital_mia, exactly the existing central-agenda clinical link; no satellite-owned session is moved or granted a new write permission",
+    "operation": "Edit an existing appointment-linked hyperbaric/postoperative session, save draft or finalize through original validators; no create, initialization, delete, reschedule, payment, new signature operation or notification send.",
+    "shared_backend_change": "Extracted the original CRM atomic program/session save into _guardar_control_cita_formularios. Original camera success/fallback and postoperative local guardar delegate to it; web forms, permission gates, validation branches, messages, redirects and templates unchanged.",
+    "models_migrations_roles_accounts_or_permissions_changed": false,
+    "web_templates_css_js_billing_or_platform_bridges_changed": false,
+    "production_activation_or_deployment": false,
+    "real_patient_account_device_or_message_used": false
+  },
+  "backend_validation": {
+    "native_api_suite": {"executed": 309, "passed": 309, "skipped": 0, "command": "python -m django test clinica_native_api --settings=config.settings_native_api_test --noinput"},
+    "new_tests_included_in_total": {"linked_forms_and_original_policy": 16, "transport_scopes_and_outcome_receipts": 9},
+    "original_crm_mobile_controls": {"executed": 30, "passed": 30, "command": "python -m django test crm.test_mobile_appointment_controls --settings=config.settings_native_api_test --noinput"},
+    "original_signed_workflow_cases": {"executed": 3, "passed": 3, "cases": ["test_control_no_acepta_el_id_de_otra_sesion_con_scope_valido", "test_controles_de_agenda_reutilizan_paciente_y_cita_en_web_y_app", "test_finalizar_control_incompleto_conserva_borrador_y_permite_corregirlo_sin_duplicar"]},
+    "real_policy_synthetic_http": {"executed": 5, "passed": 5, "setting": "config.settings_native_device_qa", "module": "clinica_native_api.linked_control_integration_cases", "note": "Existing reviewed private device-policy QA overlay, synthetic SQLite memory only. Mechanically synchronized API and the single shared crm/views.py helper; no private Core/config/models published."},
+    "checks": {"django": "No issues", "makemigrations_check_dry_run": "No changes detected"},
+    "isolation": "In-memory SQLite, LocMem mail/cache, outgoing sockets blocked by NoNetworkRunner; no production database, credentials, patient files or external patient transport."
+  },
+  "flutter_validation": {
+    "suite": {"executed": 229, "passed": 229, "command": "flutter --suppress-analytics test --reporter compact"},
+    "breakdown": {"existing_tests": 204, "new_linked_contract_and_controller_tests": 16, "new_linked_widget_tests": 9},
+    "analyze": "No issues found",
+    "synthetic_wire_fixture": "Four-company actual Django HTTP responses, gzip/base64 only; tokens/passwords/device credentials excluded, revisions and submission grants replaced with inert placeholders.",
+    "responsive": {
+      "unique_pngs": 64,
+      "matrix": "2 kinds x4 scenes (agenda entry/form/finalization confirmation/committed draft fallback) x4 selected companies x2 widths (320/390). Separate 320px text-scale2 widgets and source-lifecycle cases passed.",
+      "root_sampled_visual_review": ["320-medical_spa-camera-agenda-entry-synthetic.png", "320-luque_aestetic-camera-draft-saved-synthetic.png", "390-serviciosmedicos-post-confirmation-synthetic.png", "390-medical_spa-camera-form-synthetic.png"],
+      "note": "Native component rendering with synthetic responses; render transports simulate save only and never submit a clinical POST or message. Not a physical iPhone or pixel-identical PWA certification."
+    }
+  },
+  "verified_behaviors": [
+    "Original source Hospital membership, area read/write, clinical/agenda readonly, card-only, selected/source device gates and mirror visibility/eligibility; no inference of clinical rights merely from selected-company appointment editing",
+    "Same authorized native editor from Agenda detail in four selected companies; own Hospital control detail also offers the separate editor without inventing agenda-read permission",
+    "Hospital source and selected company displayed separately; exact six-field linked scope, immutable patient/program/session/appointment/source and appointment-imposed phase/number",
+    "Existing session-only editing, original program/session fields, authorship/audit, cross-number conflicts, full rollback and finalized session locks",
+    "Original incomplete-finalization fallback commits a valid draft and returns outcome draft_saved, never finalized or422 after commit; other invalid forms return422 with no save",
+    "Receipts persist only keyed payload digest, scope, ID and outcome enum; errors and medical values are response-only. Fresh authorization precedes replay, and exact replay preserves the original outcome even if current record state changes",
+    "Committed draft remains visible readonly with original safe errors and explicit Corregir action; that action fetches a new authorized form/grant and does not retry POST or clear an uncommitted unknown outcome",
+    "Unknown-save retry freezes the original intent/body and requires explicit action. Double touch does not duplicate the POST; source invalidation accounts for pending linked saves and late responses",
+    "Source revocation clears only source-bound form/read state and preserves selected-company access and own satellite control details; optional linked metadata never adds a Hospital gate to those own historical reads",
+    "No permission-dependent navigation to forbidden Agenda: mirror/no-directory users can review permitted Agenda, while Hospital clinical-only users keep the warning without inventing calendar access",
+    "Existing direct-control routes remain unable to mutate a linked session; only the separate descriptor and linked route authorize the new operation"
+  ],
+  "platforms": {
+    "android_debug": {"compiled": true, "variant": "debug/default-live-disabled", "artifact_sha256": "9a63185281f1b85f6826e336ab6cbd69d0d2f2d120eafa2ef0fda5b38bc24d27", "artifact_bytes": 185285247, "artifact_committed": false, "physical_device_tested": false, "release_signed_or_distributed": false},
+    "ios": "Mac/Xcode compilation, signing, distribution and physical iPhone testing remain deferred by the user. No claim of an installed iPhone update or App Store publication."
+  },
+  "limitations": [
+    "Satellite-owned legacy linked sessions remain readonly/unsupported for this editor, as the original CRM is Hospital-only. Four-company access delegates to existing eligible central Hospital appointments, not cross-company patient/session reassignment.",
+    "Only existing linked sessions are edited; creating a session/program for an appointment that has no session is not introduced here.",
+    "Native locks follow source company/patient/program/session/appointment with identity revalidation. SQLite tests do not certify real PostgreSQL concurrency or every legacy-writer race; no changes to web lock policy were introduced.",
+    "Mutation grants/receipts remain bounded to16 intents/15min per native session, not permanent idempotency after expiry/new login. Replay of a committed draft can require a fresh form because field errors are deliberately not stored in Session.",
+    "API and writes remain disabled by default. Publishing a feature branch does not activate production or sign/distribute iOS; any future activation must preserve actual server changes and the reviewed private device-policy dependencies."
+  ]
+}

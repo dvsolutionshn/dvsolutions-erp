@@ -33,6 +33,7 @@ recipes = SimpleLazyObject(lambda: import_module("clinica_native_api.recipes"))
 documents = SimpleLazyObject(lambda: import_module("clinica_native_api.documents"))
 treatments = SimpleLazyObject(lambda: import_module("clinica_native_api.treatments"))
 controls = SimpleLazyObject(lambda: import_module("clinica_native_api.controls"))
+linked_controls = SimpleLazyObject(lambda: import_module("clinica_native_api.linked_controls"))
 
 
 logger = logging.getLogger(__name__)
@@ -247,7 +248,7 @@ def bootstrap(request):
         "capabilities": {**queries.capabilities(request.user, empresa),
                          **history_reads.capabilities(request), **history_reads.therapy_capabilities(request), **_write_permissions(request),
                          **recipes.permissions(request), **documents.permissions(request),
-                         **treatments.permissions(request), **controls.permissions(request)},
+                         **treatments.permissions(request), **controls.permissions(request), **linked_controls.permissions(request)},
     }
 
 
@@ -321,6 +322,7 @@ def appointment(request, appointment_id):
     result = queries.appointment_detail(request, request.empresa_erp, appointment_id)
     result["data"]["can_edit"] = bool(getattr(settings, "CLINICA_NATIVE_WRITES_ENABLED", False)
                                            and appointment_writes.can_edit(request, appointment_id))
+    result["data"]["linked_controls"] = linked_controls.by_appointment(request, appointment_id)
     return {"company": _company(request.empresa_erp), **result}
 
 
@@ -540,7 +542,23 @@ def control_detail(request, patient_id, kind, session_id):
     if request.method == "POST":
         return {"company": _company(request.empresa_erp), "data": controls.submit(request,
             _write_payload(request), patient_id, kind, **_control_selection(request, session_id=session_id))}
-    return {"company": _company(request.empresa_erp), "data": controls.detail(request, patient_id, kind, session_id)}
+    data = controls.detail(request, patient_id, kind, session_id)
+    # This endpoint reads a selected-company clinical record, not a mirror.
+    # Satellite-owned historical sessions must not acquire a new Hospital gate.
+    data["linked_control"] = linked_controls.descriptor(request, patient_id, kind, session_id) if (
+        data["appointment_linked"] and request.empresa_erp.slug == "hospital_mia") else None
+    return {"company": _company(request.empresa_erp), "data": data}
+
+
+@endpoint("GET", writing=True)
+def linked_control_form(request, patient_id, kind, session_id):
+    return {"company": _company(request.empresa_erp), "data": linked_controls.prepare(request, patient_id, kind, session_id)}
+
+
+@endpoint("POST", writing=True)
+def linked_control_save(request, patient_id, kind, session_id):
+    return {"company": _company(request.empresa_erp),
+            "data": linked_controls.submit(request, _write_payload(request), patient_id, kind, session_id)}
 
 
 @endpoint("GET", writing=True)

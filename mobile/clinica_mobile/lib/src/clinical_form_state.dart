@@ -17,6 +17,7 @@ class ClinicalFormController extends ChangeNotifier {
     this.documentKind,
     this.documentCategory,
     this.controlScope,
+    this.linkedScope,
   }) {
     _scope = session.generation;
     _sourceScope = session.sourceGeneration;
@@ -30,6 +31,7 @@ class ClinicalFormController extends ChangeNotifier {
   final String? documentKind;
   final String? documentCategory;
   final ClinicalControlScope? controlScope;
+  final ClinicalLinkedControlScope? linkedScope;
   late final int _scope;
   late final int _sourceScope;
   int _request = 0;
@@ -46,6 +48,7 @@ class ClinicalFormController extends ChangeNotifier {
   bool needsReload = false;
   bool dirty = false;
   String? savedId;
+  ClinicalLinkedControlSave? linkedSave;
   Map<String, Object?>? _frozen;
   final _changedNames = <String>{};
   int? _saveIntent;
@@ -54,7 +57,10 @@ class ClinicalFormController extends ChangeNotifier {
       !_disposed &&
       session.ready &&
       session.generation == _scope &&
-      (resource != ClinicalFormResource.appointment ||
+      (!{
+            ClinicalFormResource.appointment,
+            ClinicalFormResource.linkedControlSession,
+          }.contains(resource) ||
           session.sourceGeneration == _sourceScope);
   bool get editable =>
       current &&
@@ -63,6 +69,7 @@ class ClinicalFormController extends ChangeNotifier {
       !saving &&
       !ambiguous &&
       !needsReload &&
+      linkedSave == null &&
       savedId == null;
   bool get permitted {
     final caps = session.bootstrap?.capabilities;
@@ -93,6 +100,10 @@ class ClinicalFormController extends ChangeNotifier {
       ClinicalFormResource.controlCapacity =>
         controlScope != null &&
             caps.allows('control_write_${controlScope!.kind}'),
+      ClinicalFormResource.linkedControlSession =>
+        linkedScope != null &&
+            id == linkedScope!.sessionId &&
+            caps.allows('linked_control_write_${linkedScope!.kind}'),
     };
   }
 
@@ -104,6 +115,7 @@ class ClinicalFormController extends ChangeNotifier {
     definition = null;
     failure = null;
     savedId = null;
+    linkedSave = null;
     values.clear();
     _changedNames.clear();
     _frozen = null;
@@ -147,6 +159,7 @@ class ClinicalFormController extends ChangeNotifier {
         documentKind: documentKind,
         documentCategory: documentCategory,
         controlScope: controlScope,
+        linkedScope: linkedScope,
         date: resource == ClinicalFormResource.appointment && id == null
             ? clinicDate(session.selectedDate)
             : null,
@@ -244,6 +257,7 @@ class ClinicalFormController extends ChangeNotifier {
         savedId != null) {
       return;
     }
+    if (linkedSave != null) return;
     if (!permitted) {
       failure = const ClinicalFailure('writes_disabled');
       notifyListeners();
@@ -259,9 +273,45 @@ class ClinicalFormController extends ChangeNotifier {
     nonFieldErrors = const [];
     notifyListeners();
     try {
-      final result = await session.api.saveForm(form, _frozen!, files: uploads);
+      final linkedResult = resource == ClinicalFormResource.linkedControlSession
+          ? await session.api.saveLinkedControlForm(form, _frozen!)
+          : null;
+      final result =
+          linkedResult?.id ??
+          await session.api.saveForm(form, _frozen!, files: uploads);
       if (!current || request != _request) return;
       session.finishNativeSave(_saveIntent!, confirmed: true);
+      if (!current || request != _request) return;
+      if (linkedResult?.draftSaved == true) {
+        linkedSave = ClinicalLinkedControlSave(
+          id: linkedResult!.id,
+          outcome: linkedResult.outcome,
+          finalized: linkedResult.finalized,
+          errorsNeedReload: linkedResult.errorsNeedReload,
+        );
+        saving = false;
+        ambiguous = false;
+        dirty = false;
+        _frozen = null;
+        _saveIntent = null;
+        final names = form.fields
+            .where((field) => !field.readOnly)
+            .map((field) => field.name)
+            .toSet();
+        fieldErrors = Map.unmodifiable(
+          Map.fromEntries(
+            linkedResult.fieldErrors.entries.where(
+              (entry) => names.contains(entry.key),
+            ),
+          ),
+        );
+        nonFieldErrors = [
+          ...linkedResult.nonFieldErrors,
+          if (linkedResult.fieldErrors.keys.any((key) => !names.contains(key))) 'No se pudo validar un dato no editable. Volvé a cargar para corregir el borrador.',
+        ];
+        notifyListeners();
+        return;
+      }
       _discard();
       savedId = result;
       saving = false;

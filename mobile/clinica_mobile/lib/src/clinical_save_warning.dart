@@ -28,6 +28,7 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
       ClinicalFormResource.document => 'Documentos clínicos',
       ClinicalFormResource.treatment => 'Tratamientos',
       ClinicalFormResource.plan => 'Planes de tratamiento',
+      ClinicalFormResource.linkedControlSession => 'Citas y controles clínicos',
       ClinicalFormResource.controlSession ||
       ClinicalFormResource.controlCapacity => 'Controles clínicos',
     };

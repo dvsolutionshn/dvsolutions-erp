@@ -173,9 +173,17 @@ actuales por empresa y por tipo de control. Un permiso de registro sin lectura
 abre sólo su formulario, sin consultar atenciones previas. El permiso de un
 control no habilita el otro ni concede un directorio de pacientes.
 
-Las sesiones ya vinculadas a una cita mantienen su consulta autorizada, con aviso
-de sólo lectura desde este circuito. Su editor específico de agenda se adapta en
-otra etapa; no se desvinculan citas ni se abre una página web como sustituto.
+Las sesiones vinculadas conservan un circuito separado: su descriptor autorizado
+abre «Editar sesión de la cita» con los formularios originales y el origen Hospital
+Mía visible. Las cuatro empresas reutilizan la agenda central según los permisos
+existentes; los controles propios históricos de una clínica satélite no se mueven
+ni se hacen editables. No se abre una página web como sustituto.
+
+Finalizar pide confirmación. Si faltan datos y el guardado original permite un
+borrador, la app muestra «Borrador guardado; no se pudo finalizar», sin cerrar como
+finalizada ni reenviar el POST. Corregir obtiene un formulario nuevo del borrador
+real guardado. Revocar la fuente o cambiar empresa/sesión invalida el editor y los
+resultados en vuelo, igual que el resto de datos sensibles.
 
 Se mantiene el tema, tarjetas, navegación y controlador de formularios; esto no
 certifica una copia pixel a pixel de la PWA ni una prueba física en iPhone. La

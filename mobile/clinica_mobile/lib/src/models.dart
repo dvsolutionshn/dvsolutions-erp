@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'clinical_form_models.dart';
+
 const clinicCompanies = <ClinicCompany>[
   ClinicCompany('hospital_mia', 'Hospital Mía', 'H'),
   ClinicCompany('medical_spa', 'Medical Spa', 'M'),
@@ -72,6 +74,7 @@ class AppointmentSummary {
     this.status = 'Confirmada',
     this.wallClock = false,
     this.canEdit = false,
+    this.linkedControls = const [],
   });
   final String id;
   final String patientName;
@@ -89,6 +92,7 @@ class AppointmentSummary {
 
   /// API values are clinic wall-clock components, never device-zone instants.
   final bool wallClock;
+  final List<ClinicalLinkedControlDescriptor> linkedControls;
   DateTime get displayStart => wallClock ? startsAt : startsAt.toLocal();
   DateTime get displayEnd => wallClock ? endsAt : endsAt.toLocal();
 }

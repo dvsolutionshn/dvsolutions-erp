@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.4.0-native-treatment-and-direct-control-workflows",
+  "contract_version": "1.5.0-native-appointment-linked-control-editing",
   "reviewed_at": "2026-12-11",
   "implementation": "clinica_native_api",
   "status": "implemented_default_disabled_pending_controlled_activation",
@@ -50,6 +50,8 @@
     "error_note": "The error envelope is FLAT. Never display arbitrary server exception text, redirects, SQL errors or HTML. All responses no-store."
   },
   "routes": [
+    {"method": "GET", "path": "patients/<source_patient_id>/controls/<kind>/sessions/<session_id>/linked/form/", "response": ["ok", "company:selected", "data{scope,patient,resource_id,sections,revision,submission_key,submit_confirmation}"]},
+    {"method": "POST", "path": "patients/<source_patient_id>/controls/<kind>/sessions/<session_id>/linked/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company:selected", "data{id,saved:true,outcome:draft|finalized|draft_saved,finalized,errors_need_reload,optional:field_errors/non_field_errors}"]},
     {"method": "GET", "path": "treatments/", "query": ["q<=200", "state=original choice", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta"]},
     {"method": "GET", "path": "treatments/<id>/", "response": ["ok", "company", "data"]},
     {"method": "GET", "path": "treatments/form/options/", "query": ["field=paciente", "q<=200", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items[{id,label}]", "meta"]},
@@ -177,9 +179,22 @@
     "selection": "Scope{patient_id,kind,program_id:null|id,session_id:null|id,phase:null|1|2,number:null|id} is pinned before grant/replay. POST uses server schema selection, never authority from medical fields. Camera has no phase. Current role and company checked on every read/save/receipt.",
     "finalization": "Original accion borrador|finalizar with explicit confirmation. Original validation and finalized lock preserved; completed exact receipt may confirm a prior success but cannot reopen/edit the record. No new signature operation.",
     "slots": "Existing postoperative additional-slot increment only, positive existing scoped program, explicit confirmation and keyed receipt; returns program ID, not an invented empty clinical session. No payment/stock mutation.",
-    "linked_appointments": "Only already-authorized read projection, separately marked read-only. CRM appointment-linked session editing/finalization is not part of this direct-control block; do not detach the appointment or fall back to web pages.",
+    "linked_appointments": "Direct controls do not edit or detach linked appointments. Their authorized descriptor opens the separate native linked-control editor, preserving the original Hospital source policy and its finalized locks.",
     "authorization": "Preserve original granular/legacy/limited/card-only/readonly rules and source policy. Controls do not grant a patient directory; users without that permission enter via an already-selected authorized patient context. No roles, accounts or global permissions changed.",
     "concurrency": "Revision covers selected records; program/patient/session locks and existing Session receipt share atomic native save. No permanent duplicate guarantee or certification of all PostgreSQL/legacy-web concurrency races."
+  },
+  "linked_control_contract": {
+    "capabilities": ["linked_controls_read", "linked_control_write", "linked_control_write_camara_hiperbarica", "linked_control_write_terapias_postquirurgicas"],
+    "descriptor": "Session detail data.linked_control=null|{scope,can_edit,source_company:{slug,name,initial},locked}; appointment DETAIL data.linked_controls=[]|[descriptor] (maximum2). Not added to the bulk agenda list. Descriptor absence does not grant a guessed editor.",
+    "direct_compatibility": "Existing direct-board linked_write_supported:false and direct session can_edit:false still mean that the DIRECT save route cannot edit a linked session. Only the separate descriptor/capability and linked route authorize the new editor.",
+    "scope": "Exactly {patient_id,kind,program_id,session_id,appointment_id,source_company_slug}; all IDs positive signed64, kind one of the two original controls, source_company_slug ONLY hospital_mia. Resource ID is existing session ID. Source patient is not a selected-company patient alias. Selected company is separately bound by authenticated Session/grant and revision.",
+    "four_company_source": "Same native editor for four selected companies, using the ORIGINAL central Hospital appointment as the web's clinical link does. Selected/source policy callbacks, original mirror eligibility (including Servicios Médicos filter), source membership/license/modules and Hospital clinical area permissions remain required. A satellite-owned historical linked session is NOT moved or made writable; its existing readonly detail must not acquire a new Hospital device gate.",
+    "permissions": "No new roles/accounts/permissions. Hospital's original area read+write and legacy intersection, card-only and clinical/agenda readonly restrictions; mirror entries also preserve selected agenda visibility and clinical-link gates. Hospital direct clinical entry does not invent an agenda-read/edit-cita permission.",
+    "fields": "Original program/session forms, authorship and original shared atomic CRM save helper. Existing appointment link and program/patient IDs cannot be reassigned. Appointment-bound number/phase are readonly and imposed server-side. No create/init/delete, reschedule, payment or notification operation.",
+    "outcomes": "HTTP200 saved:true acknowledges a committed operation, not necessarily finalization. outcome draft=explicit draft, finalized=original validation passed and locked, draft_saved=original incomplete-finalization fallback committed a valid draft. A plain422 means no save. UI never calls draft_saved finalized or automatically repeats the POST.",
+    "receipt": "Same session-locked keyed receipt and exact body/revision/scope, fresh source/account/area authorization before replay. Persist only result_id and outcome enum, never clinical errors/values. Initial response can include original safe field errors; exact replay preserves original outcome but draft_saved sets errors_need_reload:true without storing those errors.",
+    "recovery": "Committed fallback keeps the visible fields readonly with an explicit draft warning. Corregir performs a NEW authorized GET/schema/grant of the actual saved draft, never a POST; no automatic finalize retry. Unknown outcomes retain the original frozen intent for explicit retry. Source revocation, suspension, timeout, company/session changes discard sensitive state and invalidate in-flight results.",
+    "platforms": "Flutter native components only, existing navigation/theme and OS bridges unchanged; no Mac/iPhone compilation or production activation in this block."
   },
   "activation_requirements": [
     "Controlled review of actual active release and approved policy/schema, preserving all unpublished changes.",

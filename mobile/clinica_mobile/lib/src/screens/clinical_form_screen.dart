@@ -26,6 +26,8 @@ Future<String?> showClinicalForm(
   String? documentKind,
   String? documentCategory,
   ClinicalControlScope? controlScope,
+  ClinicalLinkedControlScope? linkedScope,
+  String? sourceCompanyName,
 }) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
@@ -41,6 +43,8 @@ Future<String?> showClinicalForm(
     documentKind: documentKind,
     documentCategory: documentCategory,
     controlScope: controlScope,
+    linkedScope: linkedScope,
+    sourceCompanyName: sourceCompanyName,
   ),
 );
 
@@ -55,6 +59,8 @@ class ClinicalFormScreen extends StatefulWidget {
     this.documentKind,
     this.documentCategory,
     this.controlScope,
+    this.linkedScope,
+    this.sourceCompanyName,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
@@ -62,6 +68,8 @@ class ClinicalFormScreen extends StatefulWidget {
   final ClinicalNoteScope? noteScope;
   final String? patientId, documentKind, documentCategory;
   final ClinicalControlScope? controlScope;
+  final ClinicalLinkedControlScope? linkedScope;
+  final String? sourceCompanyName;
   @override
   State<ClinicalFormScreen> createState() => _ClinicalFormScreenState();
 }
@@ -75,6 +83,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   bool _allowClose = false,
       _closing = false,
       _savedHandled = false,
+      _linkedDraftHandled = false,
       _confirming = false;
 
   @override
@@ -89,6 +98,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       documentKind: widget.documentKind,
       documentCategory: widget.documentCategory,
       controlScope: widget.controlScope,
+      linkedScope: widget.linkedScope,
     )..addListener(_changed);
     unawaited(_state.load());
   }
@@ -111,6 +121,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   void _changed() {
     final definition = _state.definition;
     if (!identical(definition, _rendered)) {
+      _linkedDraftHandled = false;
       if (definition == null) FocusManager.instance.primaryFocus?.unfocus();
       _clearText();
       _rendered = definition;
@@ -146,6 +157,16 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       _allowClose = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) Navigator.pop(context, _state.savedId);
+      });
+    }
+    if (_state.linkedSave?.draftSaved == true && !_linkedDraftHandled) {
+      _linkedDraftHandled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _state.current &&
+            _state.linkedSave?.draftSaved == true) {
+          _formKey.currentState?.validate();
+        }
       });
     }
     if (mounted) setState(() {});
@@ -372,6 +393,19 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                   ),
                                 ),
                               ],
+                              if (widget.linkedScope != null) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Origen: ${widget.sourceCompanyName ?? 'Hospital Mía'} · Sesión vinculada a la cita',
+                                  key: const Key(
+                                    'native-linked-control-source',
+                                  ),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 8),
                               const Text(
                                 'Se usan los permisos y validaciones actuales del sistema.',
@@ -435,6 +469,55 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                             child: Text(
                               'El resultado del guardado no se pudo confirmar. No cambies los datos ni crees otro registro. Podés verificar este mismo intento; el servidor reconocerá si ya se guardó. No se reintenta automáticamente.',
                               style: TextStyle(height: 1.5),
+                            ),
+                          ),
+                        ],
+                        if (_state.linkedSave?.draftSaved == true) ...[
+                          const SizedBox(height: 12),
+                          ClinicCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Text(
+                                  'Borrador guardado; la sesión no se finalizó.',
+                                  key: Key('native-linked-draft-saved'),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                const Text(
+                                  'Lo escrito quedó guardado como borrador. Revisá los campos indicados. Para corregir se consultará el borrador actual; no se reenviará el guardado automáticamente.',
+                                  style: TextStyle(height: 1.5),
+                                ),
+                                for (final error in _state.nonFieldErrors)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: Text(
+                                      error,
+                                      style: const TextStyle(
+                                        color: ClinicColors.danger,
+                                      ),
+                                    ),
+                                  ),
+                                if (_state.linkedSave!.errorsNeedReload)
+                                  const Padding(
+                                    padding: EdgeInsets.only(top: 8),
+                                    child: Text(
+                                      'Este intento ya se había guardado. Volvé a consultar el formulario para revisar los datos pendientes.',
+                                    ),
+                                  ),
+                                const SizedBox(height: 12),
+                                FilledButton.icon(
+                                  key: const Key('native-linked-draft-correct'),
+                                  onPressed: _state.load,
+                                  icon: const Icon(Icons.edit_outlined),
+                                  label: const Text(
+                                    'Corregir y volver a intentar',
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -503,7 +586,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                     : 'Recargar formulario',
                               ),
                             )
-                          else
+                          else if (_state.linkedSave == null)
                             FilledButton.icon(
                               key: const Key('native-form-submit'),
                               onPressed: _state.saving || _state.loading

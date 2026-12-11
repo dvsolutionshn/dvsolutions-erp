@@ -269,7 +269,10 @@ class ClinicalSessionController extends ChangeNotifier {
   void logout() => invalidate(null);
 
   void invalidateSource(ClinicalFailure failure) {
-    if (_pendingSave?.resource == ClinicalFormResource.appointment) {
+    if ({
+      ClinicalFormResource.appointment,
+      ClinicalFormResource.linkedControlSession,
+    }.contains(_pendingSave?.resource)) {
       _interruptNativeSave();
     }
     sourceGeneration++;

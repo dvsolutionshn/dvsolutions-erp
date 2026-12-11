@@ -161,6 +161,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
   late final ClinicalReadController<AppointmentSummary> _agenda;
   ClinicSection _section = ClinicSection.home;
   late DateTime _date;
+  bool _openingLinkedControl = false;
   ClinicalSessionController get _session => widget.session;
 
   @override
@@ -384,6 +385,15 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       builder: (context, item) => ClinicAppointmentDetails(
         appointment: item,
         isPreview: false,
+        editableLinkedKinds: {
+          for (final descriptor in item.linkedControls)
+            if (canEditClinicalLinkedControl(_session, descriptor))
+              descriptor.scope.kind,
+        },
+        onEditLinkedControl: (descriptor) {
+          Navigator.pop(context);
+          unawaited(_linkedControl(descriptor));
+        },
         onEdit: item.canEdit && _session.bootstrap!.capabilities.agendaEdit
             ? () {
                 Navigator.pop(context);
@@ -392,6 +402,33 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
             : null,
       ),
     );
+  }
+
+  Future<void> _linkedControl(
+    ClinicalLinkedControlDescriptor descriptor,
+  ) async {
+    if (!mounted ||
+        _openingLinkedControl ||
+        !canEditClinicalLinkedControl(_session, descriptor)) {
+      return;
+    }
+    _openingLinkedControl = true;
+    final generation = _session.generation, source = _session.sourceGeneration;
+    try {
+      await showClinicalLinkedControlForm(
+        context,
+        session: _session,
+        descriptor: descriptor,
+      );
+      if (mounted &&
+          _session.ready &&
+          generation == _session.generation &&
+          source == _session.sourceGeneration) {
+        _agenda.refresh();
+      }
+    } finally {
+      _openingLinkedControl = false;
+    }
   }
 
   Future<void> _chooseDocuments(ClinicalDocumentsSection section) async {
@@ -753,14 +790,18 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                   onReview:
                       _session.saveWarning!.companySlug !=
                               bootstrap.company.slug ||
-                          (_session.saveWarning!.resource !=
-                                  ClinicalFormResource.appointment
+                          (!{
+                                ClinicalFormResource.appointment,
+                                ClinicalFormResource.linkedControlSession,
+                              }.contains(_session.saveWarning!.resource)
                               ? !capabilities.patientsList
                               : !capabilities.agendaRead)
                       ? null
                       : () => _open(
-                          _session.saveWarning!.resource !=
-                                  ClinicalFormResource.appointment
+                          !{
+                                ClinicalFormResource.appointment,
+                                ClinicalFormResource.linkedControlSession,
+                              }.contains(_session.saveWarning!.resource)
                               ? ClinicSection.patients
                               : ClinicSection.agenda,
                         ),
