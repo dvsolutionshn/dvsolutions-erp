@@ -6,12 +6,16 @@ from django.utils import timezone
 
 from facturacion.models import Cliente
 
-from .constants import EMPRESAS_WHATSAPP_CITAS
+from .constants import EMPRESA_RECORDATORIOS_CITA_AUTOMATICOS, EMPRESAS_WHATSAPP_CITAS
 from .models import CitaCliente, ConfiguracionCRM, NotificacionCitaWhatsApp, NotificacionCumpleanosWhatsApp, PlantillaMensaje
 from .services import WhatsAppAPIError, enviar_plantilla_cita_whatsapp, enviar_plantilla_marketing_whatsapp
 from .tokens import construir_url_respuesta_cita
 
 HORA_RECORDATORIO_CITA = time(9, 0)
+TIPOS_RECORDATORIOS_AUTOMATICOS = {
+    NotificacionCitaWhatsApp.TIPO_SEMANA,
+    NotificacionCitaWhatsApp.TIPO_DIA,
+}
 
 
 def _numero_cita(cita):
@@ -28,6 +32,7 @@ def programar_notificaciones_cita(cita, ahora=None):
     ahora = ahora or timezone.now()
     zona = timezone.get_current_timezone()
     fecha_local = timezone.localtime(cita.fecha_hora, zona).date()
+    automaticos = cita.empresa.slug == EMPRESA_RECORDATORIOS_CITA_AUTOMATICOS
 
     def a_las_nueve(dias_antes):
         fecha_recordatorio = fecha_local - timedelta(days=dias_antes)
@@ -41,6 +46,8 @@ def programar_notificaciones_cita(cita, ahora=None):
     ]
     resultado = []
     for tipo, activo, programada in reglas:
+        if automaticos:
+            activo = tipo in TIPOS_RECORDATORIOS_AUTOMATICOS
         existente = NotificacionCitaWhatsApp.objects.filter(cita=cita, tipo=tipo).first()
         if not activo:
             if existente and existente.estado in {"pendiente", "error"}:
@@ -61,7 +68,11 @@ def programar_notificaciones_cita(cita, ahora=None):
         if (
             notificacion.estado != "enviado"
             and programada > ahora
-            and notificacion.programada_para != programada
+            and (
+                notificacion.programada_para != programada
+                or automaticos and notificacion.estado == "omitido"
+                and cita.estado in {"pendiente", "confirmada"}
+            )
         ):
             notificacion.programada_para = programada
             notificacion.estado = "pendiente"
@@ -79,12 +90,17 @@ def procesar_notificacion(notificacion_id, ahora=None):
         # joins externos. Bloqueamos solo la fila de la notificacion y luego
         # cargamos la cita con sus relaciones opcionales para armar el mensaje.
         notificacion = NotificacionCitaWhatsApp.objects.select_for_update().get(id=notificacion_id)
-        if notificacion.estado == "enviado" or notificacion.programada_para > ahora:
+        if notificacion.estado in {"enviado", "omitido"} or notificacion.programada_para > ahora:
             return notificacion
         cita = CitaCliente.objects.select_related(
             "empresa", "paciente", "cliente", "servicio_clinico", "profesional_salud"
         ).get(id=notificacion.cita_id)
         if cita.estado in {"cancelada", "realizada"} or cita.fecha_hora <= ahora:
+            notificacion.estado = "omitido"
+            notificacion.save(update_fields=["estado", "fecha_actualizacion"])
+            return notificacion
+        automaticos = cita.empresa.slug == EMPRESA_RECORDATORIOS_CITA_AUTOMATICOS
+        if automaticos and notificacion.tipo not in TIPOS_RECORDATORIOS_AUTOMATICOS:
             notificacion.estado = "omitido"
             notificacion.save(update_fields=["estado", "fecha_actualizacion"])
             return notificacion

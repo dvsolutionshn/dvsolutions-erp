@@ -51,6 +51,10 @@ class AgendaTipoPacienteTests(TestCase):
         self.assertEqual(cita.tipo_paciente, "nuevo")
         self.assertEqual(cita.get_tipo_paciente_display(), "Paciente nuevo")
         filtros = {"vista": "dia", "fecha": self.fecha.isoformat()}
+        edit = self.client.get(self.web, {**filtros, "editar": cita.pk})
+        self.assertContains(edit, '<dialog id="editor"')
+        self.assertContains(edit, "data-auto-open")
+        self.assertContains(edit, 'name="cita_id"')
         for url in (self.web, self.app):
             calendario = self.client.get(url, filtros)
             self.assertContains(calendario, 'data-appointment-patient-type="nuevo">Paciente nuevo</span>')
@@ -97,4 +101,6 @@ class AgendaTipoPacienteTests(TestCase):
         response = self.client.post(self.web, {**self.datos, "tipo_paciente": "no-valido"})
         self.assertEqual(response.status_code, 200)
         self.assertIn("tipo_paciente", response.context["form"].errors)
+        self.assertContains(response, "data-auto-open")
+        self.assertContains(response, "No se pudo guardar la cita.")
         self.assertFalse(CitaCliente.objects.filter(paciente=self.paciente).exists())

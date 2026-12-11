@@ -1,0 +1,27 @@
+<div class="erp-field{% if field.name == 'observacion' %} appointment-notes-field{% elif field.name == 'paciente' and es_clinica %} appointment-patient-field appointment-editor-full{% endif %}"
+     data-field-name="{{ field.name }}"{% if field.name == 'observacion' and form.permitir_motivo_consulta %} data-appointment-reason{% endif %}>
+  <label for="{% if field.name == 'paciente' and es_clinica %}patientSearchInput{% else %}{{ field.id_for_label }}{% endif %}">{{ field.label }}</label>
+  {% if field.name == "paciente" and es_clinica %}
+  <div class="appointment-patient-picker">
+    <div class="appointment-patient-search{% if paciente_busqueda_inicial %} has-selection{% endif %}" data-patient-search-url="{% url 'agenda_buscar_pacientes' empresa.slug %}">
+      <input id="patientSearchInput" type="search" autocomplete="off" placeholder="{% if datos_paciente_limitados %}Buscar por nombre{% else %}Buscar por nombre, identidad, expediente, teléfono o correo{% endif %}" value="{% if paciente_busqueda_inicial %}{{ paciente_busqueda_inicial.nombre }}{% endif %}" aria-autocomplete="list" aria-controls="patientSearchResults">
+      <span class="appointment-patient-search-icon" aria-hidden="true">⌕</span>
+      <div class="appointment-patient-results" id="patientSearchResults" role="listbox"></div>
+      <details class="appointment-editor-patient-fallback">
+        <summary>Elegir de la lista</summary>
+        <div class="appointment-patient-native">{{ field }}</div>
+      </details>
+    </div>
+    {% if not solo_tarjetas_pacientes %}<button class="appointment-patient-new" type="button" data-open-patient-modal>+ Nuevo paciente</button>{% endif %}
+  </div>
+  {% elif field.name == "servicio_clinico" and permite_crear_tipo_consulta %}
+  <div class="appointment-service-picker">
+    {{ field }}
+    <button class="appointment-service-new" type="button" data-open-service-modal aria-label="Agregar tipo de consulta">+ Agregar</button>
+  </div>
+  {% else %}
+    {{ field }}
+  {% endif %}
+  {% if field.help_text %}<div class="erp-field-help">{{ field.help_text }}</div>{% endif %}
+  {% for error in field.errors %}<div class="appointment-editor-field-error">{{ error }}</div>{% endfor %}
+</div>

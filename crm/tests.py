@@ -1106,7 +1106,7 @@ class CRMTests(TestCase):
         response = self.client.get(reverse("agenda_citas", args=[self.empresa.slug]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "+ Agregar tipo de consulta")
+        self.assertContains(response, 'aria-label="Agregar tipo de consulta"')
         self.assertContains(
             response,
             reverse("agenda_crear_tipo_consulta_rapido", args=[self.empresa.slug]),
@@ -2146,18 +2146,35 @@ class CRMTests(TestCase):
         })
         self.assertEqual(response.status_code, 302)
         cita = CitaCliente.objects.get(empresa=self.empresa, paciente=paciente)
-        self.assertEqual(cita.notificaciones_whatsapp.count(), 4)
-        confirmacion = cita.notificaciones_whatsapp.get(tipo="confirmacion")
-        self.assertEqual(confirmacion.estado, "enviado")
+        self.assertFalse(cita.enviar_confirmacion_whatsapp)
+        self.assertFalse(cita.recordatorio_tres_dias_whatsapp)
+        self.assertEqual(set(cita.notificaciones_whatsapp.values_list("tipo", flat=True)), {"semana", "dia"})
+        mock_enviar.assert_not_called()
         semana = cita.notificaciones_whatsapp.get(tipo="semana")
         self.assertEqual(timezone.localtime(semana.programada_para).hour, 9)
         self.assertEqual(timezone.localtime(semana.programada_para).minute, 0)
-        tres_dias = cita.notificaciones_whatsapp.get(tipo="tres_dias")
-        self.assertEqual(timezone.localtime(tres_dias.programada_para).hour, 9)
-        self.assertEqual(timezone.localtime(tres_dias.programada_para).minute, 0)
+        self.assertEqual(timezone.localtime(semana.programada_para).date(), fecha.date() - timedelta(days=5))
         dia = cita.notificaciones_whatsapp.get(tipo="dia")
         self.assertEqual(timezone.localtime(dia.programada_para).hour, 9)
         self.assertEqual(timezone.localtime(dia.programada_para).minute, 0)
+        self.assertEqual(timezone.localtime(dia.programada_para).date(), fecha.date() - timedelta(days=1))
+
+        # La política también cubre citas antiguas con los recordatorios desmarcados.
+        cita.recordatorio_semana_whatsapp = False
+        cita.recordatorio_dia_whatsapp = False
+        cita.save(update_fields=["recordatorio_semana_whatsapp", "recordatorio_dia_whatsapp"])
+        semana.estado = "omitido"
+        semana.save(update_fields=["estado"])
+        aviso_viejo = NotificacionCitaWhatsApp.objects.create(
+            cita=cita, tipo="tres_dias", programada_para=timezone.now(),
+        )
+        from .appointment_notifications import procesar_notificacion, programar_notificaciones_cita
+
+        self.assertEqual(procesar_notificacion(aviso_viejo.pk).estado, "omitido")
+        self.assertEqual({n.tipo for n in programar_notificaciones_cita(cita)}, {"semana", "dia"})
+        semana.refresh_from_db()
+        self.assertEqual(semana.estado, "pendiente")
+
         momento_semana = semana.programada_para + timedelta(minutes=1)
         with patch("crm.appointment_notifications.timezone.now", return_value=momento_semana):
             call_command("procesar_recordatorios_citas")
@@ -2165,6 +2182,11 @@ class CRMTests(TestCase):
         self.assertEqual(semana.estado, "enviado")
         with patch("crm.appointment_notifications.timezone.now", return_value=momento_semana):
             call_command("procesar_recordatorios_citas")
+        self.assertEqual(mock_enviar.call_count, 1)
+        with patch("crm.appointment_notifications.timezone.now", return_value=dia.programada_para):
+            call_command("procesar_recordatorios_citas")
+        dia.refresh_from_db()
+        self.assertEqual(dia.estado, "enviado")
         self.assertEqual(mock_enviar.call_count, 2)
 
     @patch("crm.views.procesar_notificacion", side_effect=TimeoutError("Meta no respondiÃ³"))
@@ -2196,13 +2218,9 @@ class CRMTests(TestCase):
             fecha_hora=timezone.localtime(timezone.now() + timedelta(days=8)).replace(second=0, microsecond=0),
             enviar_confirmacion_whatsapp=True,
         )
-        NotificacionCitaWhatsApp.objects.create(
-            cita=cita,
-            tipo=NotificacionCitaWhatsApp.TIPO_CONFIRMACION,
-            programada_para=timezone.now(),
-        )
-
-        call_command("procesar_recordatorios_citas")
+        from .appointment_notifications import procesar_notificacion, programar_notificaciones_cita
+        semana = next(n for n in programar_notificaciones_cita(cita) if n.tipo == NotificacionCitaWhatsApp.TIPO_SEMANA)
+        procesar_notificacion(semana.pk, ahora=semana.programada_para)
 
         kwargs = mock_enviar.call_args.kwargs
         self.assertIn("https://dvsolutionshn.com/confirmacion/citas/", kwargs["enlace"])
@@ -2247,6 +2265,8 @@ class CRMTests(TestCase):
         cita_clinica.refresh_from_db()
         self.assertEqual(cita.estado, "confirmada")
         self.assertEqual(cita_clinica.estado, "confirmada")
+        self.assertFalse(cita.pagada)
+        self.assertFalse(cita_clinica.pagada)
 
         response = self.client.post(url, {"accion": "cancelar", "motivo": "Necesito otro horario"})
         self.assertEqual(response.status_code, 200)
@@ -2257,7 +2277,7 @@ class CRMTests(TestCase):
         self.assertEqual(cita_clinica.estado, "cancelada")
         self.assertIn("Necesito otro horario", cita.observacion)
 
-    @patch("crm.views.procesar_notificacion", side_effect=TimeoutError("Meta no respondio"))
+    @patch("crm.views.programar_notificaciones_cita", side_effect=TimeoutError("Meta no respondio"))
     def test_falla_inesperada_de_whatsapp_no_impide_guardar_cita(self, _mock_procesar):
         self.empresa.tipo_solucion = "clinica"
         self.empresa.save(update_fields=["tipo_solucion"])

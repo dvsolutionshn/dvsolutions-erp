@@ -823,6 +823,7 @@ def _contexto_calendario(
         "estados_cita": CitaCliente.ESTADO_CHOICES,
         "es_clinica": es_clinica,
         "es_hospital_mia": empresa.slug in CitaClienteForm.EMPRESAS_WHATSAPP_CITAS,
+        "recordatorios_cita_automaticos": form.recordatorios_cita_automaticos,
         "permite_crear_tipo_consulta": empresa.slug == "hospital_mia",
         "detalles_agenda_hospital_mia": empresa.slug == "hospital_mia",
         "opciones_tratamiento_agenda": list(
@@ -867,9 +868,9 @@ def _guardar_cita_formulario(request, empresa, form, objeto=None):
         cita_base = form.save(commit=False)
         cita_base.empresa = empresa
         if empresa.slug in CitaClienteForm.EMPRESAS_WHATSAPP_CITAS:
-            cita_base.enviar_confirmacion_whatsapp = True
+            cita_base.enviar_confirmacion_whatsapp = not form.recordatorios_cita_automaticos
             cita_base.recordatorio_semana_whatsapp = True
-            cita_base.recordatorio_tres_dias_whatsapp = True
+            cita_base.recordatorio_tres_dias_whatsapp = not form.recordatorios_cita_automaticos
             cita_base.recordatorio_dia_whatsapp = True
         grupo = cita_base.grupo_atencion or (uuid.uuid4() if detalles or inicios_serie else None)
         creadas = []

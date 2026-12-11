@@ -11,7 +11,7 @@ from clinica.models import Paciente, ProfesionalSalud, ServicioClinico, asegurar
 from clinica.widgets_citas import PacienteCitaSelect
 
 from .availability import bloqueos_en_conflicto, rango_bloqueo
-from .constants import EMPRESAS_WHATSAPP_CITAS
+from .constants import EMPRESA_RECORDATORIOS_CITA_AUTOMATICOS, EMPRESAS_WHATSAPP_CITAS
 from .models import (
     BloqueoDisponibilidadMedica,
     CampaniaMarketing,
@@ -609,11 +609,13 @@ class CitaClienteForm(forms.ModelForm):
         label="AM / PM",
         required=False,
         choices=(("AM", "AM"), ("PM", "PM")),
+        widget=forms.Select(attrs={"aria-label": "AM / PM de inicio"}),
     )
     cirugia_hora_fin = forms.ChoiceField(label="Hora final estimada", required=False, choices=HORAS_12)
     cirugia_periodo_fin = forms.ChoiceField(
         label="AM / PM final",
         required=False,
+        widget=forms.Select(attrs={"aria-label": "AM / PM de finalización"}),
         choices=(("AM", "AM"), ("PM", "PM")),
     )
     fotos_cirugia = MultipleFileField(
@@ -671,6 +673,9 @@ class CitaClienteForm(forms.ModelForm):
                 self.data = self.data.copy()
                 self.data[campo_motivo] = self.instance.observacion
         self.notificaciones_cita_activas = bool(empresa and empresa.slug in self.EMPRESAS_WHATSAPP_CITAS)
+        self.recordatorios_cita_automaticos = bool(
+            empresa and empresa.slug == EMPRESA_RECORDATORIOS_CITA_AUTOMATICOS
+        )
         self.cirugia_extendida_activa = bool(empresa and empresa.slug in self.EMPRESAS_CIRUGIA_EXTENDIDA)
         self.detalles_agenda_activos = bool(empresa and empresa.slug == "hospital_mia")
         if empresa:
@@ -875,7 +880,7 @@ class CitaClienteForm(forms.ModelForm):
                 self.initial.setdefault("recordatorio_semana_whatsapp", True)
                 self.initial.setdefault("recordatorio_tres_dias_whatsapp", True)
                 self.initial.setdefault("recordatorio_dia_whatsapp", True)
-            if not self.notificaciones_cita_activas:
+            if self.recordatorios_cita_automaticos or not self.notificaciones_cita_activas:
                 for nombre in ["enviar_confirmacion_whatsapp", "recordatorio_semana_whatsapp", "recordatorio_tres_dias_whatsapp", "recordatorio_dia_whatsapp"]:
                     self.fields.pop(nombre)
             self.order_fields(["paciente", "tipo_paciente", "servicio_clinico", "profesional_salud", "fecha_cita", "hora_cita", "periodo_cita", "crear_serie", "cantidad_serie", "detalles_agenda", "cirugia_hora_fin", "cirugia_periodo_fin", "cirugia_detalle", "fotos_cirugia", "estado", "pagada", "cortesia", "virtual", "observacion", "enviar_confirmacion_whatsapp", "recordatorio_semana_whatsapp", "recordatorio_tres_dias_whatsapp", "recordatorio_dia_whatsapp"])

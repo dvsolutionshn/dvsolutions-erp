@@ -1,0 +1,10 @@
+<div class="erp-field appointment-toggle {% if field.name == 'crear_serie' %}is-series{% elif field.name == 'pagada' %}is-paid{% elif field.name == 'cortesia' %}is-courtesy{% elif field.name == 'virtual' %}is-virtual{% elif field.name == 'enviar_confirmacion_whatsapp' %}is-whatsapp{% endif %}" data-field-name="{{ field.name }}">
+  <label class="appointment-toggle-card" for="{{ field.id_for_label }}">
+    {{ field }}
+    <span class="appointment-toggle-copy">
+      <strong>{{ field.label }}</strong>
+      {% if field.name == "crear_serie" %}<small>A la misma hora, saltando los domingos.</small>{% endif %}
+    </span>
+  </label>
+  {% for error in field.errors %}<div class="appointment-editor-field-error">{{ error }}</div>{% endfor %}
+</div>

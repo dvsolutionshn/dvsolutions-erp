@@ -4,10 +4,11 @@
 {% block header_kicker %}Módulo de citas{% endblock %}
 {% block header_title %}Calendario de Citas{% endblock %}
 {% block header_description %}Vista mensual, semanal y diaria de la agenda de {{ empresa.nombre }}.{% endblock %}
-{% block topbar_actions %}{% if agenda_permisos_accion.crear %}<a class="erp-action-link" href="#editor" data-open-editor-top>+ Crear cita</a>{% endif %}{% if puede_crear_bloqueos and not agenda_solo_consulta %}<a class="erp-action-link" href="#disponibilidad-medica">Bloquear horario</a>{% endif %}<a class="erp-action-link" href="{% url 'agenda_mobile' empresa.slug %}">Abrir App móvil</a>{% if modo_agenda %}<a class="erp-action-link" href="{% url 'dashboard' empresa.slug %}">Panel Principal</a>{% else %}<a class="erp-action-link" href="{% url 'crm_dashboard' empresa.slug %}">Volver</a>{% endif %}{% endblock %}
+{% block topbar_actions %}{% if agenda_permisos_accion.crear %}<a class="erp-action-link" href="#editor" aria-haspopup="dialog" aria-controls="editor" data-open-editor-top>+ Crear cita</a>{% endif %}{% if puede_crear_bloqueos and not agenda_solo_consulta %}<a class="erp-action-link" href="#disponibilidad-medica">Bloquear horario</a>{% endif %}<a class="erp-action-link" href="{% url 'agenda_mobile' empresa.slug %}">Abrir App móvil</a>{% if modo_agenda %}<a class="erp-action-link" href="{% url 'dashboard' empresa.slug %}">Panel Principal</a>{% else %}<a class="erp-action-link" href="{% url 'crm_dashboard' empresa.slug %}">Volver</a>{% endif %}{% endblock %}
 
 {% block content %}
 {% load static %}
+<link rel="stylesheet" href="{% static 'crm/appointment_editor.css' %}">
 {% include "crm/includes/appointment_virtual_badge.html" with badge_styles=True %}
 {% include "crm/includes/appointment_patient_type_badge.html" with badge_styles=True %}
 <script src="{% static 'clinica/restricciones_citas.js' %}" defer></script>
@@ -457,8 +458,7 @@
 .calendar-shell .week-board,
 .calendar-shell .day-board,
 .calendar-shell .calendar-year-grid,
-.calendar-shell .appointment-detail-card,
-.calendar-shell .editor{
+.calendar-shell .appointment-detail-card{
   position:relative;
   z-index:1;
 }
@@ -1185,101 +1185,115 @@ html.calendar-modal-open,body.calendar-modal-open{overflow:hidden!important}
   {% endif %}
 
   {% if agenda_permisos_accion.crear or cita_editando and agenda_permisos_accion.editar %}
-  <details id="editor" class="erp-form-card editor" {% if cita_editando or form.errors %}open{% endif %}>
-    <summary class="editor-title">
-      <div>
-        <div class="erp-kpi-label">{% if cita_editando %}Editando cita{% else %}Nueva cita{% endif %}</div>
-        <h3 class="erp-panel-title">{% if cita_editando %}{{ cita_editando.titulo }}{% elif es_clinica %}Programar consulta{% else %}Programar atención{% endif %}</h3>
-        {% if es_clinica %}<div class="erp-field-help">El título se genera automáticamente con el tipo de consulta.</div>{% endif %}
+  <dialog id="editor" class="editor appointment-editor" aria-labelledby="appointment-editor-title"
+          {% if cita_editando or form.errors %}data-auto-open{% endif %}
+          {% if cita_editando %}data-edit-return="?vista={{ vista }}&amp;fecha={{ fecha_seleccionada|date:'Y-m-d' }}{{ filtros_query }}"{% endif %}
+          {% if vista == 'dia' and not form.is_bound and not cita_editando %}data-selected-date="{{ fecha_seleccionada|date:'Y-m-d' }}"{% endif %}>
+    <header class="appointment-editor-header">
+      <div class="appointment-editor-heading">
+        <h2 id="appointment-editor-title" tabindex="-1">{% if cita_editando %}Editar cita{% else %}Nueva cita{% endif %}</h2>
+        {% if cita_editando %}<p>{{ cita_editando.display_cliente }} · {{ cita_editando.display_servicio }}</p>{% else %}<p>{{ empresa.nombre }} · Agenda de citas</p>{% endif %}
       </div>
-      <span class="erp-btn">{% if cita_editando %}Formulario abierto{% else %}+ Crear cita{% endif %}</span>
-    </summary>
-    <form method="post" enctype="multipart/form-data" class="erp-form-shell" style="margin-top:18px">
+      <button type="button" class="appointment-editor-close" data-close-editor aria-label="Cerrar formulario de cita">×</button>
+    </header>
+    <form method="post" enctype="multipart/form-data" class="appointment-editor-form">
       {% csrf_token %}
       {% if cita_editando %}<input type="hidden" name="cita_id" value="{{ cita_editando.id }}">{% endif %}
+      <div class="appointment-editor-body">
       {% if form.errors %}
-      <div class="erp-soft-panel" style="margin-bottom:14px;border-color:#fecaca;background:#fff7f7;color:#991b1b">
+      <div class="appointment-editor-errors" role="alert" tabindex="-1" data-editor-errors>
         <strong>No se pudo guardar la cita.</strong>
-        <div class="erp-field-help" style="color:#991b1b;margin-top:4px">Revise los campos marcados abajo. Si escribió el paciente en el buscador, toque la opción correcta de la lista antes de guardar. Si adjuntó fotos o videos, seleccione los archivos nuevamente antes de guardar.</div>
-        <ul style="margin:8px 0 0;padding-left:18px">
+        <ul>
           {% for error in form.non_field_errors %}<li style="white-space:pre-line">{{ error }}</li>{% endfor %}
           {% for field in form %}{% for error in field.errors %}<li>{{ field.label }}: {{ error }}</li>{% endfor %}{% endfor %}
         </ul>
+        {% if form.fotos_cirugia %}<p>Si adjuntaste archivos, volvé a seleccionarlos.</p>{% endif %}
       </div>
       {% endif %}
-      <div class="erp-form-grid two">
+      <section class="appointment-editor-section" aria-labelledby="editor-atencion-title">
+      <h3 id="editor-atencion-title">{% if es_clinica %}Paciente y atención{% else %}Datos de la cita{% endif %}</h3>
+      <div class="appointment-editor-grid">
+        {% if form.paciente %}{% include "crm/includes/appointment_editor_field.html" with field=form.paciente %}{% endif %}
+        {% if form.cliente %}{% include "crm/includes/appointment_editor_field.html" with field=form.cliente %}{% endif %}
         {% for field in form %}
-          {% if field.name == "fecha_cita" %}
-          <div class="erp-field{% if field.name == 'paciente' and es_clinica %} appointment-patient-field{% endif %}" data-field-name="{{ field.name }}">
-            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-            <div class="appointment-datetime">{{ field }}{{ form.hora_cita }}{{ form.periodo_cita }}</div>
+          {% if field.name == 'servicio_clinico' or field.name == 'profesional_salud' or field.name == 'producto' or field.name == 'titulo' or field.name == 'responsable' %}
+            {% include "crm/includes/appointment_editor_field.html" %}
+          {% endif %}
+        {% endfor %}
+        {% if form.tipo_paciente %}{% include "crm/includes/appointment_editor_field.html" with field=form.tipo_paciente %}{% endif %}
+        {% if form.estado %}{% include "crm/includes/appointment_editor_field.html" with field=form.estado %}{% endif %}
+      </div>
+      </section>
+      <section class="appointment-editor-section" aria-labelledby="editor-horario-title">
+      <h3 id="editor-horario-title">Fecha y horario</h3>
+      <div class="appointment-editor-grid">
+        {% with field=form.fecha_cita %}
+          <div class="erp-field" data-field-name="{{ field.name }}">
+            <div class="appointment-editor-start">
+              <div class="appointment-editor-time-field"><label for="{{ field.id_for_label }}">Fecha</label>{{ field }}</div>
+              <div class="appointment-editor-time-field"><label for="{{ form.hora_cita.id_for_label }}">Hora de inicio</label>{{ form.hora_cita }}</div>
+              <div class="appointment-editor-time-field"><label for="{{ form.periodo_cita.id_for_label }}">AM / PM</label>{{ form.periodo_cita }}</div>
+            </div>
             {% for error in field.errors %}<div class="erp-field-help" style="color:#9f1239">{{ error }}</div>{% endfor %}
             {% for error in form.hora_cita.errors %}<div class="erp-field-help" style="color:#9f1239">{{ error }}</div>{% endfor %}
             {% for error in form.periodo_cita.errors %}<div class="erp-field-help" style="color:#9f1239">{{ error }}</div>{% endfor %}
           </div>
-          {% elif field.name == "cirugia_hora_fin" %}
+        {% endwith %}
+        {% if form.cirugia_hora_fin %}{% with field=form.cirugia_hora_fin %}
           <div class="erp-field" data-field-name="{{ field.name }}">
-            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-            <div class="appointment-datetime surgery-end-time">{{ field }}{{ form.cirugia_periodo_fin }}</div>
+            <div class="appointment-editor-end">
+              <div class="appointment-editor-time-field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}</div>
+              <div class="appointment-editor-time-field"><label for="{{ form.cirugia_periodo_fin.id_for_label }}">AM / PM</label>{{ form.cirugia_periodo_fin }}</div>
+            </div>
             {% for error in field.errors %}<div class="erp-field-help" style="color:#9f1239">{{ error }}</div>{% endfor %}
             {% for error in form.cirugia_periodo_fin.errors %}<div class="erp-field-help" style="color:#9f1239">{{ error }}</div>{% endfor %}
           </div>
-          {% elif field.name == "crear_serie" or field.name == "pagada" or field.name == "cortesia" or field.name == "virtual" or field.name == "enviar_confirmacion_whatsapp" or field.name == "recordatorio_semana_whatsapp" or field.name == "recordatorio_tres_dias_whatsapp" or field.name == "recordatorio_dia_whatsapp" %}
-          <div class="erp-field appointment-toggle {% if field.name == 'crear_serie' %}is-series{% elif field.name == 'pagada' %}is-paid{% elif field.name == 'cortesia' %}is-courtesy{% elif field.name == 'virtual' %}is-virtual{% elif field.name == 'enviar_confirmacion_whatsapp' %}is-whatsapp{% endif %}" data-field-name="{{ field.name }}">
-            <label class="appointment-toggle-card" for="{{ field.id_for_label }}">
-              {{ field }}
-              <span class="appointment-toggle-copy">
-                <strong>{{ field.label }}</strong>
-                <small>{% if field.name == "crear_serie" %}Repetir a la misma hora en días consecutivos, omitiendo los domingos.{% elif field.name == "pagada" %}La atención ya fue pagada.{% elif field.name == "cortesia" %}Registrar esta atención como cortesía.{% elif field.name == "virtual" %}Atención a distancia; no cambia el pago ni la cortesía.{% elif field.name == "enviar_confirmacion_whatsapp" %}Notificar al paciente al guardar la cita.{% elif field.name == "recordatorio_semana_whatsapp" %}Enviar aviso cinco días antes.{% elif field.name == "recordatorio_tres_dias_whatsapp" %}Enviar aviso tres días antes.{% else %}Enviar aviso un día antes.{% endif %}</small>
-              </span>
-            </label>
-            {% for error in field.errors %}<div class="erp-field-help" style="color:#9f1239">{{ error }}</div>{% endfor %}
-          </div>
-          {% elif field.name != "hora_cita" and field.name != "periodo_cita" and field.name != "cirugia_periodo_fin" and field.name != "detalles_agenda" %}
-          <div class="erp-field{% if field.name == 'observacion' %} appointment-notes-field{% endif %}" data-field-name="{{ field.name }}"{% if field.name == 'observacion' and form.permitir_motivo_consulta %} data-appointment-reason{% endif %}>
-            <label for="{% if field.name == 'paciente' and es_clinica %}patientSearchInput{% else %}{{ field.id_for_label }}{% endif %}">{{ field.label }}</label>
-            {% if field.name == "paciente" and es_clinica %}
-            <div class="appointment-patient-picker">
-              <div class="appointment-patient-search{% if paciente_busqueda_inicial %} has-selection{% endif %}" data-patient-search-url="{% url 'agenda_buscar_pacientes' empresa.slug %}">
-                <input id="patientSearchInput" type="search" autocomplete="off" placeholder="{% if datos_paciente_limitados %}Buscar por nombre{% else %}Buscar por nombre, identidad, expediente, teléfono o correo{% endif %}" value="{% if paciente_busqueda_inicial %}{{ paciente_busqueda_inicial.nombre }}{% endif %}" aria-autocomplete="list" aria-controls="patientSearchResults">
-                <span class="appointment-patient-search-icon">⌕</span>
-                <div class="appointment-patient-results" id="patientSearchResults" role="listbox"></div>
-                <div class="appointment-patient-native">
-                  <span>También puedes desplegar y seleccionar directamente:</span>
-                  {{ field }}
-                </div>
-              </div>
-              {% if not solo_tarjetas_pacientes %}<button class="appointment-patient-new" type="button" data-open-patient-modal>+ Nuevo paciente</button>{% endif %}
-            </div>
-            {% elif field.name == "servicio_clinico" and permite_crear_tipo_consulta %}
-            <div class="appointment-service-picker">
-              {{ field }}
-              <button class="appointment-service-new" type="button" data-open-service-modal>+ Agregar tipo de consulta</button>
-            </div>
-            <div class="service-quick-help">Cree una opción nueva sin salir del calendario. Quedará disponible para las próximas citas de Hospital Mía.</div>
-            {% else %}
-              {{ field }}
-            {% endif %}
-            {% if field.name == "tipo_paciente" and field.help_text %}<div class="erp-field-help">{{ field.help_text }}</div>{% endif %}
-            {% for error in field.errors %}<div class="erp-field-help" style="color:#9f1239">{{ error }}</div>{% endfor %}
-          </div>
-          {% endif %}
-        {% endfor %}
+        {% endwith %}{% endif %}
+        {% if form.duracion_minutos %}{% include "crm/includes/appointment_editor_field.html" with field=form.duracion_minutos %}{% endif %}
+        {% if form.crear_serie %}{% include "crm/includes/appointment_editor_toggle.html" with field=form.crear_serie %}{% endif %}
+        {% if form.cantidad_serie %}{% include "crm/includes/appointment_editor_field.html" with field=form.cantidad_serie %}{% endif %}
         {% if detalles_agenda_hospital_mia %}{{ form.detalles_agenda }}{% include "crm/_detalles_agenda_hospital_mia.html" %}{% endif %}
         {% if not cita_editando %}<div class="appointment-series-preview" data-series-preview></div>{% endif %}
       </div>
-      {% if es_hospital_mia %}
-      <div class="whatsapp-schedule-note"><strong>Automatización WhatsApp</strong><br>La confirmación se procesa automáticamente al guardar. Los recordatorios de una semana y un día se enviarán a las 9:00 AM mediante la plantilla aprobada configurada en CRM.</div>
+      </section>
+      <details class="appointment-editor-extra" {% if form.errors %}open{% endif %}>
+        <summary>Opciones y notas</summary>
+        <div class="appointment-editor-grid">
+          {% if form.pagada %}{% include "crm/includes/appointment_editor_toggle.html" with field=form.pagada %}{% endif %}
+          {% if form.cortesia %}{% include "crm/includes/appointment_editor_toggle.html" with field=form.cortesia %}{% endif %}
+          {% if form.virtual %}{% include "crm/includes/appointment_editor_toggle.html" with field=form.virtual %}{% endif %}
+          {% if form.observacion %}{% include "crm/includes/appointment_editor_field.html" with field=form.observacion %}{% endif %}
+          {% if form.cirugia_detalle %}{% include "crm/includes/appointment_editor_field.html" with field=form.cirugia_detalle %}{% endif %}
+          {% if form.fotos_cirugia %}{% include "crm/includes/appointment_editor_field.html" with field=form.fotos_cirugia %}{% endif %}
+        </div>
+      </details>
+      {% if recordatorios_cita_automaticos %}
+      <div class="whatsapp-schedule-note">
+        <strong>Recordatorios automáticos por WhatsApp</strong><br>
+        Se envían 5 días y 1 día antes de la cita.
+      </div>
+      {% elif form.enviar_confirmacion_whatsapp %}
+      <details class="appointment-editor-extra" {% if form.errors %}open{% endif %}>
+        <summary>Confirmación y recordatorios</summary>
+        <div class="appointment-editor-grid">
+          {% include "crm/includes/appointment_editor_toggle.html" with field=form.enviar_confirmacion_whatsapp %}
+          {% include "crm/includes/appointment_editor_toggle.html" with field=form.recordatorio_semana_whatsapp %}
+          {% include "crm/includes/appointment_editor_toggle.html" with field=form.recordatorio_tres_dias_whatsapp %}
+          {% include "crm/includes/appointment_editor_toggle.html" with field=form.recordatorio_dia_whatsapp %}
+        </div>
+      </details>
       {% endif %}
       {% if es_clinica %}
-      <div class="erp-soft-panel" style="margin-top:14px">¿Falta un doctor o tipo de consulta? <a class="erp-inline-link" href="{% url 'clinica_profesionales' empresa.slug %}">Administrar doctores</a> · <a class="erp-inline-link" href="{% url 'clinica_servicios' empresa.slug %}">Administrar tipos de consulta</a></div>
+      <div class="appointment-editor-links"><a href="{% url 'clinica_profesionales' empresa.slug %}">Administrar profesionales</a><a href="{% url 'clinica_servicios' empresa.slug %}">Administrar tipos de consulta</a></div>
       {% endif %}
-      <div class="erp-form-actions">
-        <button class="erp-btn" type="submit">{% if cita_editando %}Guardar cambios{% else %}Guardar cita{% endif %}</button>
-        {% if cita_editando %}<a class="erp-btn-secondary" href="?vista={{ vista }}&fecha={{ fecha_seleccionada|date:'Y-m-d' }}">Cancelar edición</a>{% endif %}
       </div>
+      <footer class="appointment-editor-actions">
+        <button class="erp-btn-secondary" type="button" data-close-editor>Cancelar</button>
+        <button class="erp-btn" type="submit">{% if cita_editando %}Guardar cambios{% else %}Guardar cita{% endif %}</button>
+      </footer>
     </form>
-  </details>
+  </dialog>
+  <script src="{% static 'crm/appointment_editor.js' %}" defer></script>
   <script>
   (function(){const toggle=document.getElementById('id_crear_serie'),quantity=document.querySelector('[data-field-name="cantidad_serie"]'),count=document.getElementById('id_cantidad_serie'),date=document.getElementById('id_fecha_cita'),hour=document.getElementById('id_hora_cita'),period=document.getElementById('id_periodo_cita'),preview=document.querySelector('[data-series-preview]');if(!toggle||!quantity)return;function dates(){if(!date?.value||!count?.value)return[];const parts=date.value.split('-').map(Number),items=[],cursor=new Date(parts[0],parts[1]-1,parts[2]);while(items.length<Number(count.value)&&items.length<30){if(cursor.getDay()!==0)items.push(new Date(cursor));cursor.setDate(cursor.getDate()+1)}return items}function sync(){const active=toggle.checked;quantity.style.display=active?'grid':'none';if(!preview)return;if(!active){preview.classList.remove('show');preview.innerHTML='';return}const items=dates();preview.classList.add('show');preview.innerHTML='<strong>Vista previa de la serie</strong>'+items.map((item,index)=>(index+1)+'. '+item.toLocaleDateString('es-HN',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'})+' · '+(hour?.value||'--:--')+' '+(period?.value||'')).join('<br>')}[toggle,count,date,hour,period].forEach(field=>field?.addEventListener('change',sync));sync()})();
   </script>
@@ -1705,25 +1719,12 @@ html.calendar-modal-open,body.calendar-modal-open{overflow:hidden!important}
     if(event.key === "Escape" && modal.classList.contains("is-open")){ closeModal(); }
   });
 
-  {% if not agenda_solo_consulta %}
-  document.querySelectorAll("[data-open-editor-top]").forEach(function(button){
-    button.addEventListener("click", function(){
-      const editor = document.getElementById("editor");
-      if(!editor){ return; }
-      editor.open = true;
-      window.setTimeout(function(){
-        editor.scrollIntoView({behavior:"smooth", block:"start"});
-      }, 20);
-    });
-  });
-
-  {% endif %}
   const swipeArea = document.querySelector("[data-calendar-swipe]");
   if(swipeArea){
     let startX = 0;
     let startY = 0;
     let tracking = false;
-    const interactiveSelector = "a,button,input,select,textarea,summary,form,[role='button']";
+    const interactiveSelector = "a,button,input,select,textarea,summary,form,dialog,[role='button']";
     swipeArea.addEventListener("touchstart", function(event){
       if(event.target.closest(interactiveSelector) || !event.touches.length){ return; }
       startX = event.touches[0].clientX;

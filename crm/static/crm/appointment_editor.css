@@ -1,0 +1,342 @@
+html.appointment-editor-open {
+  overflow: hidden;
+}
+
+.appointment-editor {
+  --editor-ink: #183247;
+  --editor-muted: #526b7b;
+  --editor-line: #dbe8ee;
+  --editor-accent: #086b68;
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: min(780px, calc(100% - 36px));
+  max-height: min(880px, calc(100dvh - 32px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--editor-line);
+  border-radius: 22px;
+  background: #f5f9fb;
+  color: var(--editor-ink);
+  box-shadow: 0 26px 90px #0d263750;
+}
+
+.appointment-editor[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.appointment-editor::backdrop {
+  background: #0d26377a;
+  backdrop-filter: blur(3px);
+}
+
+.appointment-editor-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 19px 26px 17px;
+  border-bottom: 1px solid var(--editor-line);
+  background: linear-gradient(115deg, #edf8f5, #f7fbff 68%);
+}
+
+.appointment-editor-heading h2 {
+  margin: 0;
+  font-size: clamp(23px, 4vw, 28px);
+  font-weight: 800;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+}
+
+.appointment-editor-heading p {
+  margin: 5px 0 0;
+  color: var(--editor-muted);
+  font-size: 12px;
+}
+
+.appointment-editor-close {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--editor-line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--editor-ink);
+  font: inherit;
+  font-size: 23px;
+  cursor: pointer;
+}
+
+.appointment-editor-close:hover {
+  background: #e9f5f3;
+}
+
+.appointment-editor :focus-visible {
+  outline: 2px solid var(--editor-accent);
+  outline-offset: 3px;
+}
+
+.appointment-editor:focus {
+  outline: none;
+}
+
+.appointment-editor-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+}
+
+.appointment-editor-body {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 24px;
+}
+
+.appointment-editor-section,
+.appointment-editor-extra {
+  min-width: 0;
+  border: 1px solid var(--editor-line);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.appointment-editor-section {
+  padding: 14px 16px 15px;
+}
+
+.appointment-editor-section h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.appointment-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px 14px;
+}
+
+.appointment-editor-grid > *,
+.appointment-editor-grid .erp-field {
+  min-width: 0;
+}
+
+.appointment-editor .appointment-editor-full,
+.appointment-editor [data-field-name="fotos_cirugia"],
+.appointment-editor [data-field-name="cirugia_detalle"],
+.appointment-editor .appointment-series-preview {
+  grid-column: 1 / -1;
+}
+
+.appointment-editor .erp-field > label:not(.appointment-toggle-card),
+.appointment-editor-time-field > label {
+  color: var(--editor-ink);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.appointment-editor-start,
+.appointment-editor-end {
+  display: grid;
+  align-items: end;
+  gap: 8px;
+}
+
+.appointment-editor-start {
+  grid-template-columns: minmax(0, 1fr) 6.25rem 5rem;
+}
+
+.appointment-editor-end {
+  grid-template-columns: minmax(0, 1fr) 5rem;
+}
+
+.appointment-editor-time-field {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.appointment-editor-time-field input,
+.appointment-editor-time-field select {
+  min-width: 0 !important;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.appointment-editor .erp-field-help {
+  color: var(--editor-muted);
+  line-height: 1.35;
+}
+
+.appointment-editor .appointment-patient-native {
+  margin-top: 5px;
+}
+
+.appointment-editor .appointment-editor-patient-fallback {
+  margin-top: 6px;
+  color: var(--editor-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.appointment-editor .appointment-editor-patient-fallback summary {
+  width: max-content;
+  list-style: revert;
+}
+
+.appointment-editor .appointment-editor-patient-fallback summary::-webkit-details-marker {
+  display: inline-block;
+}
+
+.appointment-editor .appointment-toggle-card {
+  min-height: 46px;
+  padding: 7px 10px !important;
+  border-radius: 11px;
+  box-shadow: none;
+}
+
+.appointment-editor .appointment-toggle-card:hover {
+  transform: none;
+}
+
+.appointment-editor .appointment-toggle-copy strong {
+  font-size: 12px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.appointment-editor-extra > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 44px;
+  padding: 9px 15px;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.appointment-editor-extra > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-right: 3px;
+  border-right: 2px solid var(--editor-accent);
+  border-bottom: 2px solid var(--editor-accent);
+  transform: rotate(45deg);
+}
+
+.appointment-editor-extra[open] > summary::after {
+  transform: rotate(225deg);
+}
+
+.appointment-editor-extra > .appointment-editor-grid {
+  padding: 0 15px 13px;
+}
+
+.appointment-editor-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 0 2px;
+  font-size: 11px;
+}
+
+.appointment-editor-links a {
+  color: var(--editor-accent);
+}
+
+.appointment-editor-errors {
+  padding: 11px 14px;
+  border: 1px solid #eeb0b7;
+  border-radius: 12px;
+  background: #fff5f6;
+  color: #861d35;
+}
+
+.appointment-editor-errors ul {
+  margin: 5px 0 0;
+  padding-left: 18px;
+}
+
+.appointment-editor-errors p {
+  margin: 5px 0 0;
+}
+
+.appointment-editor-field-error {
+  color: #991b38;
+  font-size: 11px;
+}
+
+.appointment-editor-actions {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 9px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--editor-line);
+  background: #fff;
+}
+
+.appointment-editor-actions button {
+  min-height: 42px;
+  padding-inline: 18px;
+}
+
+.appointment-editor-actions .erp-btn {
+  background: var(--editor-accent);
+  color: #fff;
+}
+
+.appointment-editor-actions .erp-btn:hover {
+  background: #075854;
+}
+
+@media (max-width: 820px) {
+  .appointment-editor-start {
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, .65fr);
+  }
+
+  .appointment-editor-start > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 620px) {
+  .appointment-editor {
+    width: calc(100% - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: 17px;
+  }
+
+  .appointment-editor-header,
+  .appointment-editor-actions {
+    padding: 12px 14px;
+  }
+
+  .appointment-editor-body {
+    padding: 10px;
+  }
+
+  .appointment-editor-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .appointment-editor .appointment-patient-picker {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .appointment-editor .appointment-patient-new {
+    justify-self: start;
+  }
+
+}

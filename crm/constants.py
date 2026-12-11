@@ -6,3 +6,5 @@ EMPRESAS_WHATSAPP_CITAS = frozenset(
         "serviciosmedicos",
     }
 )
+
+EMPRESA_RECORDATORIOS_CITA_AUTOMATICOS = "hospital_mia"
