@@ -32,7 +32,9 @@ class RecepcionMotivoCitaTests(TestCase):
                 EmpresaModulo.objects.create(empresa=empresa, modulo=modulo, activo=True)
             usuario = Usuario.objects.create_user(username=f"motivo-{slug}", empresa=empresa, rol_sistema=cls.rol)
             paciente = Paciente.objects.create(empresa=empresa, nombre=f"Paciente motivo QA {slug}")
-            profesional = ProfesionalSalud.objects.create(empresa=empresa, nombre=f"Profesional motivo QA {slug}")
+            profesional = ProfesionalSalud.objects.create(
+                empresa=empresa, nombre="Dra. Candy Luque" if slug == "hospital_mia" else f"Profesional motivo QA {slug}",
+            )
             servicio = ServicioClinico.objects.create(empresa=empresa, nombre="Consulta de valoración QA", duracion_minutos=30)
             cls.perfiles.append((empresa, usuario, paciente, profesional, servicio))
 

@@ -1643,6 +1643,8 @@ def _formulario_agenda(request, empresa, empresa_agenda=None):
         ocultar_datos_clinicos=not _agenda_ver_detalles_clinicos(request.user, empresa, empresa_agenda),
         permitir_motivo_consulta=solo_tarjetas and permisos["editar" if objeto else "crear"],
     )
+    if empresa.slug == empresa_agenda.slug == "hospital_mia":
+        form.limitar_profesionales_hospital_mia()
     _limitar_campos_especiales_cita(request, empresa, form)
     if not permisos["estado"] and not permisos["cancelar"]:
         form.fields.pop("estado", None)

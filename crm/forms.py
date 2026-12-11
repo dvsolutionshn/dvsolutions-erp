@@ -897,6 +897,39 @@ class CitaClienteForm(forms.ModelForm):
         fecha_hora = datetime.combine(fecha, datetime.min.time()).replace(hour=hora_24, minute=minuto)
         return timezone.make_aware(fecha_hora)
 
+    def limitar_profesionales_hospital_mia(self):
+        campo = self.fields.get("profesional_salud")
+        if campo is None:
+            return
+        profesionales = ProfesionalSalud.objects.filter(empresa=self.empresa)
+        etiquetas = (
+            ("Dr. Luis Gonzales", ("luis gonzales", "luis gonzalez")),
+            ("Dra. Candy Luque", ("candy luque",)),
+            ("Equipo de enfermería", ("equipo de enfermeria", "enfermera")),
+        )
+        activos_por_nombre = {}
+        for profesional in profesionales.filter(activo=True).only("nombre", "usuario_id").order_by("pk"):
+            partes = _normalizar_texto(profesional.nombre).replace(".", " ").split()
+            if partes and partes[0] in {"dr", "dra", "doctor", "doctora"}:
+                partes = partes[1:]
+            nombre = " ".join(partes)
+            preferido = activos_por_nombre.get(nombre)
+            if preferido is None or (profesional.usuario_id and not preferido.usuario_id):
+                activos_por_nombre[nombre] = profesional
+
+        nombres = {}
+        for etiqueta, alias in etiquetas:
+            profesional = next((activos_por_nombre[nombre] for nombre in alias if nombre in activos_por_nombre), None)
+            if profesional:
+                nombres[profesional.pk] = etiqueta
+
+        ids_permitidos = set(nombres)
+        if self.instance.pk and self.instance.profesional_salud_id:
+            # Mantiene la asignación al editar una cita ya registrada.
+            ids_permitidos.add(self.instance.profesional_salud_id)
+        campo.queryset = profesionales.filter(pk__in=ids_permitidos).order_by("nombre", "pk")
+        campo.label_from_instance = lambda profesional: nombres.get(profesional.pk, profesional.nombre)
+
     @staticmethod
     def _inicios_serie(inicio, cantidad):
         inicios = [inicio]

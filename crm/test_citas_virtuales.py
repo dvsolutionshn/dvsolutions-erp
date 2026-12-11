@@ -58,7 +58,7 @@ class _VirtualFixtures(TestCase):
             cls.companies[slug] = company
             cls.patients[slug] = Paciente.objects.create(empresa=company, nombre=f"Paciente Virtual QA {slug}",
                 expediente_codigo=f"VIRTUAL-QA-{index}", telefono="PRIVATE-CONTACT-QA")
-            cls.professionals[slug] = ProfesionalSalud.objects.create(empresa=company, nombre=f"Dr. Luis Gonzales QA {slug}")
+            cls.professionals[slug] = ProfesionalSalud.objects.create(empresa=company, nombre="Dr. Luis Gonzales")
             cls.services[slug] = ServicioClinico.objects.create(empresa=company, nombre="Consulta Virtual QA",
                 duracion_minutos=30, color_calendario="#167f91")
         cls.hospital = cls.companies["hospital_mia"]

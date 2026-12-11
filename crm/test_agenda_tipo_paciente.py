@@ -28,7 +28,7 @@ class AgendaTipoPacienteTests(TestCase):
             empresa=cls.empresa, expediente_codigo="MIA-TIPO-01", nombre="Paciente agenda QA",
         )
         cls.servicio = ServicioClinico.objects.create(empresa=cls.empresa, nombre="Consulta QA", duracion_minutos=30)
-        cls.profesional = ProfesionalSalud.objects.create(empresa=cls.empresa, nombre="Profesional agenda QA")
+        cls.profesional = ProfesionalSalud.objects.create(empresa=cls.empresa, nombre="Dra. Candy Luque")
 
     def setUp(self):
         self.client.force_login(self.usuario)
@@ -42,6 +42,40 @@ class AgendaTipoPacienteTests(TestCase):
             "hora_cita": "02:30", "periodo_cita": "PM", "cirugia_hora_fin": "03:00",
             "cirugia_periodo_fin": "PM", "estado": "pendiente",
         }
+
+    @patch("crm.views._programar_whatsapp_cita")
+    def test_selectores_de_hospital_mia_usan_tres_profesionales_y_preservan_citas_previas(self, _notificar):
+        luis = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Dr Luis Gonzales")
+        ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Luis Gonzales")
+        enfermera = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Enfermera")
+        adicional = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Profesional anterior")
+        opciones = {
+            luis.pk: "Dr. Luis Gonzales",
+            self.profesional.pk: "Dra. Candy Luque",
+            enfermera.pk: "Equipo de enfermería",
+        }
+        for url in (self.web, self.app):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                campo = response.context["form"].fields["profesional_salud"]
+                self.assertEqual({item.pk: campo.label_from_instance(item) for item in campo.queryset}, opciones)
+                response = self.client.post(url, {**self.datos, "profesional_salud": adicional.pk})
+                self.assertIn("profesional_salud", response.context["form"].errors)
+
+        cita = CitaCliente.objects.create(
+            empresa=self.empresa, paciente=self.paciente, servicio_clinico=self.servicio,
+            profesional_salud=adicional, titulo=self.servicio.nombre,
+            fecha_hora=timezone.now() + timedelta(days=2),
+        )
+        adicional.activo = False
+        adicional.save(update_fields=["activo"])
+        response = self.client.post(self.web, {
+            **self.datos, "cita_id": cita.pk, "profesional_salud": adicional.pk,
+        })
+        self.assertEqual(response.status_code, 302)
+        cita.refresh_from_db()
+        self.assertEqual(cita.profesional_salud_id, adicional.pk)
+        self.assertEqual(CitaCliente.objects.filter(empresa=self.empresa).count(), 1)
 
     @patch("crm.views._programar_whatsapp_cita")
     def test_clasifica_en_web_y_actualiza_en_app(self, _notificar):

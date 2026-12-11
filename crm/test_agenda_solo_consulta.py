@@ -114,7 +114,7 @@ class AgendaSoloConsultaTests(TestCase):
         RolSistema.objects.filter(pk=self.rol.pk).update(solo_tarjetas_pacientes=True, puede_crear_citas=True)
         consulta = ServicioClinico.objects.create(empresa=self.empresa, nombre="Consulta operativa QA")
         cirugia = ServicioClinico.objects.create(empresa=self.empresa, nombre="Cirugía QA", categoria="cirugia")
-        profesional = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Profesional QA")
+        profesional = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Dra. Candy Luque")
         self.client.force_login(self.usuario)
         for indice, vista in enumerate(("agenda_citas", "agenda_mobile")):
             for dias, servicio in enumerate((consulta, cirugia), start=1 + indice * 2):
@@ -166,7 +166,7 @@ class AgendaSoloConsultaTests(TestCase):
     def test_editar_requiere_su_permiso_y_permite_motivo_sin_permiso_de_crear(self):
         RolSistema.objects.filter(pk=self.rol.pk).update(solo_tarjetas_pacientes=True, puede_crear_citas=True)
         servicio = ServicioClinico.objects.create(empresa=self.empresa, nombre="Consulta operativa QA")
-        profesional = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Profesional QA")
+        profesional = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Dra. Candy Luque")
         datos = {
             "cita_id": self.cita.pk, "paciente": self.cita.paciente_id, "servicio_clinico": servicio.pk,
             "profesional_salud": profesional.pk, "fecha_hora": "2030-01-15T10:00",

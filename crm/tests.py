@@ -922,7 +922,7 @@ class CRMTests(TestCase):
         )
         profesional = ProfesionalSalud.objects.create(
             empresa=self.empresa,
-            nombre="Lic. Terapias",
+            nombre="Enfermera",
             especialidad="Terapias",
         )
         form_inicial = CitaClienteForm(empresa=self.empresa)
@@ -1046,7 +1046,7 @@ class CRMTests(TestCase):
         )
         profesional = ProfesionalSalud.objects.create(
             empresa=self.empresa,
-            nombre="Profesional Spa",
+            nombre="Enfermera",
             especialidad="Spa",
         )
         CitaClienteForm(empresa=self.empresa)
@@ -1621,7 +1621,7 @@ class CRMTests(TestCase):
                 self.assertContains(response, "Paciente Calendario")
                 self.assertContains(response, "junio")
         response = self.client.get(url, {"vista": "mes", "fecha": "2026-06-22", "editar": cita.id})
-        self.assertContains(response, "Editando cita")
+        self.assertContains(response, '<h2 id="appointment-editor-title" tabindex="-1">Editar cita</h2>', html=True)
         self.assertContains(response, "45")
 
     def test_cita_puede_editarse_y_cambiar_estado_desde_calendario(self):
@@ -1664,7 +1664,7 @@ class CRMTests(TestCase):
             empresa=self.empresa, nombre="Consulta de cardiologÃ­a", categoria="consulta", duracion_minutos=45
         )
         doctor = ProfesionalSalud.objects.create(
-            empresa=self.empresa, nombre="Dr. Carlos Demo", especialidad="CardiologÃ­a"
+            empresa=self.empresa, nombre="Dr. Luis Gonzales", especialidad="CardiologÃ­a"
         )
         self.client.login(username="crmuser", password="pass12345")
         url = reverse("agenda_citas", args=[self.empresa.slug])
@@ -1673,8 +1673,8 @@ class CRMTests(TestCase):
         self.assertContains(response, "Tipo de consulta")
         self.assertContains(response, "Doctor / profesional")
         self.assertContains(response, "Fecha y hora")
-        self.assertContains(response, "appointment-datetime")
-        self.assertContains(response, "Dr. Carlos Demo")
+        self.assertContains(response, "appointment-editor-start")
+        self.assertContains(response, "Dr. Luis Gonzales")
         self.assertNotContains(response, "<label for=\"id_titulo\">", html=False)
         self.assertNotContains(response, "id_duracion_minutos")
 
@@ -1688,7 +1688,7 @@ class CRMTests(TestCase):
         cita = CitaCliente.objects.get(empresa=self.empresa, paciente=paciente)
         self.assertEqual(cita.titulo, "Consulta de cardiologÃ­a")
         self.assertTrue(cita.pagada)
-        self.assertEqual(cita.responsable, "Dr. Carlos Demo")
+        self.assertEqual(cita.responsable, "Dr. Luis Gonzales")
         self.assertEqual(cita.profesional_salud, doctor)
         self.assertEqual(cita.duracion_minutos, servicio.duracion_minutos)
         self.assertEqual(timezone.localtime(cita.fecha_hora).hour, 14)
@@ -1730,7 +1730,7 @@ class CRMTests(TestCase):
         )
         doctor = ProfesionalSalud.objects.create(
             empresa=self.empresa,
-            nombre="Dra. Cortesía",
+            nombre="Dra. Candy Luque",
         )
         self.client.login(username="crmuser", password="pass12345")
         url = reverse("agenda_citas", args=[self.empresa.slug])
@@ -2127,7 +2127,7 @@ class CRMTests(TestCase):
             empresa=self.empresa, expediente_codigo="EXP-WA", nombre="Paciente WhatsApp", whatsapp="99990000"
         )
         servicio = ServicioClinico.objects.create(empresa=self.empresa, nombre="Consulta general", duracion_minutos=30)
-        doctor = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Dra. WhatsApp")
+        doctor = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Dra. Candy Luque")
         config, _ = ConfiguracionCRM.objects.get_or_create(empresa=self.empresa)
         config.whatsapp_activo = True
         config.recordatorio_citas_activo = True
@@ -2290,7 +2290,7 @@ class CRMTests(TestCase):
         servicio = ServicioClinico.objects.create(
             empresa=self.empresa, nombre="Consulta segura", duracion_minutos=30
         )
-        doctor = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Dra. Resiliencia")
+        doctor = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Dra. Candy Luque")
         fecha = timezone.localtime(timezone.now() + timedelta(days=10)).replace(second=0, microsecond=0)
         self.client.login(username="crmuser", password="pass12345")
 

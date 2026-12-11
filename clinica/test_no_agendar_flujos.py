@@ -40,7 +40,7 @@ class NoAgendarFlujosTests(TestCase):
             empresa=self.empresa, expediente_codigo="MIA-RESTR", nombre="Paciente restringido",
             identidad="0801199000001", sexo="femenino",
         )
-        self.profesional = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Dra. Prueba")
+        self.profesional = ProfesionalSalud.objects.create(empresa=self.empresa, nombre="Dra. Candy Luque")
         self.servicio = ServicioClinico.objects.create(
             empresa=self.empresa, nombre="Consulta prueba", categoria="consulta", duracion_minutos=30,
         )
