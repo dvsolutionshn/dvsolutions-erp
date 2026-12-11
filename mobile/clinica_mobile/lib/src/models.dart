@@ -41,6 +41,9 @@ class PatientSummary {
     this.canViewRecord = false,
     this.canViewRecipes = false,
     this.canViewDocuments = false,
+    this.canViewTreatments = false,
+    this.canViewPlans = false,
+    this.canViewControls = false,
   });
   final String id;
   final String name;
@@ -50,6 +53,7 @@ class PatientSummary {
   final bool canViewRecord;
   final bool canViewRecipes;
   final bool canViewDocuments;
+  final bool canViewTreatments, canViewPlans, canViewControls;
 }
 
 class AppointmentSummary {

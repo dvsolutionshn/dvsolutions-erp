@@ -26,6 +26,10 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
       ClinicalFormResource.note => 'Expediente y notas',
       ClinicalFormResource.recipe => 'Recetas',
       ClinicalFormResource.document => 'Documentos clínicos',
+      ClinicalFormResource.treatment => 'Tratamientos',
+      ClinicalFormResource.plan => 'Planes de tratamiento',
+      ClinicalFormResource.controlSession ||
+      ClinicalFormResource.controlCapacity => 'Controles clínicos',
     };
     return ConstrainedBox(
       constraints: const BoxConstraints(maxHeight: 210),

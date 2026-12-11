@@ -143,6 +143,12 @@ def capabilities(request):
     return {"clinical_record_read": can_open(request), "clinical_note_create": bool(scope["creatable"])}
 
 
+def therapy_capabilities(request):
+    _, scope = _scope(request)
+    return {"therapies_read": "terapias" in scope["readable"],
+            "therapy_note_create": "terapias" in scope["creatable"]}
+
+
 def _patient(request, patient_id):
     context, scope = _scope(request)
     if not (scope["readable"] or scope["creatable"] or scope["general"]):

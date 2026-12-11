@@ -16,6 +16,7 @@ class ClinicalFormController extends ChangeNotifier {
     this.patientId,
     this.documentKind,
     this.documentCategory,
+    this.controlScope,
   }) {
     _scope = session.generation;
     _sourceScope = session.sourceGeneration;
@@ -28,6 +29,7 @@ class ClinicalFormController extends ChangeNotifier {
   final String? patientId;
   final String? documentKind;
   final String? documentCategory;
+  final ClinicalControlScope? controlScope;
   late final int _scope;
   late final int _sourceScope;
   int _request = 0;
@@ -72,9 +74,25 @@ class ClinicalFormController extends ChangeNotifier {
         id == null ? caps.agendaCreate : caps.agendaEdit,
       ClinicalFormResource.note =>
         noteScope != null &&
-            (id == null ? caps.clinicalNoteCreate : caps.clinicalRecordRead),
+            (id == null
+                ? caps.clinicalNoteCreate &&
+                      (noteScope!.type != 'terapias' ||
+                          caps.allows('therapy_note_create'))
+                : caps.clinicalRecordRead &&
+                      (noteScope!.type != 'terapias' ||
+                          caps.allows('therapies_read'))),
       ClinicalFormResource.recipe => patientId != null && caps.recipeCreate,
       ClinicalFormResource.document => patientId != null && caps.documentCreate,
+      ClinicalFormResource.treatment =>
+        patientId != null && caps.allows('treatment_create'),
+      ClinicalFormResource.plan =>
+        patientId != null && caps.allows('plan_create'),
+      ClinicalFormResource.controlSession =>
+        controlScope != null &&
+            caps.allows('control_write_${controlScope!.kind}'),
+      ClinicalFormResource.controlCapacity =>
+        controlScope != null &&
+            caps.allows('control_write_${controlScope!.kind}'),
     };
   }
 
@@ -128,6 +146,7 @@ class ClinicalFormController extends ChangeNotifier {
         patientId: patientId,
         documentKind: documentKind,
         documentCategory: documentCategory,
+        controlScope: controlScope,
         date: resource == ClinicalFormResource.appointment && id == null
             ? clinicDate(session.selectedDate)
             : null,

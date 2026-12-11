@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.3.0-native-recipes-and-clinical-files",
+  "contract_version": "1.4.0-native-treatment-and-direct-control-workflows",
   "reviewed_at": "2026-12-11",
   "implementation": "clinica_native_api",
   "status": "implemented_default_disabled_pending_controlled_activation",
@@ -50,6 +50,22 @@
     "error_note": "The error envelope is FLAT. Never display arbitrary server exception text, redirects, SQL errors or HTML. All responses no-store."
   },
   "routes": [
+    {"method": "GET", "path": "treatments/", "query": ["q<=200", "state=original choice", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta"]},
+    {"method": "GET", "path": "treatments/<id>/", "response": ["ok", "company", "data"]},
+    {"method": "GET", "path": "treatments/form/options/", "query": ["field=paciente", "q<=200", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items[{id,label}]", "meta"]},
+    {"method": "GET|POST", "path": "patients/<id>/treatments/", "body": ["POST:fields", "POST:revision", "POST:submission_key"], "response": ["ok", "company", "data", "GET:meta"]},
+    {"method": "GET", "path": "patients/<id>/treatments/form/", "response": ["ok", "company", "data{schema_version,scope,sections,revision,submission_key}"]},
+    {"method": "GET", "path": "patients/<id>/treatments/options/", "query": ["field=servicio", "q<=200", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items[{id,label}]", "meta"]},
+    {"method": "GET|POST", "path": "patients/<id>/plans/", "body": ["POST:fields", "POST:revision", "POST:submission_key"], "response": ["ok", "company", "data", "GET:meta"]},
+    {"method": "GET", "path": "patients/<id>/plans/form/", "response": ["ok", "company", "data{scope,sections,revision,submission_key}"]},
+    {"method": "GET", "path": "patients/<id>/plans/<manual|specialty>/<plan_id>/", "response": ["ok", "company", "data"]},
+    {"method": "GET", "path": "patients/<id>/controls/<kind>/", "query": ["page>=1", "page_size<=50"], "response": ["ok", "company", "data", "meta"]},
+    {"method": "GET", "path": "patients/<id>/controls/<kind>/programs/<program_id>/", "query": ["phase=1|2 only postoperative", "page>=1", "page_size<=50"], "response": ["ok", "company", "data", "meta"]},
+    {"method": "GET", "path": "patients/<id>/controls/<kind>/sessions/form/", "query": ["optional:program_id", "optional:session_id", "optional:phase", "optional:number"], "response": ["ok", "company", "data{scope,sections,revision,submission_key,submit_confirmation}"]},
+    {"method": "POST", "path": "patients/<id>/controls/<kind>/sessions/", "query": ["immutable:program_id", "immutable:phase", "immutable:number"], "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id,saved:true}"]},
+    {"method": "GET|POST", "path": "patients/<id>/controls/<kind>/sessions/<session_id>/", "query": ["POST immutable:program_id", "POST immutable:phase", "POST immutable:number"], "body": ["POST:fields", "POST:revision", "POST:submission_key"], "response": ["ok", "company", "data"]},
+    {"method": "GET", "path": "patients/<id>/controls/<kind>/programs/<program_id>/capacity/form/", "response": ["ok", "company", "data{scope,sections,revision,submission_key,submit_confirmation}"]},
+    {"method": "POST", "path": "patients/<id>/controls/<kind>/programs/<program_id>/capacity/", "body": ["fields{confirmar:true}", "revision", "submission_key"], "response": ["ok", "company", "data{id:program_id,saved:true}"]},
     {"method": "POST", "path": "auth/login/", "body": ["company_slug", "username", "password", "optional:device_credential", "optional:device_code", "optional:device_name"], "response": ["ok", "token", "expires_at", "company", "user{id,display_name}", "companies", "optional:new device_credential"]},
     {"method": "POST", "path": "auth/logout/", "response": ["ok"]},
     {"method": "GET", "path": "bootstrap/", "response": ["ok", "company", "user{id,display_name}", "companies", "capabilities{patients_list,patient_detail,agenda_read,patient_create,patient_edit,agenda_create,agenda_edit,clinical_record_read,clinical_note_create,recipes_read,recipe_create,recipe_pdf,clinical_documents_read,clinical_documents_create,clinical_documents_download,clinical_manuals_read,clinical_manuals_share}"]},
@@ -92,7 +108,7 @@
     {"method": "GET|HEAD", "path": "manuals/<id>/file/", "response": ["protected original PDF bytes", "X-Clinica-Company", "no-store"]}
   ],
   "data_projections": {
-    "patient_summary": ["id", "name", "can_view_detail", "can_edit", "can_view_record", "can_view_recipes", "can_view_documents", "record_code only general"],
+    "patient_summary": ["id", "name", "can_view_detail", "can_edit", "can_view_record", "can_view_recipes", "can_view_documents", "can_view_treatments", "can_view_plans", "can_view_controls", "record_code only general"],
     "patient_detail_general": ["id", "name", "record_code", "document_number", "birth_date", "sex", "phone", "whatsapp", "email", "address"],
     "patient_limits": "Reuse cards_only before limited-data classification, identity-search permission and original general-detail permission. No notes, medical files, restrictions, public tokens or contact fields in a limited directory projection.",
     "appointment_basic": ["id", "patient_name", "starts_at", "ends_at", "status", "virtual"],
@@ -151,6 +167,20 @@
     "excluded_operations": "No deletion/replacement of historical documents/notes, editing historical prescriptions, new signing operation, manual admin or generated incapacity-print PDF in this block. An incapacity without an attached file preserves and displays its original recorded fields."
   },
   "not_in_this_block": ["Patient profile photos", "Appointment photos or recurring-series editor", "Dedicated reschedule/cancel/delete flows beyond authorized edit fields", "Invoice PDFs/sends", "Inventory writes", "User/role management", "General anamnestic questionnaire editing", "Specialized evaluation/tricopigmentation board capture", "Note deletion or new signature flow", "App Store/TestFlight publishing", "Automatic real-device approval", "Unattended production activation"],
+  "direct_workflow_contract": {
+    "capabilities": ["treatments_read", "treatment_create", "plans_read", "plan_create", "therapies_read", "therapy_note_create", "controls_read", "control_write", "controls_read_camara_hiperbarica", "control_write_camara_hiperbarica", "controls_read_terapias_postquirurgicas", "control_write_terapias_postquirurgicas"],
+    "therapy": "Reuse existing typed therapies note routes/forms and read/write permissions, not a new model. An initialArea filter never grants other history areas or general answers.",
+    "treatments": "Original TratamientoPacienteForm and atomic save; scoped active patient/service choices. This is not the agenda treatment catalogue or a billing operation. V3 creation also needs its canonical create action. Historical treatment records are read only, not deleted.",
+    "plans": "Original append-only PlanTratamientoPacienteForm. Read exact reunir_planes_lectura projection and its explicitly shared specialty plans, never HEA/private notes. Separate manual/specialty namespaces. Original full texts preserved; list preview600 is not a stored truncation. No additional patient-directory grant.",
+    "kinds": ["camara_hiperbarica", "terapias_postquirurgicas"],
+    "controls": "Original program and session forms saved together with original direct-control orchestration. Programs are not initialized by GET; no invented separate program CRUD. Board phases, session numbers, measurements and original recorded signature fields are retained.",
+    "selection": "Scope{patient_id,kind,program_id:null|id,session_id:null|id,phase:null|1|2,number:null|id} is pinned before grant/replay. POST uses server schema selection, never authority from medical fields. Camera has no phase. Current role and company checked on every read/save/receipt.",
+    "finalization": "Original accion borrador|finalizar with explicit confirmation. Original validation and finalized lock preserved; completed exact receipt may confirm a prior success but cannot reopen/edit the record. No new signature operation.",
+    "slots": "Existing postoperative additional-slot increment only, positive existing scoped program, explicit confirmation and keyed receipt; returns program ID, not an invented empty clinical session. No payment/stock mutation.",
+    "linked_appointments": "Only already-authorized read projection, separately marked read-only. CRM appointment-linked session editing/finalization is not part of this direct-control block; do not detach the appointment or fall back to web pages.",
+    "authorization": "Preserve original granular/legacy/limited/card-only/readonly rules and source policy. Controls do not grant a patient directory; users without that permission enter via an already-selected authorized patient context. No roles, accounts or global permissions changed.",
+    "concurrency": "Revision covers selected records; program/patient/session locks and existing Session receipt share atomic native save. No permanent duplicate guarantee or certification of all PostgreSQL/legacy-web concurrency races."
+  },
   "activation_requirements": [
     "Controlled review of actual active release and approved policy/schema, preserving all unpublished changes.",
     "Explicit activation plan, rollback and HTTPS/proxy configuration; no broad git pull/restart against an unrelated checkout.",

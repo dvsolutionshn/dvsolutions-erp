@@ -3,7 +3,11 @@ enum ClinicalFormResource {
   appointment('agenda', 'cita'),
   note('notes', 'nota clínica'),
   recipe('recipes', 'receta'),
-  document('documents', 'documento clínico');
+  document('documents', 'documento clínico'),
+  treatment('treatments', 'tratamiento'),
+  plan('plans', 'plan de tratamiento'),
+  controlSession('controls', 'sesión de control'),
+  controlCapacity('controls', 'cupo de control');
 
   const ClinicalFormResource(this.path, this.label);
   final String path;
@@ -27,6 +31,20 @@ class ClinicalNoteScope {
   final String patientId;
   final String type;
   String get namespace => 'specialty';
+}
+
+class ClinicalControlScope {
+  const ClinicalControlScope({
+    required this.patientId,
+    required this.kind,
+    this.programId,
+    this.sessionId,
+    this.phase,
+    this.number,
+  });
+  final String patientId, kind;
+  final String? programId, sessionId;
+  final int? phase, number;
 }
 
 class ClinicalFieldCondition {
@@ -110,6 +128,7 @@ class ClinicalFormDefinition {
     this.uploads = const [],
     this.documentKind,
     this.documentCategory,
+    this.controlScope,
   });
   final ClinicalFormResource resource;
   final String? id;
@@ -124,6 +143,7 @@ class ClinicalFormDefinition {
   final List<ClinicalUploadDefinition> uploads;
   final String? documentKind;
   final String? documentCategory;
+  final ClinicalControlScope? controlScope;
   Iterable<ClinicalFormField> get fields =>
       sections.expand((section) => section.fields);
 }

@@ -15,12 +15,18 @@ Future<void> showClinicalRecord(
   BuildContext context, {
   required ClinicalSessionController session,
   required String patientId,
+  String? initialArea,
+  bool createInitially = false,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
-  builder: (context) =>
-      ClinicalRecordScreen(session: session, patientId: patientId),
+  builder: (context) => ClinicalRecordScreen(
+    session: session,
+    patientId: patientId,
+    initialArea: initialArea,
+    createInitially: createInitially,
+  ),
 );
 
 class ClinicalRecordScreen extends StatefulWidget {
@@ -28,9 +34,13 @@ class ClinicalRecordScreen extends StatefulWidget {
     super.key,
     required this.session,
     required this.patientId,
+    this.initialArea,
+    this.createInitially = false,
   });
   final ClinicalSessionController session;
   final String patientId;
+  final String? initialArea;
+  final bool createInitially;
   @override
   State<ClinicalRecordScreen> createState() => _ClinicalRecordScreenState();
 }
@@ -41,10 +51,34 @@ class _ClinicalRecordScreenState extends State<ClinicalRecordScreen> {
   ClinicalRecordHub? _lastHub;
   String? _area;
   bool _editorOpen = false;
+  bool _initialFormOpened = false;
+  Iterable<ClinicalRecordArea> _areas(ClinicalRecordHub hub) => hub.noteTypes
+      .where(
+        (area) => widget.initialArea == null || area.type == widget.initialArea,
+      )
+      .map(
+        (area) => widget.initialArea != 'terapias'
+            ? area
+            : ClinicalRecordArea(
+                type: area.type,
+                label: area.label,
+                canRead:
+                    area.canRead &&
+                    widget.session.bootstrap!.capabilities.allows(
+                      'therapies_read',
+                    ),
+                canCreate:
+                    area.canCreate &&
+                    widget.session.bootstrap!.capabilities.allows(
+                      'therapy_note_create',
+                    ),
+              ),
+      );
   @override
   void initState() {
     super.initState();
     final session = widget.session, patientId = widget.patientId;
+    _area = widget.initialArea;
     _notes = ClinicalReadController(
       session,
       (type, date, period, page) => session.api.clinicalNotes(
@@ -66,13 +100,22 @@ class _ClinicalRecordScreenState extends State<ClinicalRecordScreen> {
     _lastHub = hub;
     _notes.clear();
     if (hub != null) {
-      if (_area != null &&
+      if (widget.initialArea == null &&
+          _area != null &&
           !hub.noteTypes.any((item) => item.type == _area && item.canRead)) {
         _area = null;
       }
-      if (hub.noteTypes.any((item) => item.canRead)) {
+      if (_areas(hub).any((item) => item.canRead)) {
         _notes.query = _area ?? '';
         _notes.refresh();
+      }
+      if (widget.createInitially &&
+          !_initialFormOpened &&
+          _areas(hub).any((item) => item.canCreate)) {
+        _initialFormOpened = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _hub.current) unawaited(_chooseArea());
+        });
       }
     }
   }
@@ -138,8 +181,14 @@ class _ClinicalRecordScreenState extends State<ClinicalRecordScreen> {
 
   Future<void> _chooseArea() async {
     final areas =
-        _hub.data?.noteTypes.where((item) => item.canCreate).toList() ??
+        (_hub.data == null
+            ? null
+            : _areas(_hub.data!).where((item) => item.canCreate).toList()) ??
         const <ClinicalRecordArea>[];
+    if (widget.initialArea != null && areas.length == 1) {
+      await _edit(areas.single.scopeFor(widget.patientId));
+      return;
+    }
     final area = await showModalBottomSheet<ClinicalRecordArea>(
       context: context,
       useSafeArea: true,
@@ -202,9 +251,11 @@ class _ClinicalRecordScreenState extends State<ClinicalRecordScreen> {
           backgroundColor: ClinicColors.background,
           appBar: AppBar(
             automaticallyImplyLeading: false,
-            title: const Text(
-              'Expediente clínico',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            title: Text(
+              widget.initialArea == 'terapias'
+                  ? 'Terapias'
+                  : 'Expediente clínico',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
             ),
             actions: [
               IconButton(
@@ -271,7 +322,9 @@ class _ClinicalRecordScreenState extends State<ClinicalRecordScreen> {
                               ],
                               const SizedBox(height: 10),
                               Text(
-                                hub.projection == 'limited'
+                                widget.initialArea=='terapias'
+                                    ? 'Notas de terapias por fecha, usando el registro clínico existente.'
+                                    : hub.projection == 'limited'
                                     ? 'Sólo se muestran las áreas y acciones autorizadas para tu usuario.'
                                     : 'Historia general y notas profesionales, conservadas por separado.',
                                 style: const TextStyle(
@@ -283,7 +336,8 @@ class _ClinicalRecordScreenState extends State<ClinicalRecordScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        if (hub.canReadGeneral) ...[
+                        if (widget.initialArea == null &&
+                            hub.canReadGeneral) ...[
                           ClinicCard(
                             key: const Key('open-general-record'),
                             onTap: _general,
@@ -324,16 +378,20 @@ class _ClinicalRecordScreenState extends State<ClinicalRecordScreen> {
                           ),
                           const SizedBox(height: 16),
                         ],
-                        if (hub.noteTypes.any((item) => item.canCreate)) ...[
+                        if (_areas(hub).any((item) => item.canCreate)) ...[
                           FilledButton.icon(
                             key: const Key('create-clinical-note'),
                             onPressed: _chooseArea,
                             icon: const Icon(Icons.note_add_outlined),
-                            label: const Text('Registrar nota clínica'),
+                            label: Text(
+                              widget.initialArea == 'terapias'
+                                  ? 'Registrar terapia'
+                                  : 'Registrar nota clínica',
+                            ),
                           ),
                           const SizedBox(height: 20),
                         ],
-                        if (hub.noteTypes.any((item) => item.canRead)) ...[
+                        if (_areas(hub).any((item) => item.canRead)) ...[
                           const ClinicSectionHeader(
                             eyebrow: 'Atenciones por fecha',
                             title: 'Notas clínicas',
@@ -343,17 +401,18 @@ class _ClinicalRecordScreenState extends State<ClinicalRecordScreen> {
                             scrollDirection: Axis.horizontal,
                             child: Row(
                               children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: ChoiceChip(
-                                    label: const Text('Todas'),
-                                    selected: _area == null,
-                                    onSelected: (_) => _selectArea(null),
+                                if (widget.initialArea == null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: ChoiceChip(
+                                      label: const Text('Todas'),
+                                      selected: _area == null,
+                                      onSelected: (_) => _selectArea(null),
+                                    ),
                                   ),
-                                ),
-                                for (final area in hub.noteTypes.where(
-                                  (item) => item.canRead,
-                                ))
+                                for (final area in _areas(
+                                  hub,
+                                ).where((item) => item.canRead))
                                   Padding(
                                     padding: const EdgeInsets.only(right: 8),
                                     child: ChoiceChip(

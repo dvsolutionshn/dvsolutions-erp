@@ -31,6 +31,8 @@ history_reads = SimpleLazyObject(lambda: import_module("clinica_native_api.histo
 history_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.history_writes"))
 recipes = SimpleLazyObject(lambda: import_module("clinica_native_api.recipes"))
 documents = SimpleLazyObject(lambda: import_module("clinica_native_api.documents"))
+treatments = SimpleLazyObject(lambda: import_module("clinica_native_api.treatments"))
+controls = SimpleLazyObject(lambda: import_module("clinica_native_api.controls"))
 
 
 logger = logging.getLogger(__name__)
@@ -165,11 +167,11 @@ def _write_payload(request):
 
 def _write_permissions(request):
     denied = {"patient_create": False, "patient_edit": False, "agenda_create": False, "agenda_edit": False,
-              "clinical_note_create": False}
+              "clinical_note_create": False, "therapy_note_create": False}
     if not getattr(settings, "CLINICA_NATIVE_WRITES_ENABLED", False):
         return denied
     return {**denied, **patient_writes.permissions(request), **appointment_writes.permissions(request),
-            **history_writes.permissions(request)}
+            **history_writes.permissions(request), "therapy_note_create": history_writes.can_create(request, "terapias")}
 
 
 def _unique_pairs(pairs):
@@ -243,8 +245,9 @@ def bootstrap(request):
         "user": {"id": request.user.pk, "display_name": request.user.get_full_name() or request.user.username},
         "companies": companies,
         "capabilities": {**queries.capabilities(request.user, empresa),
-                         "clinical_record_read": history_reads.can_open(request), **_write_permissions(request),
-                         **recipes.permissions(request), **documents.permissions(request)},
+                         **history_reads.capabilities(request), **history_reads.therapy_capabilities(request), **_write_permissions(request),
+                         **recipes.permissions(request), **documents.permissions(request),
+                         **treatments.permissions(request), **controls.permissions(request)},
     }
 
 
@@ -261,11 +264,13 @@ def patients(request):
                     and patient_writes.permissions(request)["patient_edit"])
     can_view_record = history_reads.can_open(request)
     can_view_recipes, can_view_documents = recipes.can_open(request), documents.can_open(request)
+    workflow_flags = _patient_workflow_flags(request)
     for item in result["data"]["items"]:
         item["can_edit"] = can_edit
         item["can_view_record"] = can_view_record
         item["can_view_recipes"] = can_view_recipes
         item["can_view_documents"] = can_view_documents
+        item.update(workflow_flags)
     return {"company": _company(request.empresa_erp), **result}
 
 
@@ -279,7 +284,15 @@ def patient(request, patient_id):
     result["data"]["can_view_record"] = history_reads.can_open(request)
     result["data"]["can_view_recipes"] = recipes.can_open(request)
     result["data"]["can_view_documents"] = documents.can_open(request)
+    result["data"].update(_patient_workflow_flags(request))
     return {"company": _company(request.empresa_erp), **result}
+
+
+def _patient_workflow_flags(request):
+    flags = treatments.permissions(request)
+    return {"can_view_treatments": flags["treatments_read"] or flags["treatment_create"],
+            "can_view_plans": flags["plans_read"] or flags["plan_create"],
+            "can_view_controls": controls.can_open(request)}
 
 
 @endpoint(("GET", "POST"))
@@ -421,6 +434,124 @@ def patient_documents(request, patient_id):
     return {"company": _company(request.empresa_erp), **documents.listing(request, patient_id,
         kind=request.GET.get("kind", "examen"), category=request.GET.get("category") or None, q=_query(request),
         page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))}
+
+
+def _treatment_listing(request, patient_id=None):
+    return {"company": _company(request.empresa_erp), **treatments.list_treatments(request,
+        q=_query(request), state=request.GET.get("state", ""), page=_int_parameter(request, "page", 1, 9999),
+        page_size=_int_parameter(request, "page_size", 25, 50), patient_id=patient_id)}
+
+
+@endpoint("GET")
+def clinical_treatments(request):
+    return _treatment_listing(request)
+
+
+@endpoint(("GET", "POST"))
+def patient_treatments(request, patient_id):
+    if request.method == "POST":
+        return {"company": _company(request.empresa_erp), "data": treatments.submit(request, _write_payload(request), patient_id)}
+    return _treatment_listing(request, patient_id)
+
+
+@endpoint("GET")
+def treatment_detail(request, treatment_id):
+    return {"company": _company(request.empresa_erp), **treatments.treatment_detail(request, treatment_id)}
+
+
+@endpoint("GET", writing=True)
+def treatment_form(request, patient_id):
+    return {"company": _company(request.empresa_erp), "data": treatments.prepare(request, patient_id)}
+
+
+@endpoint("GET", writing=True)
+def treatment_options(request, patient_id=None):
+    return {"company": _company(request.empresa_erp), **treatments.options(request, request.GET.get("field", ""),
+        q=_query(request), page=_int_parameter(request, "page", 1, 9999),
+        page_size=_int_parameter(request, "page_size", 25, 50), patient_id=patient_id)}
+
+
+@endpoint(("GET", "POST"))
+def patient_plans(request, patient_id):
+    if request.method == "POST":
+        return {"company": _company(request.empresa_erp), "data": treatments.submit(request, _write_payload(request), patient_id, "plan")}
+    return {"company": _company(request.empresa_erp), **treatments.list_plans(request, patient_id, q=_query(request),
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))}
+
+
+@endpoint("GET", writing=True)
+def plan_form(request, patient_id):
+    return {"company": _company(request.empresa_erp), "data": treatments.prepare(request, patient_id, "plan")}
+
+
+@endpoint("GET")
+def plan_detail(request, patient_id, namespace, plan_id):
+    return {"company": _company(request.empresa_erp), **treatments.plan_detail(request, patient_id, namespace, plan_id)}
+
+
+def _optional_control_int(request, name, maximum=2**63 - 1):
+    values = request.GET.getlist(name)
+    if not values:
+        return None
+    raw = values[0]
+    if (len(values) != 1 or not raw.isascii() or not raw.isdecimal()
+            or len(raw) > 19 or raw.startswith("0") or not 0 < int(raw) <= maximum):
+        raise ValueError("Invalid control selection")
+    return int(raw)
+
+
+def _control_selection(request, *, session_id=None, form=False):
+    selected = _optional_control_int(request, "session_id")
+    if selected is not None and (not form or session_id is not None) and selected != session_id:
+        raise ValueError("Inconsistent session selection")
+    return {"program_id": _optional_control_int(request, "program_id"),
+            "session_id": session_id if session_id is not None else selected,
+            "phase": _optional_control_int(request, "phase", 2),
+            "number": _optional_control_int(request, "number")}
+
+
+@endpoint("GET")
+def clinical_controls(request, patient_id, kind):
+    return {"company": _company(request.empresa_erp), **controls.listing(request, patient_id, kind,
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))}
+
+
+@endpoint("GET")
+def control_board(request, patient_id, kind, program_id):
+    return {"company": _company(request.empresa_erp), **controls.board(request, patient_id, kind, program_id,
+        phase=_optional_control_int(request, "phase", 2), page=_int_parameter(request, "page", 1, 9999),
+        page_size=_int_parameter(request, "page_size", 25, 50))}
+
+
+@endpoint("GET", writing=True)
+def control_form(request, patient_id, kind):
+    return {"company": _company(request.empresa_erp),
+            "data": controls.prepare(request, patient_id, kind, **_control_selection(request, form=True))}
+
+
+@endpoint("POST", writing=True)
+def control_create(request, patient_id, kind):
+    return {"company": _company(request.empresa_erp),
+            "data": controls.submit(request, _write_payload(request), patient_id, kind, **_control_selection(request))}
+
+
+@endpoint(("GET", "POST"))
+def control_detail(request, patient_id, kind, session_id):
+    if request.method == "POST":
+        return {"company": _company(request.empresa_erp), "data": controls.submit(request,
+            _write_payload(request), patient_id, kind, **_control_selection(request, session_id=session_id))}
+    return {"company": _company(request.empresa_erp), "data": controls.detail(request, patient_id, kind, session_id)}
+
+
+@endpoint("GET", writing=True)
+def control_slot_form(request, patient_id, kind, program_id):
+    return {"company": _company(request.empresa_erp), "data": controls.prepare_slot(request, patient_id, kind, program_id)}
+
+
+@endpoint("POST", writing=True)
+def control_slot_add(request, patient_id, kind, program_id):
+    return {"company": _company(request.empresa_erp),
+            "data": controls.submit_slot(request, _write_payload(request), patient_id, kind, program_id)}
 
 
 @endpoint("GET", writing=True)

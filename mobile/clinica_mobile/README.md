@@ -159,6 +159,28 @@ empresa o autorización invalidada cancelan la lease y limpian las copias propia
 Word se puede compartir con permiso, pero no tiene visor interno. La incapacidad
 sin adjunto conserva sus campos; su impresión generada queda fuera de este bloque.
 
+## Tratamientos, terapias y controles
+
+Los cuatro perfiles de empresa comparten los mismos componentes nativos existentes.
+Se añaden tratamientos (consulta/detalle/registro), planes clínicos aditivos,
+terapias mediante sus notas originales, y los programas/tableros/sesiones directos
+de cámara hiperbárica y terapias postquirúrgicas. Los formularios muestran los
+campos y validaciones originales, con confirmación al finalizar/bloquear o al
+habilitar un cupo. No se reescriben historiales ni se incorpora borrado.
+
+Los accesos de «Más funciones» y del paciente dependen de las autorizaciones
+actuales por empresa y por tipo de control. Un permiso de registro sin lectura
+abre sólo su formulario, sin consultar atenciones previas. El permiso de un
+control no habilita el otro ni concede un directorio de pacientes.
+
+Las sesiones ya vinculadas a una cita mantienen su consulta autorizada, con aviso
+de sólo lectura desde este circuito. Su editor específico de agenda se adapta en
+otra etapa; no se desvinculan citas ni se abre una página web como sustituto.
+
+Se mantiene el tema, tarjetas, navegación y controlador de formularios; esto no
+certifica una copia pixel a pixel de la PWA ni una prueba física en iPhone. La
+compilación y firma iOS siguen pendientes del paso de Mac/Xcode.
+
 ## Despliegue
 
 Este bloque añade el cliente y `clinica_native_api`, más el registro aditivo de

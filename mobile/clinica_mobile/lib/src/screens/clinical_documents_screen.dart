@@ -585,7 +585,7 @@ class _ClinicalDocumentDetailState extends State<_ClinicalDocumentDetailSheet> {
       if (!share &&
           widget.session.generation == scope &&
           !widget.session.nativeFileInteractionActive) {
-        await ClinicalFiles.clear(preserveExports:true);
+        await ClinicalFiles.clear(preserveExports: true);
       }
       if (mounted) setState(() => _fileBusy = false);
     }

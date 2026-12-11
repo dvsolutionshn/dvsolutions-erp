@@ -15,6 +15,8 @@ import 'screens/clinical_documents_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/patients_screen.dart';
 import 'screens/functions_screen.dart';
+import 'screens/clinical_workflows_screen.dart';
+import 'screens/clinical_controls_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -264,6 +266,59 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       load: () => _session.api.patientDetail(id),
       builder: (context, values) => _PatientDetails(
         values: values,
+        onTreatments:
+            values['can_view_treatments'] == true &&
+                _canWork(ClinicalPatientWorkArea.treatments)
+            ? () {
+                Navigator.pop(context);
+                unawaited(
+                  _workflow(ClinicalPatientWorkArea.treatments, patientId: id),
+                );
+              }
+            : null,
+        onPlans:
+            values['can_view_plans'] == true &&
+                _canWork(ClinicalPatientWorkArea.plans)
+            ? () {
+                Navigator.pop(context);
+                unawaited(
+                  _workflow(ClinicalPatientWorkArea.plans, patientId: id),
+                );
+              }
+            : null,
+        onTherapies:
+            values['can_view_record'] == true &&
+                _canWork(ClinicalPatientWorkArea.therapies)
+            ? () {
+                Navigator.pop(context);
+                unawaited(
+                  _workflow(ClinicalPatientWorkArea.therapies, patientId: id),
+                );
+              }
+            : null,
+        onCamera:
+            values['can_view_controls'] == true &&
+                _canWork(ClinicalPatientWorkArea.camera)
+            ? () {
+                Navigator.pop(context);
+                unawaited(
+                  _workflow(ClinicalPatientWorkArea.camera, patientId: id),
+                );
+              }
+            : null,
+        onPostSurgical:
+            values['can_view_controls'] == true &&
+                _canWork(ClinicalPatientWorkArea.postSurgical)
+            ? () {
+                Navigator.pop(context);
+                unawaited(
+                  _workflow(
+                    ClinicalPatientWorkArea.postSurgical,
+                    patientId: id,
+                  ),
+                );
+              }
+            : null,
         onRecipes:
             values['can_view_recipes'] == true &&
                 (_session.bootstrap!.capabilities.recipesRead ||
@@ -359,6 +414,88 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       patientId: id,
       section: section,
     );
+  }
+
+  bool _canWork(ClinicalPatientWorkArea area) {
+    final caps = _session.bootstrap?.capabilities;
+    if (caps == null) return false;
+    return switch (area) {
+      ClinicalPatientWorkArea.treatments =>
+        caps.allows('treatments_read') || caps.allows('treatment_create'),
+      ClinicalPatientWorkArea.plans =>
+        caps.allows('plans_read') || caps.allows('plan_create'),
+      ClinicalPatientWorkArea.therapies =>
+        caps.allows('therapies_read') || caps.allows('therapy_note_create'),
+      ClinicalPatientWorkArea.registerTherapy => caps.allows(
+        'therapy_note_create',
+      ),
+      ClinicalPatientWorkArea.camera =>
+        caps.allows('controls_read_camara_hiperbarica') ||
+            caps.allows('control_write_camara_hiperbarica'),
+      ClinicalPatientWorkArea.postSurgical =>
+        caps.allows('controls_read_terapias_postquirurgicas') ||
+            caps.allows('control_write_terapias_postquirurgicas'),
+    };
+  }
+
+  Future<void> _workflow(
+    ClinicalPatientWorkArea area, {
+    String? patientId,
+  }) async {
+    if (!mounted || !_session.ready || !_canWork(area)) return;
+    final generation = _session.generation;
+    if (area == ClinicalPatientWorkArea.treatments) {
+      await showClinicalTreatments(
+        context,
+        session: _session,
+        patientId: patientId,
+      );
+      return;
+    }
+    if (patientId == null) {
+      if (!_session.bootstrap!.capabilities.patientsList) return;
+      patientId = await chooseClinicalWorkflowPatient(
+        context,
+        session: _session,
+        area: area,
+      );
+    }
+    if (!mounted ||
+        !_session.ready ||
+        generation != _session.generation ||
+        patientId == null) {
+      return;
+    }
+    switch (area) {
+      case ClinicalPatientWorkArea.plans:
+        await showClinicalTreatments(
+          context,
+          session: _session,
+          patientId: patientId,
+          plans: true,
+        );
+      case ClinicalPatientWorkArea.therapies ||
+          ClinicalPatientWorkArea.registerTherapy:
+        await showClinicalRecord(
+          context,
+          session: _session,
+          patientId: patientId,
+          initialArea: 'terapias',
+          createInitially: area == ClinicalPatientWorkArea.registerTherapy,
+        );
+      case ClinicalPatientWorkArea.camera ||
+          ClinicalPatientWorkArea.postSurgical:
+        await showClinicalControls(
+          context,
+          session: _session,
+          patientId: patientId,
+          kind: area == ClinicalPatientWorkArea.camera
+              ? 'camara_hiperbarica'
+              : 'terapias_postquirurgicas',
+        );
+      case ClinicalPatientWorkArea.treatments:
+        break;
+    }
   }
 
   Future<void> _edit(ClinicalFormResource resource, {String? id}) async {
@@ -479,6 +616,37 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                   ),
                 )
               : null,
+          onOpenTreatments: _canWork(ClinicalPatientWorkArea.treatments)
+              ? (p) => unawaited(
+                  _workflow(
+                    ClinicalPatientWorkArea.treatments,
+                    patientId: p.id,
+                  ),
+                )
+              : null,
+          onOpenPlans: _canWork(ClinicalPatientWorkArea.plans)
+              ? (p) => unawaited(
+                  _workflow(ClinicalPatientWorkArea.plans, patientId: p.id),
+                )
+              : null,
+          onOpenTherapies: _canWork(ClinicalPatientWorkArea.therapies)
+              ? (p) => unawaited(
+                  _workflow(ClinicalPatientWorkArea.therapies, patientId: p.id),
+                )
+              : null,
+          onOpenCamera: _canWork(ClinicalPatientWorkArea.camera)
+              ? (p) => unawaited(
+                  _workflow(ClinicalPatientWorkArea.camera, patientId: p.id),
+                )
+              : null,
+          onOpenPostSurgical: _canWork(ClinicalPatientWorkArea.postSurgical)
+              ? (p) => unawaited(
+                  _workflow(
+                    ClinicalPatientWorkArea.postSurgical,
+                    patientId: p.id,
+                  ),
+                )
+              : null,
         ),
         ClinicSection.agenda when capabilities.agendaRead => AgendaScreen(
           snapshot: snapshot,
@@ -503,6 +671,18 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           connected: true,
           onBack: () => _open(ClinicSection.home),
           activeActions: {
+            for (final entry in {
+              'tratamientos': ClinicalPatientWorkArea.treatments,
+              'planes_tratamiento': ClinicalPatientWorkArea.plans,
+              'terapias': ClinicalPatientWorkArea.therapies,
+              'registrar_terapia': ClinicalPatientWorkArea.registerTherapy,
+              'camara': ClinicalPatientWorkArea.camera,
+              'postquirurgicas': ClinicalPatientWorkArea.postSurgical,
+            }.entries)
+              if (_canWork(entry.value) &&
+                  (entry.value == ClinicalPatientWorkArea.treatments ||
+                      capabilities.patientsList))
+                entry.key: () => unawaited(_workflow(entry.value)),
             if (capabilities.patientsList &&
                 (capabilities.recipesRead || capabilities.recipeCreate))
               'recetas': () =>
@@ -871,11 +1051,21 @@ class _PatientDetails extends StatelessWidget {
     this.onRecord,
     this.onRecipes,
     this.onDocuments,
+    this.onTreatments,
+    this.onPlans,
+    this.onTherapies,
+    this.onCamera,
+    this.onPostSurgical,
   });
   final Map<String, dynamic> values;
   final VoidCallback? onEdit;
   final VoidCallback? onRecord;
   final VoidCallback? onRecipes, onDocuments;
+  final VoidCallback? onTreatments,
+      onPlans,
+      onTherapies,
+      onCamera,
+      onPostSurgical;
   @override
   Widget build(BuildContext context) => FractionallySizedBox(
     heightFactor: .85,
@@ -928,6 +1118,22 @@ class _PatientDetails extends StatelessWidget {
           style: const TextStyle(color: ClinicColors.muted, height: 1.5),
         ),
         const SizedBox(height: 22),
+        for (final entry in <String, VoidCallback?>{
+          'Tratamientos': onTreatments,
+          'Planes por paciente': onPlans,
+          'Terapias': onTherapies,
+          'Cámara hiperbárica': onCamera,
+          'Seguimiento postquirúrgico': onPostSurgical,
+        }.entries)
+          if (entry.value != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: FilledButton.icon(
+                onPressed: entry.value,
+                icon: const Icon(Icons.medical_services_outlined),
+                label: Text(entry.key),
+              ),
+            ),
         if (onRecipes != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),

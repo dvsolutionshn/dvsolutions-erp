@@ -1,0 +1,76 @@
+{
+  "reviewed_at": "2026-12-11",
+  "baseline_commit": "e8693b9a517c9f04526122c2c28810c74ba0774b",
+  "scope": {
+    "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+    "interface": "Existing native theme, cards, bottom navigation and generic form/state controllers; additive authorized workflows, no replacement of the trained PWA.",
+    "backend": "Original treatment/append-only-plan forms; original direct hyperbaric/postoperative program+session forms and save orchestration; typed therapies use the existing notes transport.",
+    "shared_backend_extraction": "clinica/views.py extracts only the original treatment/plan saves and direct-control save/add-slot blocks into shared helpers. Existing web fields, templates, permissions, validations and redirects unchanged.",
+    "models_migrations_global_permissions_or_accounts_changed": false,
+    "billing_web_templates_js_css_or_platform_bridges_changed": false,
+    "api_or_writes_enabled_by_default": false,
+    "production_deployment_or_activation": false,
+    "real_patient_data_accounts_messages_or_permissions_used": false
+  },
+  "verified_behaviors": [
+    "Four-company scope, original granular/legacy/v3-create action intersection, readonly/card-only and current account/device policy; no new patient directory grant",
+    "Treatment registration, own-patient/service choices, original state choices, bounded query/state/pagination and read-only historical detail",
+    "Append-only plans with original explicit shared-specialty-plan projection, manual/specialty namespaces, full texts preserved and no HEA/private JSON",
+    "Therapies reuse the original note forms, restrict the initial area and create-only UI without fetching prior notes/general answers",
+    "Direct program/session creation and draft editing, original validations/signature fields, phase/number conflicts and finalized record locking",
+    "Additional postoperative capacity increases one existing program's slot count only; explicit confirmation and no fabricated empty session/payment/stock operation",
+    "Grant and keyed receipt scope bound to selected patient/type/program/session/phase/number, current authorization before receipt replay, atomic rollback and original audit",
+    "GET does not seed clinical programs, models or catalogues; foreign/orphan or malformed imported relations fail closed without repairing data",
+    "Sessions already linked to an appointment are kept separately marked and read-only from the direct-control workflow, with original source restrictions",
+    "No automatic POST retry, public URL, browser fallback, physical deletion, additional signing operation or permanent clinical draft cache"
+  ],
+  "backend_validation": {
+    "native_api_suite": {"executed": 284, "passed": 284, "skipped": 0, "command": "python -m django test clinica_native_api --settings=config.settings_native_api_test --noinput"},
+    "new_native_tests_included_in_total": {"treatments_and_plans": 20, "direct_controls": 19, "workflow_transport_and_scopes": 11},
+    "device_policy_http_integration": {"new_methods": 6, "passed": 6, "synthetic_only": true, "setting": "config.settings_native_device_qa", "note": "Reviewed existing private device-policy overlay; only API source and shared clinica/views.py mechanically synchronized, no Core/model/config changes published."},
+    "django_check": "No issues",
+    "makemigrations_check_dry_run": "No changes detected",
+    "network_and_database": "SQLite in memory, LocMem mail/cache and NoNetworkRunner socket guards; no deployed database, real device, account, patient or transport."
+  },
+  "existing_regressions": {
+    "command": "python -m django test clinica.test_mobile_treatments clinica.test_mobile_plans clinica.test_mobile_controls --settings=config.settings_native_api_test --noinput",
+    "executed": 101,
+    "passed": 100,
+    "failed": 1,
+    "failure": "clinica.test_mobile_treatments.MobileTreatmentsIntegrationTests.test_other_clinic_app_flag_keeps_original_web_templates",
+    "baseline_reproduction": "Identical failure reproduced on clean detached e8693b9a517c9f04526122c2c28810c74ba0774b, with the exact single test and settings; no modified or untracked baseline files.",
+    "cause": "Fixture creates a fifth, out-of-scope company but gives its user only four-clinic granular plan flags. Original legacy middleware requires puede_tratamientos_clinicos outside those four and redirects both app/web GET302; the test then expects a rendered template. No permissions or web behavior were changed to make that fixture pass.",
+    "original_direct_controls_regression": "34/34 also passed independently after the helper extraction. These are a subset of the 101, not additional distinct tests."
+  },
+  "flutter_validation": {
+    "suite": {"executed": 204, "passed": 204, "command": "flutter --suppress-analytics test --reporter expanded"},
+    "breakdown": {"existing_tests": 171, "new_wire_scope_controller_tests": 19, "new_workflow_widget_tests": 14},
+    "analyze": "No issues found",
+    "wire_contract": "Eight vectors from actual synthetic Django HTTP/device-policy envelopes: treatments/plans/typed therapies and controls for each company. Exported grants/revisions replaced with inert placeholders; no bearer/password/device credentials.",
+    "rendering": {
+      "unique_pngs": 208,
+      "matrix": "4 companies x2 widths (320,390) x26 workflow scenes, including finalization/capacity confirmation, read-only linked and locked controls, phases and original forms; no clinical POST or native patient transport during capture.",
+      "root_sampled_visual_review": ["320-hospital_mia-treatments-synthetic.png", "320-serviciosmedicos-camera-finalize-confirmation-synthetic.png", "320-luque_aestetic-post-board-phase2-synthetic.png", "320-medical_spa-camera-linked-readonly-synthetic.png", "320-luque_aestetic-therapy-register-synthetic.png", "390-medical_spa-post-session-edit-synthetic.png", "390-serviciosmedicos-plan-specialty-detail-synthetic.png"],
+      "note": "Synthetic rendering of native components, with 320px text-scale2 widget cases. Not a physical-device test or pixel-perfect PWA comparison."
+    }
+  },
+  "platforms": {
+    "android_debug_build": {
+      "compiled": true,
+      "variant": "debug/default-live-disabled",
+      "artifact_sha256": "ff46e975e6e7f9daabec745419f04004403f08341bb44bcb874d12c8303d1636",
+      "artifact_bytes": 185265465,
+      "artifact_committed": false,
+      "physical_device_tested": false,
+      "release_signed_or_distributed": false
+    },
+    "ios": "Unchanged existing native platform bridge; all new screens/forms use Flutter. No Mac/Xcode build/signing, IPA/TestFlight, App Store publication or physical iPhone verification. The user deferred the Mac step."
+  },
+  "limitations": [
+    "This block implements direct clinical controls, not the separate CRM appointment-linked session editor/finalizer. Authorized linked records remain read-only here and are not detached.",
+    "Plans use the original selected-patient shared-plan merge before response pagination; very large single-patient histories may still be costly. No whole-company plan materialization or parallel visibility logic was introduced.",
+    "SQLite/HTTP synthetic tests do not certify PostgreSQL locking, all concurrent legacy-web writers, physical mobile OS behavior or permanent idempotency after expiry/new login.",
+    "No Mac/Xcode compilation, signing, IPA/TestFlight/App Store distribution or physical iPhone/Android test. Exact pixel parity with the trained PWA is not certified.",
+    "Native API and writes remain disabled by default and this commit is not production activation. Preserve active server changes and reviewed private device-policy dependencies before any controlled future activation."
+  ]
+}

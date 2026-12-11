@@ -20,6 +20,11 @@ class PatientsScreen extends StatefulWidget {
     this.onOpenDocuments,
     this.onChoosePatient,
     this.canChoosePatient,
+    this.onOpenTreatments,
+    this.onOpenPlans,
+    this.onOpenTherapies,
+    this.onOpenCamera,
+    this.onOpenPostSurgical,
   });
   final ClinicSnapshot snapshot;
   final VoidCallback onBack;
@@ -33,6 +38,11 @@ class PatientsScreen extends StatefulWidget {
   final ValueChanged<PatientSummary>? onOpenRecipes, onOpenDocuments;
   final ValueChanged<PatientSummary>? onChoosePatient;
   final bool Function(PatientSummary)? canChoosePatient;
+  final ValueChanged<PatientSummary>? onOpenTreatments,
+      onOpenPlans,
+      onOpenTherapies,
+      onOpenCamera,
+      onOpenPostSurgical;
   @override
   State<PatientsScreen> createState() => _PatientsScreenState();
 }
@@ -177,7 +187,16 @@ class _PatientsScreenState extends State<PatientsScreen> {
                           ((patient.canViewRecipes &&
                                   widget.onOpenRecipes != null) ||
                               (patient.canViewDocuments &&
-                                  widget.onOpenDocuments != null))
+                                  widget.onOpenDocuments != null) ||
+                              (patient.canViewTreatments &&
+                                  widget.onOpenTreatments != null) ||
+                              (patient.canViewPlans &&
+                                  widget.onOpenPlans != null) ||
+                              (patient.canViewRecord &&
+                                  widget.onOpenTherapies != null) ||
+                              (patient.canViewControls &&
+                                  (widget.onOpenCamera != null ||
+                                      widget.onOpenPostSurgical != null)))
                     ? PopupMenuButton<String>(
                         key: ValueKey('patient-clinical-actions-${patient.id}'),
                         tooltip: 'Acciones del paciente',
@@ -191,9 +210,49 @@ class _PatientsScreenState extends State<PatientsScreen> {
                               widget.onOpenRecord?.call(patient);
                             case 'edit':
                               widget.onEditPatient?.call(patient);
+                            case 'treatments':
+                              widget.onOpenTreatments?.call(patient);
+                            case 'plans':
+                              widget.onOpenPlans?.call(patient);
+                            case 'therapies':
+                              widget.onOpenTherapies?.call(patient);
+                            case 'camera':
+                              widget.onOpenCamera?.call(patient);
+                            case 'post':
+                              widget.onOpenPostSurgical?.call(patient);
                           }
                         },
                         itemBuilder: (context) => [
+                          if (patient.canViewTreatments &&
+                              widget.onOpenTreatments != null)
+                            const PopupMenuItem(
+                              value: 'treatments',
+                              child: Text('Tratamientos'),
+                            ),
+                          if (patient.canViewPlans &&
+                              widget.onOpenPlans != null)
+                            const PopupMenuItem(
+                              value: 'plans',
+                              child: Text('Planes por paciente'),
+                            ),
+                          if (patient.canViewRecord &&
+                              widget.onOpenTherapies != null)
+                            const PopupMenuItem(
+                              value: 'therapies',
+                              child: Text('Terapias'),
+                            ),
+                          if (patient.canViewControls &&
+                              widget.onOpenCamera != null)
+                            const PopupMenuItem(
+                              value: 'camera',
+                              child: Text('Cámara hiperbárica'),
+                            ),
+                          if (patient.canViewControls &&
+                              widget.onOpenPostSurgical != null)
+                            const PopupMenuItem(
+                              value: 'post',
+                              child: Text('Seguimiento postquirúrgico'),
+                            ),
                           if (patient.canViewRecipes &&
                               widget.onOpenRecipes != null)
                             const PopupMenuItem(

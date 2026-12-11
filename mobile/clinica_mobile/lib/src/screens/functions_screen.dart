@@ -181,4 +181,10 @@ const _connectedEntries = {
   'manuales',
   'expediente',
   'registrar_historia',
+  'tratamientos',
+  'planes_tratamiento',
+  'terapias',
+  'registrar_terapia',
+  'camara',
+  'postquirurgicas',
 };

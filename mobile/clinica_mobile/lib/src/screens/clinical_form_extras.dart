@@ -64,13 +64,13 @@ class _ClinicalRecipeFieldsState extends State<ClinicalRecipeFields> {
         'Elegir plantilla',
       );
       if (option == null || !mounted || !_state.current) return;
-      setState(()=>_loadingTemplate=true);
+      setState(() => _loadingTemplate = true);
       final template = await _state.session.api.recipeTemplate(
         _state.patientId!,
         option.id,
       );
       if (!mounted || !_state.current) return;
-      setState(()=>_loadingTemplate=false);
+      setState(() => _loadingTemplate = false);
       final approved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -137,7 +137,12 @@ class _ClinicalRecipeFieldsState extends State<ClinicalRecipeFields> {
         }
       }
     } finally {
-      if (mounted) setState(() { _busy = false; _loadingTemplate=false; });
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _loadingTemplate = false;
+        });
+      }
     }
   }
 
@@ -271,7 +276,7 @@ class _ClinicalRecipeFieldsState extends State<ClinicalRecipeFields> {
             label: const Text('Adjuntar manual'),
           ),
         ],
-      if (_loadingTemplate) const LinearProgressIndicator(),
+        if (_loadingTemplate) const LinearProgressIndicator(),
         if (_error != null)
           Text(_error!, style: const TextStyle(color: ClinicColors.danger)),
       ],

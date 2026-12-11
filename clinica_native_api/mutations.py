@@ -23,7 +23,8 @@ MAX_GRANTS = 16
 TTL_SECONDS = 900
 KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
 ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit",
-                     "history_note_create", "history_note_edit", "recipe_create", "document_create"})
+                     "history_note_create", "history_note_edit", "recipe_create", "document_create",
+                     "treatment_create", "plan_create", "control_session_save", "control_slot_add"})
 
 
 def fingerprint(parts):
@@ -58,6 +59,32 @@ def _store(row, data, native):
 def _scope(action, resource_id, scope=None):
     if action not in ACTIONS or (resource_id is not None and (isinstance(resource_id, bool) or not isinstance(resource_id, int) or resource_id <= 0)):
         raise APIError("invalid_request", "La operación no es válida.")
+    if action in {"treatment_create", "plan_create"}:
+        namespace = "treatment" if action == "treatment_create" else "plan"
+        if (not isinstance(scope, dict) or set(scope) != {"patient_id", "namespace"}
+                or scope.get("namespace") != namespace or not _positive_id(scope.get("patient_id"))
+                or resource_id != scope["patient_id"]):
+            raise APIError("invalid_request", "El contexto del tratamiento no es válido.")
+        return dict(scope)
+    if action in {"control_session_save", "control_slot_add"}:
+        keys = ({"patient_id", "kind", "program_id", "session_id", "phase", "number"}
+                if action == "control_session_save" else {"patient_id", "kind", "program_id"})
+        if (not isinstance(scope, dict) or set(scope) != keys
+                or not _positive_id(scope.get("patient_id")) or resource_id != scope["patient_id"]
+                or not isinstance(scope.get("kind"), str)
+                or scope["kind"] not in {"camara_hiperbarica", "terapias_postquirurgicas"}
+                or (scope.get("program_id") is not None and not _positive_id(scope["program_id"]))):
+            raise APIError("invalid_request", "El contexto del control no es válido.")
+        if action == "control_slot_add":
+            if scope["kind"] != "terapias_postquirurgicas" or not _positive_id(scope["program_id"]):
+                raise APIError("invalid_request", "El programa no es válido.")
+        elif (scope["session_id"] is not None and not _positive_id(scope["session_id"])) or (
+                scope["number"] is not None and not _positive_id(scope["number"])) or (
+                scope["phase"] is not None and (isinstance(scope["phase"], bool)
+                or not isinstance(scope["phase"], int) or scope["phase"] not in {1, 2})) or (
+                scope["kind"] == "camara_hiperbarica" and scope["phase"] is not None):
+            raise APIError("invalid_request", "La sesión del control no es válida.")
+        return dict(scope)
     if action in {"recipe_create", "document_create"}:
         expected = {"patient_id", "namespace"} if action == "recipe_create" else {"patient_id", "kind", "category"}
         if (not isinstance(scope, dict) or set(scope) != expected
@@ -84,6 +111,10 @@ def _scope(action, resource_id, scope=None):
     if scope is not None:
         raise APIError("invalid_request", "La operación no admite este contexto.")
     return None
+
+
+def _positive_id(value):
+    return isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 2**63 - 1
 
 
 def issue(request, action, resource_id, revision, *, scope=None):

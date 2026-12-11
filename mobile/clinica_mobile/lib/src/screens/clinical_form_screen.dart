@@ -10,6 +10,12 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'clinical_form_extras.dart';
 
+const _readOnlyFormFailures = {
+  'note_locked',
+  'control_locked',
+  'linked_control_read_only',
+};
+
 Future<String?> showClinicalForm(
   BuildContext context, {
   required ClinicalSessionController session,
@@ -19,6 +25,7 @@ Future<String?> showClinicalForm(
   String? patientId,
   String? documentKind,
   String? documentCategory,
+  ClinicalControlScope? controlScope,
 }) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
@@ -33,6 +40,7 @@ Future<String?> showClinicalForm(
     patientId: patientId,
     documentKind: documentKind,
     documentCategory: documentCategory,
+    controlScope: controlScope,
   ),
 );
 
@@ -46,12 +54,14 @@ class ClinicalFormScreen extends StatefulWidget {
     this.patientId,
     this.documentKind,
     this.documentCategory,
+    this.controlScope,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
   final String? id;
   final ClinicalNoteScope? noteScope;
   final String? patientId, documentKind, documentCategory;
+  final ClinicalControlScope? controlScope;
   @override
   State<ClinicalFormScreen> createState() => _ClinicalFormScreenState();
 }
@@ -78,6 +88,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       patientId: widget.patientId,
       documentKind: widget.documentKind,
       documentCategory: widget.documentCategory,
+      controlScope: widget.controlScope,
     )..addListener(_changed);
     unawaited(_state.load());
   }
@@ -270,8 +281,9 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _state.current;
-    final title =
-        '${widget.id == null ? 'Crear' : 'Editar'} ${widget.resource.label}';
+    final title = widget.resource == ClinicalFormResource.controlCapacity
+        ? 'Habilitar sesión adicional'
+        : '${widget.id == null ? 'Crear' : 'Editar'} ${widget.resource.label}';
     return PopScope<String>(
       canPop:
           _allowClose ||
@@ -401,11 +413,15 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                 if (_state.definition == null)
                                   OutlinedButton(
                                     onPressed:
-                                        _state.failure?.code == 'note_locked'
+                                        _readOnlyFormFailures.contains(
+                                          _state.failure?.code,
+                                        )
                                         ? _close
                                         : _state.load,
                                     child: Text(
-                                      _state.failure?.code == 'note_locked'
+                                      _readOnlyFormFailures.contains(
+                                            _state.failure?.code,
+                                          )
                                           ? 'Volver a consultar'
                                           : 'Volver a intentar',
                                     ),
@@ -473,12 +489,16 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                             OutlinedButton(
                               onPressed:
                                   _state.ambiguous ||
-                                      _state.failure?.code == 'note_locked'
+                                      _readOnlyFormFailures.contains(
+                                        _state.failure?.code,
+                                      )
                                   ? _close
                                   : _reload,
                               child: Text(
                                 _state.ambiguous ||
-                                        _state.failure?.code == 'note_locked'
+                                        _readOnlyFormFailures.contains(
+                                          _state.failure?.code,
+                                        )
                                     ? 'Cerrar y consultar'
                                     : 'Recargar formulario',
                               ),
@@ -716,6 +736,8 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                 label: fieldLabel,
                                 lookupField: lookupField,
                                 noteScope: widget.noteScope,
+                                patientId: widget.patientId,
+                                controlScope: widget.controlScope,
                               ),
                             );
                         if (mounted && _state.editable && option != null) {
@@ -839,6 +861,8 @@ class ClinicalRelationPicker extends StatefulWidget {
     required this.label,
     required this.lookupField,
     this.noteScope,
+    this.patientId,
+    this.controlScope,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
@@ -846,6 +870,8 @@ class ClinicalRelationPicker extends StatefulWidget {
   final String label;
   final String lookupField;
   final ClinicalNoteScope? noteScope;
+  final String? patientId;
+  final ClinicalControlScope? controlScope;
   @override
   State<ClinicalRelationPicker> createState() => _ClinicalRelationPickerState();
 }
@@ -871,6 +897,8 @@ class _ClinicalRelationPickerState extends State<ClinicalRelationPicker> {
         widget.resource,
         field: widget.lookupField,
         noteScope: widget.noteScope,
+        patientId: widget.patientId,
+        controlScope: widget.controlScope,
         resourceId: widget.resourceId,
         query: query,
         page: page,

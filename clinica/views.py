@@ -3236,12 +3236,7 @@ def planes_tratamiento_paciente(request, empresa_slug, paciente_id):
         if not puede_crear_plan:
             raise PermissionDenied("No tiene permiso para registrar planes clínicos.")
         if form.is_valid():
-            plan = form.save(commit=False)
-            plan.empresa = empresa
-            plan.paciente = paciente
-            plan.profesional = _profesional_predeterminado_usuario(empresa, request.user)
-            plan.creado_por = request.user
-            plan.save()
+            plan = _guardar_plan_tratamiento_formulario(form, empresa, paciente, request.user)
             messages.success(request, "Nuevo plan guardado en el expediente.")
             if modo_app:
                 return volver_planes_app(request, empresa, paciente)
@@ -3274,6 +3269,18 @@ def planes_tratamiento_paciente(request, empresa_slug, paciente_id):
             "puede_crear_plan": puede_crear_plan,
         },
     )
+
+
+@transaction.atomic
+def _guardar_plan_tratamiento_formulario(form, empresa, paciente, usuario):
+    """Original append-only plan save, shared with native presentation."""
+    plan = form.save(commit=False)
+    plan.empresa = empresa
+    plan.paciente = paciente
+    plan.profesional = _profesional_predeterminado_usuario(empresa, usuario)
+    plan.creado_por = usuario
+    plan.save()
+    return plan
 
 
 @login_required
@@ -4023,6 +4030,53 @@ def _conflicto_control_especial(modelo, programa, numeros, sesion=None, *, fase=
     return consulta.first()
 
 
+def _guardar_control_especial_formularios(programa_form, sesion_form, empresa, paciente, tipo, usuario, *, finalizar=False):
+    """Mismo guardado del control directo, compartido con el cliente nativo."""
+    with transaction.atomic():
+        programa_guardado = programa_form.save(commit=False)
+        programa_guardado.empresa = empresa
+        programa_guardado.paciente = paciente
+        if not programa_guardado.pk:
+            programa_guardado.creado_por = usuario
+        programa_guardado.actualizado_por = usuario
+        if tipo == "terapias_postquirurgicas":
+            programa_guardado.sesiones_habilitadas = max(
+                programa_guardado.sesiones_habilitadas,
+                sesion_form.cleaned_data["numero_sesion"],
+                sesion_form.cleaned_data.get("numero_sesion_adicional") or 0,
+                30,
+            )
+        programa_guardado.save()
+        sesion_guardada = sesion_form.save(commit=False)
+        sesion_guardada.programa = programa_guardado
+        sesion_guardada.empresa = empresa
+        sesion_guardada.paciente = paciente
+        sesion_guardada.cita = None
+        sesion_guardada.estado = "finalizada" if finalizar else "borrador"
+        if not sesion_guardada.pk:
+            sesion_guardada.creado_por = usuario
+        sesion_guardada.actualizado_por = usuario
+        sesion_guardada.save()
+    return programa_guardado, sesion_guardada
+
+
+def _agregar_cupo_terapia_postquirurgica(empresa, paciente, programa_id, usuario):
+    """Conservar el incremento original; no genera una sesión clínica vacía."""
+    with transaction.atomic():
+        programa = ProgramaTerapiaPostQuirurgica.objects.select_for_update().filter(
+            id=programa_id, empresa=empresa, paciente=paciente
+        ).first()
+        if programa is None:
+            programa = ProgramaTerapiaPostQuirurgica.objects.create(
+                empresa=empresa, paciente=paciente, sesiones_habilitadas=30,
+                creado_por=usuario, actualizado_por=usuario,
+            )
+        programa.sesiones_habilitadas = max(30, programa.sesiones_habilitadas) + 1
+        programa.actualizado_por = usuario
+        programa.save(update_fields=["sesiones_habilitadas", "actualizado_por", "fecha_actualizacion"])
+    return programa
+
+
 @login_required
 @clinical_workflow_view
 def registrar_control_especial_desde_historial(request, empresa_slug, paciente_id, tipo):
@@ -4123,31 +4177,9 @@ def registrar_control_especial_desde_historial(request, empresa_slug, paciente_i
                     )
                     sesion_valida = False
             if programa_valido and sesion_valida:
-                with transaction.atomic():
-                    programa_guardado = programa_form.save(commit=False)
-                    programa_guardado.empresa = empresa
-                    programa_guardado.paciente = paciente
-                    if not programa_guardado.pk:
-                        programa_guardado.creado_por = request.user
-                    programa_guardado.actualizado_por = request.user
-                    if es_terapia_post:
-                        programa_guardado.sesiones_habilitadas = max(
-                            programa_guardado.sesiones_habilitadas,
-                            sesion_form.cleaned_data["numero_sesion"],
-                            sesion_form.cleaned_data.get("numero_sesion_adicional") or 0,
-                            30,
-                        )
-                    programa_guardado.save()
-                    sesion_guardada = sesion_form.save(commit=False)
-                    sesion_guardada.programa = programa_guardado
-                    sesion_guardada.empresa = empresa
-                    sesion_guardada.paciente = paciente
-                    sesion_guardada.cita = None
-                    sesion_guardada.estado = "finalizada" if finalizar else "borrador"
-                    if not sesion_guardada.pk:
-                        sesion_guardada.creado_por = request.user
-                    sesion_guardada.actualizado_por = request.user
-                    sesion_guardada.save()
+                programa_guardado, sesion_guardada = _guardar_control_especial_formularios(
+                    programa_form, sesion_form, empresa, paciente, tipo, request.user, finalizar=finalizar,
+                )
                 numeros = [sesion_guardada.numero_sesion]
                 if sesion_guardada.numero_sesion_adicional:
                     numeros.append(sesion_guardada.numero_sesion_adicional)
@@ -4254,21 +4286,7 @@ def agregar_sesion_terapia_postquirurgica(request, empresa_slug, paciente_id):
     programa_id = (request.POST.get("programa_id") or "").strip()
     if es_pacientes_app(request, empresa) and not programa_id:
         programa_id = None
-    with transaction.atomic():
-        programa = ProgramaTerapiaPostQuirurgica.objects.select_for_update().filter(
-            id=programa_id, empresa=empresa, paciente=paciente
-        ).first()
-        if programa is None:
-            programa = ProgramaTerapiaPostQuirurgica.objects.create(
-                empresa=empresa,
-                paciente=paciente,
-                sesiones_habilitadas=30,
-                creado_por=request.user,
-                actualizado_por=request.user,
-            )
-        programa.sesiones_habilitadas = max(30, programa.sesiones_habilitadas) + 1
-        programa.actualizado_por = request.user
-        programa.save(update_fields=["sesiones_habilitadas", "actualizado_por", "fecha_actualizacion"])
+    programa = _agregar_cupo_terapia_postquirurgica(empresa, paciente, programa_id, request.user)
     fase = request.POST.get("fase") if request.POST.get("fase") in {"1", "2"} else "1"
     if es_pacientes_app(request, empresa):
         return volver_control_app(request, empresa, paciente, "terapias_postquirurgicas", programa, fase=fase)
@@ -5895,9 +5913,7 @@ def crear_tratamiento(request, empresa_slug):
         initial={"paciente": paciente_inicial} if paciente_inicial else None,
     )
     if request.method == "POST" and form.is_valid():
-        tratamiento = form.save(commit=False)
-        tratamiento.empresa = empresa
-        tratamiento.save()
+        tratamiento = _guardar_tratamiento_formulario(form, empresa)
         messages.success(request, "Tratamiento creado correctamente.")
         if modo_app:
             return volver_tratamientos_app(request, empresa)
@@ -5905,6 +5921,15 @@ def crear_tratamiento(request, empresa_slug):
     if modo_app:
         return render_tratamiento_form_app(request, empresa, form)
     return render(request, "clinica/form.html", {"empresa": empresa, "form": form, "titulo": "Nuevo tratamiento"})
+
+
+@transaction.atomic
+def _guardar_tratamiento_formulario(form, empresa):
+    """The original treatment form remains the source of clinical authorship."""
+    tratamiento = form.save(commit=False)
+    tratamiento.empresa = empresa
+    tratamiento.save()
+    return tratamiento
 
 
 @login_required

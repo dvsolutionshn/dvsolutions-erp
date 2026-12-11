@@ -129,12 +129,39 @@ python -m django check --settings=config.settings_native_api_test
 Esta configuración usa SQLite **en memoria**, correo en memoria y un runner que
 bloquea sockets salientes. No cargar el archivo de entorno del servidor para estas
 pruebas. `device_integration_cases`, `write_integration_cases` y
-`history_integration_cases` y `document_integration_cases` no se descubren automáticamente: sólo se ejecutan
+`history_integration_cases`, `document_integration_cases`, `workflow_integration_cases`
+y `control_integration_cases` no se descubren automáticamente: sólo se ejecutan
 en un checkout QA que incorpore los cuatro modelos de seguridad y los helpers
 aprobados, con una base sintética. No ejecutar esa suite en la base productiva.
 
 No hay migraciones nuevas de esta API. No es necesario ni correcto migrar la base
 para suplir una política de seguridad ausente.
+
+## Tratamientos y controles directos nativos
+
+Para las cuatro clínicas, el transporte adapta `TratamientoPacienteForm`, la
+bitácora aditiva `PlanTratamientoPacienteForm` y los formularios originales de
+programa/sesión de cámara hiperbárica y terapias postquirúrgicas. Terapias reutiliza
+las rutas y formularios de notas del área `terapias`. No duplica modelos ni lógica
+médica. Los helpers compartidos extraen sólo los guardados originales; las vistas,
+formularios, campos, redirecciones y validaciones web conservan su comportamiento.
+
+Crear tratamiento no concede ficha/historia del paciente; su selector proviene
+del formulario original. Planes y controles no conceden un directorio adicional.
+La consulta de planes mantiene la proyección compartida ya autorizada, sin HEA ni
+notas privadas. Los identificadores manual/especialidad son espacios separados.
+
+Los controles directos conservan fases, cupos y sesiones, borrador/finalización,
+campos de firma existentes y bloqueo final. Guardar programa y sesión es una sola
+operación original atómica; habilitar un cupo postquirúrgico es otra confirmación
+explícita, no crea una atención ni altera cobros. GET no inicializa programas.
+Revisiones y recibos se vinculan a paciente/tipo/programa/sesión/fase/número para
+no confundir historiales ni repetir un guardado con la misma intención.
+
+Las sesiones ligadas a una cita conservan únicamente su consulta ya autorizada,
+marcada como no editable desde este circuito. Adaptar su editor CRM de agenda es
+otra etapa: no se desligan citas ni se abre una vista web como sustituto.
+No se cambia facturación, permisos, cuentas, inventario ni datos reales.
 
 ## Antes de activar una conexión real
 
