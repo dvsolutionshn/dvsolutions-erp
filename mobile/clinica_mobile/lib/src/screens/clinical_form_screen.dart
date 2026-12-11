@@ -14,14 +14,19 @@ Future<String?> showClinicalForm(
   required ClinicalSessionController session,
   required ClinicalFormResource resource,
   String? id,
+  ClinicalNoteScope? noteScope,
 }) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
   isDismissible: false,
   enableDrag: false,
   useSafeArea: true,
-  builder: (context) =>
-      ClinicalFormScreen(session: session, resource: resource, id: id),
+  builder: (context) => ClinicalFormScreen(
+    session: session,
+    resource: resource,
+    id: id,
+    noteScope: noteScope,
+  ),
 );
 
 class ClinicalFormScreen extends StatefulWidget {
@@ -30,10 +35,12 @@ class ClinicalFormScreen extends StatefulWidget {
     required this.session,
     required this.resource,
     this.id,
+    this.noteScope,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
   final String? id;
+  final ClinicalNoteScope? noteScope;
   @override
   State<ClinicalFormScreen> createState() => _ClinicalFormScreenState();
 }
@@ -44,7 +51,10 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   final _text = <String, TextEditingController>{};
   final _retiredText = <TextEditingController>[];
   ClinicalFormDefinition? _rendered;
-  bool _allowClose = false, _closing = false, _savedHandled = false;
+  bool _allowClose = false,
+      _closing = false,
+      _savedHandled = false,
+      _confirming = false;
 
   @override
   void initState() {
@@ -53,6 +63,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       widget.session,
       widget.resource,
       id: widget.id,
+      noteScope: widget.noteScope,
     )..addListener(_changed);
     unawaited(_state.load());
   }
@@ -188,9 +199,35 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   }
 
   Future<void> _submit() async {
+    if (_confirming || _state.saving || !_state.current) return;
     FocusManager.instance.primaryFocus?.unfocus();
     if (_state.ambiguous || (_formKey.currentState?.validate() ?? false)) {
-      await _state.submit();
+      final confirmation = _state.definition?.submitConfirmation;
+      if (!_state.ambiguous &&
+          _state.requiresSubmitConfirmation &&
+          confirmation != null) {
+        _confirming = true;
+        final accepted = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(confirmation.title),
+            content: Text(confirmation.message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Seguir editando'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(confirmation.confirmLabel),
+              ),
+            ],
+          ),
+        );
+        _confirming = false;
+        if (!mounted || !_state.current || accepted != true) return;
+      }
+      await _state.submit(confirmationAccepted: true);
     }
   }
 
@@ -288,6 +325,18 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                   fontSize: 24,
                                 ),
                               ),
+                              if (_state.definition?.patientName != null) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  _state.definition!.patientName!,
+                                  key: const Key('native-form-patient-context'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 17,
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 8),
                               const Text(
                                 'Se usan los permisos y validaciones actuales del sistema.',
@@ -328,8 +377,15 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                   ),
                                 if (_state.definition == null)
                                   OutlinedButton(
-                                    onPressed: _state.load,
-                                    child: const Text('Volver a intentar'),
+                                    onPressed:
+                                        _state.failure?.code == 'note_locked'
+                                        ? _close
+                                        : _state.load,
+                                    child: Text(
+                                      _state.failure?.code == 'note_locked'
+                                          ? 'Volver a consultar'
+                                          : 'Volver a intentar',
+                                    ),
                                   ),
                               ],
                             ),
@@ -382,9 +438,14 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                           const SizedBox(height: 20),
                           if (_state.needsReload)
                             OutlinedButton(
-                              onPressed: _state.ambiguous ? _close : _reload,
+                              onPressed:
+                                  _state.ambiguous ||
+                                      _state.failure?.code == 'note_locked'
+                                  ? _close
+                                  : _reload,
                               child: Text(
-                                _state.ambiguous
+                                _state.ambiguous ||
+                                        _state.failure?.code == 'note_locked'
                                     ? 'Cerrar y consultar'
                                     : 'Recargar formulario',
                               ),
@@ -425,7 +486,9 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   }
 
   String? _required(ClinicalFormField field, Object? value) {
-    if (!field.required || field.readOnly) return null;
+    if (!field.required || field.readOnly || !_state.fieldEnabled(field.name)) {
+      return null;
+    }
     if (value == null ||
         value == '' ||
         value == false ||
@@ -447,7 +510,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   Widget _field(ClinicalFormField field) {
     final value = _state.values[field.name],
         errors = _state.fieldErrors[field.name]?.join('\n');
-    final enabled = _state.editable && !field.readOnly;
+    final enabled = _state.editable && _state.fieldEnabled(field.name);
     final label = '${field.label}${field.required ? ' *' : ''}';
     final decoration = InputDecoration(
       labelText: label,
@@ -614,6 +677,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                 resourceId: widget.id,
                                 label: fieldLabel,
                                 lookupField: lookupField,
+                                noteScope: widget.noteScope,
                               ),
                             );
                         if (mounted && _state.editable && option != null) {
@@ -736,12 +800,14 @@ class ClinicalRelationPicker extends StatefulWidget {
     required this.resourceId,
     required this.label,
     required this.lookupField,
+    this.noteScope,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
   final String? resourceId;
   final String label;
   final String lookupField;
+  final ClinicalNoteScope? noteScope;
   @override
   State<ClinicalRelationPicker> createState() => _ClinicalRelationPickerState();
 }
@@ -766,6 +832,7 @@ class _ClinicalRelationPickerState extends State<ClinicalRelationPicker> {
       (query, date, period, page) => widget.session.api.formOptions(
         widget.resource,
         field: widget.lookupField,
+        noteScope: widget.noteScope,
         resourceId: widget.resourceId,
         query: query,
         page: page,

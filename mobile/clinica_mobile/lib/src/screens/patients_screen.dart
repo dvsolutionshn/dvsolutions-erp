@@ -15,6 +15,7 @@ class PatientsScreen extends StatefulWidget {
     this.initialQuery = '',
     this.onCreatePatient,
     this.onEditPatient,
+    this.onOpenRecord,
   });
   final ClinicSnapshot snapshot;
   final VoidCallback onBack;
@@ -24,6 +25,7 @@ class PatientsScreen extends StatefulWidget {
   final String initialQuery;
   final VoidCallback? onCreatePatient;
   final ValueChanged<PatientSummary>? onEditPatient;
+  final ValueChanged<PatientSummary>? onOpenRecord;
   @override
   State<PatientsScreen> createState() => _PatientsScreenState();
 }
@@ -162,6 +164,15 @@ class _PatientsScreenState extends State<PatientsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (!preview &&
+                        patient.canViewRecord &&
+                        widget.onOpenRecord != null)
+                      IconButton(
+                        key: ValueKey('open-patient-record-${patient.id}'),
+                        tooltip: 'Ver expediente clínico',
+                        onPressed: () => widget.onOpenRecord!(patient),
+                        icon: const Icon(Icons.folder_shared_outlined),
+                      ),
+                    if (!preview &&
                         patient.canEdit &&
                         widget.onEditPatient != null)
                       IconButton(
@@ -179,6 +190,10 @@ class _PatientsScreenState extends State<PatientsScreen> {
                     patient.canViewDetail &&
                         (preview || widget.onOpenPatient != null)
                     ? () => _open(patient)
+                    : !preview &&
+                          patient.canViewRecord &&
+                          widget.onOpenRecord != null
+                    ? () => widget.onOpenRecord!(patient)
                     : null,
               ),
             ),

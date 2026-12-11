@@ -25,6 +25,8 @@ auth = SimpleLazyObject(lambda: import_module("clinica_native_api.auth"))
 queries = SimpleLazyObject(lambda: import_module("clinica_native_api.queries"))
 patient_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.patient_writes"))
 appointment_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.appointment_writes"))
+history_reads = SimpleLazyObject(lambda: import_module("clinica_native_api.history_reads"))
+history_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.history_writes"))
 
 
 logger = logging.getLogger(__name__)
@@ -140,10 +142,12 @@ def _write_payload(request):
 
 
 def _write_permissions(request):
-    denied = {"patient_create": False, "patient_edit": False, "agenda_create": False, "agenda_edit": False}
+    denied = {"patient_create": False, "patient_edit": False, "agenda_create": False, "agenda_edit": False,
+              "clinical_note_create": False}
     if not getattr(settings, "CLINICA_NATIVE_WRITES_ENABLED", False):
         return denied
-    return {**denied, **patient_writes.permissions(request), **appointment_writes.permissions(request)}
+    return {**denied, **patient_writes.permissions(request), **appointment_writes.permissions(request),
+            **history_writes.permissions(request)}
 
 
 @endpoint("POST", authenticated=False)
@@ -180,7 +184,8 @@ def bootstrap(request):
         "company": _company(empresa),
         "user": {"id": request.user.pk, "display_name": request.user.get_full_name() or request.user.username},
         "companies": companies,
-        "capabilities": {**queries.capabilities(request.user, empresa), **_write_permissions(request)},
+        "capabilities": {**queries.capabilities(request.user, empresa),
+                         "clinical_record_read": history_reads.can_open(request), **_write_permissions(request)},
     }
 
 
@@ -195,8 +200,10 @@ def patients(request):
     )
     can_edit = bool(getattr(settings, "CLINICA_NATIVE_WRITES_ENABLED", False)
                     and patient_writes.permissions(request)["patient_edit"])
+    can_view_record = history_reads.can_open(request)
     for item in result["data"]["items"]:
         item["can_edit"] = can_edit
+        item["can_view_record"] = can_view_record
     return {"company": _company(request.empresa_erp), **result}
 
 
@@ -207,6 +214,7 @@ def patient(request, patient_id):
     result = queries.patient_detail(request.user, request.empresa_erp, patient_id)
     result["data"]["can_edit"] = bool(getattr(settings, "CLINICA_NATIVE_WRITES_ENABLED", False)
                                            and patient_writes.permissions(request)["patient_edit"])
+    result["data"]["can_view_record"] = history_reads.can_open(request)
     return {"company": _company(request.empresa_erp), **result}
 
 
@@ -264,3 +272,46 @@ def appointment_options(request):
         _int_parameter(request, "page", 1, 9999), _int_parameter(request, "page_size", 25, 50),
         appointment_id=appointment_id)
     return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET")
+def clinical_record(request, patient_id):
+    return {"company": _company(request.empresa_erp), "data": history_reads.hub(request, patient_id)}
+
+
+@endpoint("GET")
+def clinical_general(request, patient_id):
+    return {"company": _company(request.empresa_erp), "data": history_reads.general(request, patient_id)}
+
+
+@endpoint("GET")
+def clinical_notes(request, patient_id):
+    if request.GET.get("namespace", "specialty") != "specialty":
+        raise ValueError("Invalid namespace")
+    kind = request.GET.get("type") or None
+    if kind is not None and (len(kind) > 40 or not all(character.isascii() and (character.isalnum() or character == "_") for character in kind)):
+        raise ValueError("Invalid note type")
+    result = history_reads.notes(request, patient_id, kind=kind, q=_query(request),
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET", writing=True)
+def clinical_note_form(request, patient_id, note_type, note_id=None):
+    return {"company": _company(request.empresa_erp),
+            "data": history_writes.prepare(request, patient_id, note_type, note_id=note_id)}
+
+
+@endpoint("POST", writing=True)
+def clinical_note_create(request, patient_id, note_type):
+    return {"company": _company(request.empresa_erp),
+            "data": history_writes.submit(request, _write_payload(request), patient_id, note_type)}
+
+
+@endpoint(("GET", "POST"))
+def clinical_note_detail(request, patient_id, note_type, note_id):
+    if request.method == "POST":
+        return {"company": _company(request.empresa_erp),
+                "data": history_writes.submit(request, _write_payload(request), patient_id, note_type, note_id=note_id)}
+    return {"company": _company(request.empresa_erp),
+            "data": history_reads.detail(request, patient_id, note_type, note_id)}

@@ -38,12 +38,14 @@ class PatientSummary {
     this.code,
     this.canViewDetail = true,
     this.canEdit = false,
+    this.canViewRecord = false,
   });
   final String id;
   final String name;
   final String? code;
   final bool canViewDetail;
   final bool canEdit;
+  final bool canViewRecord;
 }
 
 class AppointmentSummary {

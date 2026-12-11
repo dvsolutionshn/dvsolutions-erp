@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'clinical_api.dart';
 import 'clinical_state.dart';
 import 'clinical_form_models.dart';
+import 'clinical_save_warning.dart';
 import 'models.dart';
 import 'screens/agenda_screen.dart';
 import 'screens/clinical_login_screen.dart';
 import 'screens/clinical_form_screen.dart';
+import 'screens/clinical_record_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/patients_screen.dart';
 import 'theme.dart';
@@ -224,6 +226,16 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       load: () => _session.api.patientDetail(id),
       builder: (context, values) => _PatientDetails(
         values: values,
+        onRecord:
+            values['can_view_record'] == true &&
+                _session.bootstrap!.capabilities.clinicalRecordRead
+            ? () {
+                Navigator.pop(context);
+                unawaited(
+                  showClinicalRecord(context, session: _session, patientId: id),
+                );
+              }
+            : null,
         onEdit:
             values['can_edit'] == true &&
                 _session.bootstrap!.capabilities.patientEdit
@@ -342,6 +354,18 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           onEditPatient: capabilities.patientEdit
               ? (patient) => _edit(ClinicalFormResource.patient, id: patient.id)
               : null,
+          onOpenRecord: capabilities.clinicalRecordRead
+              ? (patient) {
+                  final id = patient.id;
+                  unawaited(
+                    showClinicalRecord(
+                      context,
+                      session: _session,
+                      patientId: id,
+                    ),
+                  );
+                }
+              : null,
         ),
         ClinicSection.agenda when capabilities.agendaRead => AgendaScreen(
           snapshot: snapshot,
@@ -407,14 +431,14 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                   onReview:
                       _session.saveWarning!.companySlug !=
                               bootstrap.company.slug ||
-                          (_session.saveWarning!.resource ==
-                                  ClinicalFormResource.patient
+                          (_session.saveWarning!.resource !=
+                                  ClinicalFormResource.appointment
                               ? !capabilities.patientsList
                               : !capabilities.agendaRead)
                       ? null
                       : () => _open(
-                          _session.saveWarning!.resource ==
-                                  ClinicalFormResource.patient
+                          _session.saveWarning!.resource !=
+                                  ClinicalFormResource.appointment
                               ? ClinicSection.patients
                               : ClinicSection.agenda,
                         ),
@@ -503,86 +527,6 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       ),
     ),
   );
-}
-
-class ClinicalSaveWarningBanner extends StatelessWidget {
-  const ClinicalSaveWarningBanner({
-    super.key,
-    required this.session,
-    this.onReview,
-  });
-  final ClinicalSessionController session;
-  final VoidCallback? onReview;
-  @override
-  Widget build(BuildContext context) {
-    final warning = session.saveWarning;
-    if (warning == null) return const SizedBox.shrink();
-    final company = clinicCompanies.firstWhere(
-      (item) => item.slug == warning.companySlug,
-    );
-    final section = warning.resource == ClinicalFormResource.patient
-        ? 'Pacientes'
-        : 'Citas';
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 210),
-      child: SingleChildScrollView(
-        child: Container(
-          key: const Key('native-save-unconfirmed'),
-          width: double.infinity,
-          color: const Color(0xFFFFF2D7),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Un guardado quedó sin confirmar en ${company.name}. Revisá $section antes de crear otro registro.',
-                style: const TextStyle(
-                  color: ClinicColors.navy,
-                  fontSize: 12,
-                  height: 1.4,
-                ),
-              ),
-              Wrap(
-                spacing: 12,
-                children: [
-                  if (onReview != null)
-                    TextButton(
-                      onPressed: onReview,
-                      child: Text('Ver $section'),
-                    ),
-                  TextButton(
-                    onPressed: () async {
-                      final confirmed = await showDialog<bool>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('¿Revisaste el registro?'),
-                          content: const Text(
-                            'Confirmá que verificaste si el guardado anterior existe antes de quitar este aviso. Este botón no guarda ni repite operaciones.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context, false),
-                              child: const Text('Aún no'),
-                            ),
-                            FilledButton(
-                              onPressed: () => Navigator.pop(context, true),
-                              child: const Text('Sí, ya revisé'),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (confirmed == true) session.acknowledgeSaveWarning();
-                    },
-                    child: const Text('Ya revisé'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _NativePending extends StatelessWidget {
@@ -779,9 +723,10 @@ class _ScopedDetailState<T> extends State<_ScopedDetail<T>> {
 }
 
 class _PatientDetails extends StatelessWidget {
-  const _PatientDetails({required this.values, this.onEdit});
+  const _PatientDetails({required this.values, this.onEdit, this.onRecord});
   final Map<String, dynamic> values;
   final VoidCallback? onEdit;
+  final VoidCallback? onRecord;
   @override
   Widget build(BuildContext context) => FractionallySizedBox(
     heightFactor: .85,
@@ -834,6 +779,15 @@ class _PatientDetails extends StatelessWidget {
           style: const TextStyle(color: ClinicColors.muted, height: 1.5),
         ),
         const SizedBox(height: 22),
+        if (onRecord != null) ...[
+          FilledButton.icon(
+            key: const Key('open-native-record'),
+            onPressed: onRecord,
+            icon: const Icon(Icons.folder_shared_outlined),
+            label: const Text('Ver expediente clínico'),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (onEdit != null) ...[
           FilledButton.icon(
             key: const Key('edit-native-patient'),

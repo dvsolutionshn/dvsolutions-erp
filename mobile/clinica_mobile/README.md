@@ -1,4 +1,4 @@
-# Cliente clínico nativo — acceso, pacientes y agenda
+# Cliente clínico nativo — pacientes, agenda y expediente
 
 Proyecto Flutter separado para iOS y Android. No contiene una WebView ni abre
 la PWA para sustituir pantallas. **No es todavía la aplicación clínica completa
@@ -10,6 +10,8 @@ ni una versión apta para uso con pacientes.**
   selección de empresa, permisos actuales, Inicio, pacientes y agenda con búsqueda,
   paginación, detalles y fechas locales. El bloque nuevo añade crear/editar pacientes
   y citas mediante los mismos formularios y guardados Django, sujeto a permiso.
+  También expediente por área, historia general de consulta y notas clínicas
+  con registro/edición autorizados, sin borrado ni nueva operación de firma.
 - Se conserva la paleta y el orden de accesos de la PWA como referencia. No se ha
   certificado paridad visual exacta: faltan pantallas, variantes, tipografía,
   logos y revisión comparativa con la doctora.
@@ -24,6 +26,8 @@ ni una versión apta para uso con pacientes.**
 - La API Django nueva es aditiva. La PWA, web, Onix y operaciones de facturación
   conservan sus interfaces y operaciones. Dos hooks internos opcionales de CRM
   mantienen sus defaults web; no se crearon modelos, migraciones, cuentas o permisos.
+  Para notas se comparte la orquestación original de guardado mediante un helper
+  extraído, sin cambiar las pantallas, campos o validadores de la web.
 
 Empresas de referencia: `hospital_mia`, `medical_spa`, `luque_aestetic` y
 `serviciosmedicos`. El selector offline no equivale a una autorización. En modo
@@ -83,7 +87,7 @@ en un teléfono ni se distribuyó como sustituto de la app actual.
 - [Propuesta de API](docs/api_contract.json): siete contratos iniciales propuestos,
   conservada como documento histórico, no como contrato runtime actual.
 - [Contrato implementado](docs/api_v1_contract.json): acceso/consulta y formularios
-  nativos de crear/editar pacientes y citas. Incluye revisión y reintentos explícitos
+  nativos de pacientes, citas, expediente y notas. Incluye revisión y reintentos explícitos
   protegidos; las escrituras tienen su propia bandera desactivada por defecto.
 - [Validación histórica offline](docs/validation_report.json): 34 pruebas locales y
   dos pruebas de renderizado aprobadas, con 32 capturas sintéticas generadas.
@@ -94,6 +98,12 @@ en un teléfono ni se distribuyó como sustituto de la app actual.
 - [Validación de crear/editar](docs/validation_writes_report.json): pruebas de
   pacientes/citas, reintentos y formularios nativos. Incluye una prueba antigua
   del actualizador que también falla en el commit base y no se ocultó.
+- [Validación de expediente y notas](docs/validation_records_report.json):
+  permisos por área, formularios originales, bloqueo de enfermería y aislamiento
+  de las cuatro empresas; detalla las pruebas sintéticas y los límites de iOS.
+  Las pruebas nativas pasan; la batería ampliada conserva ocho fallos de pruebas
+  clínicas anteriores, reproducidos también en el commit base y documentados sin
+  alterar sus expectativas ni presentarlos como aprobados.
 
 `preview_navigation.dart` contiene únicamente una referencia offline del menú.
 Una prueba compara sus 33 entradas con el inventario para detectar omisiones;

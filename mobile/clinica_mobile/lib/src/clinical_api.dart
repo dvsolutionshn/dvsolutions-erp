@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import 'models.dart';
 import 'clinical_form_models.dart';
+import 'clinical_record_models.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {
@@ -101,6 +102,7 @@ class ClinicalFailure implements Exception {
     'not_found' => 'El registro no está disponible para esta sesión.',
     'invalid_request' => 'Revisá los datos de la consulta.',
     'validation_error' => 'Revisá los campos marcados. Los datos ingresados se conservan mientras corregís el formulario.',
+    'note_locked' => 'Esta nota está finalizada o bloqueada. Cerrá el formulario y consultá el registro; no se modificó su contenido.',
     'revision_conflict' ||
     'form_expired' ||
     'form_grant_invalid' ||
@@ -251,6 +253,8 @@ class ClinicalCapabilities {
     this.patientEdit = false,
     this.agendaCreate = false,
     this.agendaEdit = false,
+    this.clinicalRecordRead = false,
+    this.clinicalNoteCreate = false,
   });
   final bool patientsList;
   final bool patientDetail;
@@ -259,6 +263,8 @@ class ClinicalCapabilities {
   final bool patientEdit;
   final bool agendaCreate;
   final bool agendaEdit;
+  final bool clinicalRecordRead;
+  final bool clinicalNoteCreate;
 }
 
 class ClinicalBootstrap {
@@ -476,6 +482,8 @@ class ClinicalApiClient {
         patientEdit: _capability(caps, 'patient_edit'),
         agendaCreate: _capability(caps, 'agenda_create'),
         agendaEdit: _capability(caps, 'agenda_edit'),
+        clinicalRecordRead: _capability(caps, 'clinical_record_read'),
+        clinicalNoteCreate: _capability(caps, 'clinical_note_create'),
       ),
     );
   }
@@ -501,6 +509,7 @@ class ClinicalApiClient {
         code: _optionalString(item, 'record_code'),
         canViewDetail: _boolean(item, 'can_view_detail'),
         canEdit: _capability(item, 'can_edit'),
+        canViewRecord: _capability(item, 'can_view_record'),
       ),
     );
     if (parsed.page != page || parsed.pageSize != pageSize) {
@@ -533,15 +542,18 @@ class ClinicalApiClient {
       'email',
       'address',
       'can_edit',
+      'can_view_record',
     };
     final projected = <String, dynamic>{};
     for (final entry in data.entries) {
       if (fields.contains(entry.key)) {
-        if (entry.key == 'can_edit' && entry.value is! bool) {
+        if ({'can_edit', 'can_view_record'}.contains(entry.key) &&
+            entry.value is! bool) {
           throw const ClinicalFailure('invalid_response');
         }
         if (entry.key != 'id' &&
             entry.key != 'can_edit' &&
+            entry.key != 'can_view_record' &&
             entry.value != null &&
             entry.value is! String) {
           throw const ClinicalFailure('invalid_response');
@@ -601,28 +613,185 @@ class ClinicalApiClient {
     return appointment;
   }
 
+  Future<ClinicalRecordHub> clinicalRecord(String patientId) async {
+    _validateId(patientId);
+    final scope = _active();
+    final json = await _request(
+      'GET',
+      'patients/$patientId/record/',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+    );
+    final data = _object(json['data']), patient = _object(data['patient']);
+    if (_id(patient) != patientId) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    final projection = _string(data, 'projection');
+    if (!{'full', 'limited'}.contains(projection)) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    final sections = data['sections'], types = data['note_types'];
+    if (sections is! List ||
+        sections.length > 30 ||
+        types is! List ||
+        types.length > clinicalNoteTypes.length) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    final noteTypes = <ClinicalRecordArea>[];
+    for (final raw in types) {
+      final type = _object(raw), code = _string(type, 'type');
+      if (type['namespace'] != 'specialty' ||
+          !clinicalNoteTypes.contains(code) ||
+          noteTypes.any((item) => item.type == code)) {
+        throw const ClinicalFailure('invalid_response');
+      }
+      noteTypes.add(
+        ClinicalRecordArea(
+          type: code,
+          label: _string(type, 'label'),
+          canRead: _boolean(type, 'can_read'),
+          canCreate: _boolean(type, 'can_create'),
+        ),
+      );
+    }
+    return ClinicalRecordHub(
+      patientId: patientId,
+      patientName: _string(patient, 'name'),
+      recordCode: _optionalString(patient, 'record_code'),
+      projection: projection,
+      sections: List.unmodifiable(
+        sections.map((value) {
+          final section = _object(value);
+          return ClinicalRecordSectionLink(
+            _string(section, 'key'),
+            _string(section, 'title'),
+          );
+        }),
+      ),
+      noteTypes: List.unmodifiable(noteTypes),
+      canReadGeneral: _boolean(data, 'can_read_general'),
+    );
+  }
+
+  Future<ClinicalPage<ClinicalNoteSummary>> clinicalNotes(
+    String patientId, {
+    String? type,
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    _validateId(patientId);
+    if (type != null && !clinicalNoteTypes.contains(type)) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    final scope = _active();
+    final json = await _request(
+      'GET',
+      'patients/$patientId/notes/',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+      query: {
+        ..._query('', page, pageSize)..remove('q'),
+        'namespace': 'specialty',
+        'type': ?type,
+      },
+    );
+    final result = _page<ClinicalNoteSummary>(
+      json,
+      (data) => _clinicalNoteSummary(data, patientId: patientId, type: type),
+    );
+    if (result.page != page || result.pageSize != pageSize) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return result;
+  }
+
+  Future<ClinicalNoteDetail> clinicalNote(
+    ClinicalNoteScope noteScope,
+    String id,
+  ) async {
+    final scope = _active();
+    final json = await _request(
+      'GET',
+      _formResourcePath(
+        ClinicalFormResource.note,
+        id: id,
+        noteScope: noteScope,
+      ),
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+    );
+    final data = _object(json['data']);
+    final summary = _clinicalNoteSummary(
+      data,
+      patientId: noteScope.patientId,
+      type: noteScope.type,
+    );
+    if (summary.id != id) throw const ClinicalFailure('invalid_response');
+    return ClinicalNoteDetail(
+      summary: summary,
+      sections: _clinicalReadSections(data['sections']),
+      audit: _clinicalReadValues(data['audit'] ?? const []),
+    );
+  }
+
+  Future<ClinicalGeneralRecord> clinicalGeneral(String patientId) async {
+    _validateId(patientId);
+    final scope = _active();
+    final json = await _request(
+      'GET',
+      'patients/$patientId/record/general/',
+      headers: _headers(scope),
+      expectedCompany: scope.company.slug,
+    );
+    final data = _object(json['data']);
+    if (_relationId(data['patient_id']) != patientId) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    final available = _boolean(data, 'available');
+    final sections = _clinicalReadSections(data['sections']);
+    if (!available && sections.isNotEmpty) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return ClinicalGeneralRecord(
+      patientId: patientId,
+      available: available,
+      pendingCompletion: _boolean(data, 'pending_completion'),
+      sections: sections,
+      completedAt: data['completed_at'] == null
+          ? null
+          : _wallTime(_string(data, 'completed_at')),
+    );
+  }
+
   Future<ClinicalFormDefinition> formDefinition(
     ClinicalFormResource resource, {
     String? id,
     String? date,
+    ClinicalNoteScope? noteScope,
   }) async {
     final scope = _active();
     if (id != null) _validateId(id);
     if (date != null) _day(date);
     final json = await _request(
       'GET',
-      '${resource.path}/${id == null ? '' : '$id/'}form/',
+      '${_formResourcePath(resource, id: id, noteScope: noteScope)}form/',
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
       query: date == null ? const {} : {'date': date},
     );
-    return _clinicalForm(_object(json['data']), resource, id);
+    return _clinicalForm(
+      _object(json['data']),
+      resource,
+      id,
+      noteScope: noteScope,
+    );
   }
 
   Future<ClinicalPage<ClinicalRelationOption>> formOptions(
     ClinicalFormResource resource, {
     required String field,
     String? resourceId,
+    ClinicalNoteScope? noteScope,
     String query = '',
     int page = 1,
     int pageSize = 25,
@@ -634,7 +803,7 @@ class ClinicalApiClient {
     }
     final json = await _request(
       'GET',
-      '${resource.path}/form/options/',
+      '${_formResourcePath(resource, noteScope: noteScope)}form/options/',
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
       query: {
@@ -679,7 +848,7 @@ class ClinicalApiClient {
     }
     final json = await _request(
       'POST',
-      '${form.resource.path}/${form.id == null ? '' : '${form.id}/'}',
+      _formResourcePath(form.resource, id: form.id, noteScope: form.noteScope),
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
       body: body,
@@ -802,6 +971,7 @@ class ClinicalApiClient {
         'mutation_disabled',
         'native_writes_disabled',
         'revision_conflict',
+        'note_locked',
       };
       final raw = json['code'];
       final code = raw is String && known.contains(raw)
@@ -1031,8 +1201,18 @@ List<String> _formMessages(dynamic value) {
 ClinicalFormDefinition _clinicalForm(
   Map<String, dynamic> data,
   ClinicalFormResource resource,
-  String? requestedId,
-) {
+  String? requestedId, {
+  ClinicalNoteScope? noteScope,
+}) {
+  if (resource == ClinicalFormResource.note) {
+    _formResourcePath(resource, noteScope: noteScope);
+    final scope = _object(data['scope']);
+    if (_relationId(scope['patient_id']) != noteScope!.patientId ||
+        scope['namespace'] != 'specialty' ||
+        scope['note_type'] != noteScope.type) {
+      throw const ClinicalFailure('invalid_response');
+    }
+  }
   final id = data['resource_id'] == null
       ? null
       : _relationId(data['resource_id']);
@@ -1129,7 +1309,11 @@ ClinicalFormDefinition _clinicalForm(
           throw const ClinicalFailure('invalid_response');
         }
         value = rawValue == null ? '' : '$rawValue';
-        if ((value as String).length > 100000) {
+        // Legacy clinical text may be longer than the editable field limit.
+        // Read-only values are still bounded by the complete HTTP response;
+        // never truncate a preserved note merely to edit another field.
+        if ((value as String).length >
+            (readOnly ? HttpClinicalTransport.maximumBytes : 100000)) {
           throw const ClinicalFailure('invalid_response');
         }
         if (value.isNotEmpty && type == 'date') _day(value);
@@ -1150,6 +1334,14 @@ ClinicalFormDefinition _clinicalForm(
       if (type == 'relation' && !readOnly && lookup == null) {
         throw const ClinicalFailure('invalid_response');
       }
+      ClinicalFieldCondition? condition;
+      if (map['enabled_if'] != null) {
+        final guard = _object(map['enabled_if']);
+        condition = ClinicalFieldCondition(
+          _string(guard, 'field'),
+          _clinicalConditionValue(guard['value']),
+        );
+      }
       fields.add(
         ClinicalFormField(
           name: name,
@@ -1162,6 +1354,7 @@ ClinicalFormDefinition _clinicalForm(
           readOnly: readOnly,
           choices: List.unmodifiable(choices),
           lookupField: lookup,
+          enabledIf: condition,
         ),
       );
     }
@@ -1169,11 +1362,124 @@ ClinicalFormDefinition _clinicalForm(
       ClinicalFormSection(_string(section, 'title'), List.unmodifiable(fields)),
     );
   }
+  for (final field in sections.expand((section) => section.fields)) {
+    if (field.enabledIf != null &&
+        (!names.contains(field.enabledIf!.field) ||
+            field.enabledIf!.field == field.name)) {
+      throw const ClinicalFailure('invalid_response');
+    }
+  }
+  ClinicalSubmitConfirmation? confirmation;
+  if (data['submit_confirmation'] != null) {
+    final value = _object(data['submit_confirmation']);
+    final field = _string(value, 'field');
+    if (!names.contains(field)) throw const ClinicalFailure('invalid_response');
+    confirmation = ClinicalSubmitConfirmation(
+      field: field,
+      value: _clinicalConditionValue(value['value']),
+      title: _string(value, 'title'),
+      message: _string(value, 'message'),
+      confirmLabel: _string(value, 'confirm_label'),
+    );
+  }
+  String? patientName;
+  if (resource == ClinicalFormResource.note) {
+    final patient = _object(data['patient']);
+    if (_id(patient) != noteScope!.patientId) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    patientName = _string(patient, 'name');
+  }
   return ClinicalFormDefinition(
     resource: resource,
     id: id,
     revision: revision,
     submissionKey: key,
     sections: List.unmodifiable(sections),
+    noteScope: noteScope,
+    patientName: patientName,
+    submitConfirmation: confirmation,
+  );
+}
+
+Object? _clinicalConditionValue(Object? value) {
+  if (value is! bool && value is! String && value is! num && value != null) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return value;
+}
+
+String _formResourcePath(
+  ClinicalFormResource resource, {
+  String? id,
+  ClinicalNoteScope? noteScope,
+}) {
+  if (id != null) _validateId(id);
+  if (resource != ClinicalFormResource.note) {
+    if (noteScope != null) throw const ClinicalFailure('invalid_request');
+    return '${resource.path}/${id == null ? '' : '$id/'}';
+  }
+  if (noteScope == null || !clinicalNoteTypes.contains(noteScope.type)) {
+    throw const ClinicalFailure('invalid_request');
+  }
+  _validateId(noteScope.patientId);
+  return 'patients/${noteScope.patientId}/notes/specialty/${noteScope.type}/${id == null ? '' : '$id/'}';
+}
+
+ClinicalNoteSummary _clinicalNoteSummary(
+  Map<String, dynamic> data, {
+  required String patientId,
+  String? type,
+}) {
+  final area = _string(data, 'type');
+  if (_relationId(data['patient_id']) != patientId ||
+      data['namespace'] != 'specialty' ||
+      !clinicalNoteTypes.contains(area) ||
+      (type != null && type != area)) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  final locked = _boolean(data, 'locked'), canEdit = _boolean(data, 'can_edit');
+  if (locked && canEdit) throw const ClinicalFailure('invalid_response');
+  return ClinicalNoteSummary(
+    id: _id(data),
+    patientId: patientId,
+    type: area,
+    title: _string(data, 'title'),
+    occurredAt: _wallTime(_string(data, 'occurred_at')),
+    status: _string(data, 'status'),
+    statusLabel: _string(data, 'status_label'),
+    locked: locked,
+    canEdit: canEdit,
+    author: _optionalString(data, 'author'),
+  );
+}
+
+List<ClinicalReadValue> _clinicalReadValues(dynamic value) {
+  if (value is! List || value.length > 300) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return List.unmodifiable(
+    value.map((raw) {
+      final field = _object(raw), text = field['value'];
+      if (text is! String || text.length > HttpClinicalTransport.maximumBytes) {
+        throw const ClinicalFailure('invalid_response');
+      }
+      return ClinicalReadValue(_string(field, 'label'), text);
+    }),
+  );
+}
+
+List<ClinicalReadSection> _clinicalReadSections(dynamic value) {
+  if (value is! List || value.length > 40) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return List.unmodifiable(
+    value.map((raw) {
+      final section = _object(raw);
+      return ClinicalReadSection(
+        _string(section, 'title'),
+        _clinicalReadValues(section['fields']),
+      );
+    }),
   );
 }

@@ -45,7 +45,7 @@ void main() {
         });
         final api = fixtures.testClient(transport);
         await fixtures.authenticate(api, company: company.slug);
-        for (final resource in ClinicalFormResource.values) {
+      for (final resource in [ClinicalFormResource.patient, ClinicalFormResource.appointment]) {
           final prefix = resource == ClinicalFormResource.patient
               ? 'patient'
               : 'appointment';

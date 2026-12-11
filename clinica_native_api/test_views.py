@@ -56,6 +56,23 @@ class BoundaryTests(SimpleTestCase):
         with patch.object(views, "auth", SimpleLazyObject(unavailable)), patch.object(views, "queries", SimpleLazyObject(unavailable)):
             self.assert_error(views.bootstrap(self.get()), 503, "native_api_disabled")
 
+    @override_settings(CLINICA_NATIVE_API_ENABLED=False)
+    def test_disabled_clinical_routes_never_import_history_dependencies(self):
+        def unavailable():
+            raise AssertionError("Disabled clinical API loaded dependencies")
+        with patch.object(views, "history_reads", SimpleLazyObject(unavailable)), patch.object(views, "history_writes", SimpleLazyObject(unavailable)):
+            for view, method, args in [
+                (views.clinical_record, "get", (1,)), (views.clinical_general, "get", (1,)),
+                (views.clinical_notes, "get", (1,)), (views.clinical_note_form, "get", (1, "enfermeria")),
+                (views.clinical_note_create, "post", (1, "enfermeria")),
+                (views.clinical_note_detail, "post", (1, "enfermeria", 1)),
+                (views.clinical_note_detail, "get", (1, "enfermeria", 1)),
+            ]:
+                with self.subTest(view=view.__name__, method=method):
+                    response = view(getattr(self.factory, method)("/api/clinica/mobile/v1/"), *args)
+                    self.assert_error(response, 503, "native_api_disabled")
+        self.authentication.assert_not_called()
+
     def test_cookie_and_browser_requests_are_rejected_before_auth(self):
         for key, value in [("HTTP_COOKIE", "sessionid=synthetic"), ("HTTP_ORIGIN", "https://example.test"),
                            ("HTTP_REFERER", "https://example.test/page"), ("HTTP_SEC_FETCH_SITE", "same-origin"),
@@ -167,11 +184,52 @@ class BoundaryTests(SimpleTestCase):
                 (views.patient_form, "get", ()), (views.patient_form, "get", (1,)),
                 (views.appointment_form, "get", ()), (views.appointment_form, "get", (1,)),
                 (views.appointment_options, "get", ()),
+                (views.clinical_note_form, "get", (1, "enfermeria")),
+                (views.clinical_note_form, "get", (1, "enfermeria", 1)),
+                (views.clinical_note_create, "post", (1, "enfermeria")),
+                (views.clinical_note_detail, "post", (1, "enfermeria", 1)),
             ]:
                 with self.subTest(view=view.__name__, method=method, args=args):
                     response = view(getattr(self.factory, method)("/api/clinica/mobile/v1/"), *args)
                     self.assert_error(response, 503, "native_writes_disabled")
         self.authentication.assert_not_called()
+
+    def test_no_delete_or_alternate_write_method_for_clinical_notes(self):
+        for method in ("delete", "put", "patch"):
+            with self.subTest(method=method):
+                response = views.clinical_note_detail(getattr(self.factory, method)("/api/clinica/mobile/v1/patients/1/notes/specialty/enfermeria/1/"), 1, "enfermeria", 1)
+                self.assert_error(response, 405, "method_not_allowed")
+                self.assertEqual(response["Allow"], "GET, POST")
+        self.authentication.assert_not_called()
+
+    def test_clinical_notes_list_uses_only_authorized_scoped_paging(self):
+        with patch.object(views.history_reads, "notes", return_value={"data": {"items": []}, "meta": {}}) as notes:
+            request = self.get("/api/clinica/mobile/v1/patients/91/notes/?namespace=specialty&type=enfermeria&page=2&page_size=10")
+            response = views.clinical_notes(request, 91)
+        self.assertEqual(response.status_code, 200)
+        notes.assert_called_once_with(request, 91, kind="enfermeria", q="", page=2, page_size=10)
+
+    def test_unknown_namespace_and_unbounded_note_parameters_are_rejected_before_reads(self):
+        with patch.object(views.history_reads, "notes") as notes:
+            for query in ("namespace=event", "type=../private", "type=" + "x" * 41, "page_size=51", "page=0"):
+                with self.subTest(query=query):
+                    self.assert_error(views.clinical_notes(self.get("/api/clinica/mobile/v1/patients/91/notes/?" + query), 91), 400, "invalid_request")
+            notes.assert_not_called()
+
+    @override_settings(CLINICA_NATIVE_WRITES_ENABLED=True)
+    def test_clinical_form_and_write_scope_come_from_path_not_json_fields(self):
+        with patch.object(views.history_writes, "prepare", return_value={"scope": {"patient_id": 91}}) as prepare:
+            request = self.get()
+            response = views.clinical_note_form(request, 91, "enfermeria", 17)
+        self.assertEqual(response.status_code, 200)
+        prepare.assert_called_once_with(request, 91, "enfermeria", note_id=17)
+        payload = {"fields": {"observaciones": "Nota sintética"}, "revision": "a" * 64, "submission_key": "b" * 32}
+        with patch.object(views.history_writes, "submit", return_value={"id": 17, "saved": True}) as save:
+            request = self.factory.post("/api/clinica/mobile/v1/patients/91/notes/specialty/enfermeria/17/", json.dumps(payload), content_type="application/json")
+            response = views.clinical_note_detail(request, 91, "enfermeria", 17)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("Location", response)
+        save.assert_called_once_with(request, payload, 91, "enfermeria", note_id=17)
 
     @override_settings(CLINICA_NATIVE_WRITES_ENABLED=True)
     def test_write_boundary_accepts_only_bounded_unique_json_objects(self):

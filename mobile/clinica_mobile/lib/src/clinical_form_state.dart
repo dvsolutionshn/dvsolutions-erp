@@ -7,7 +7,12 @@ import 'models.dart';
 
 /// A single in-memory form intent. No drafts or mutation payloads are persisted.
 class ClinicalFormController extends ChangeNotifier {
-  ClinicalFormController(this.session, this.resource, {this.id}) {
+  ClinicalFormController(
+    this.session,
+    this.resource, {
+    this.id,
+    this.noteScope,
+  }) {
     _scope = session.generation;
     _sourceScope = session.sourceGeneration;
     session.addListener(_onSession);
@@ -15,6 +20,7 @@ class ClinicalFormController extends ChangeNotifier {
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
   final String? id;
+  final ClinicalNoteScope? noteScope;
   late final int _scope;
   late final int _sourceScope;
   int _request = 0;
@@ -56,6 +62,9 @@ class ClinicalFormController extends ChangeNotifier {
         id == null ? caps.patientCreate : caps.patientEdit,
       ClinicalFormResource.appointment =>
         id == null ? caps.agendaCreate : caps.agendaEdit,
+      ClinicalFormResource.note =>
+        noteScope != null &&
+            (id == null ? caps.clinicalNoteCreate : caps.clinicalRecordRead),
     };
   }
 
@@ -101,6 +110,7 @@ class ClinicalFormController extends ChangeNotifier {
       final form = await session.api.formDefinition(
         resource,
         id: id,
+        noteScope: noteScope,
         date: resource == ClinicalFormResource.appointment && id == null
             ? clinicDate(session.selectedDate)
             : null,
@@ -118,7 +128,7 @@ class ClinicalFormController extends ChangeNotifier {
   }
 
   void change(String name, Object? value) {
-    if (!editable || !values.containsKey(name)) return;
+    if (!editable || !values.containsKey(name) || !fieldEnabled(name)) return;
     values[name] = value;
     _changedNames.add(name);
     fieldErrors = {...fieldErrors}..remove(name);
@@ -126,10 +136,26 @@ class ClinicalFormController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool fieldEnabled(String name) {
+    final matches = definition?.fields.where((field) => field.name == name);
+    if (matches == null || matches.isEmpty) return false;
+    final field = matches.first, guard = matches.first.enabledIf;
+    return !field.readOnly &&
+        (guard == null || values[guard.field] == guard.value);
+  }
+
+  bool get requiresSubmitConfirmation {
+    final confirmation = definition?.submitConfirmation;
+    return confirmation != null &&
+        values[confirmation.field] == confirmation.value;
+  }
+
   Map<String, Object?> _payload() => Map.unmodifiable(
     Map<String, Object?>.fromEntries(
       values.entries.where(
-        (entry) => id == null || _changedNames.contains(entry.key),
+        (entry) =>
+            fieldEnabled(entry.key) &&
+            (id == null || _changedNames.contains(entry.key)),
       ),
     ).map(
       (key, value) => MapEntry(
@@ -143,7 +169,10 @@ class ClinicalFormController extends ChangeNotifier {
     ),
   );
 
-  Future<void> submit() async {
+  Future<void> submit({bool confirmationAccepted = false}) async {
+    if (!ambiguous && requiresSubmitConfirmation && !confirmationAccepted) {
+      return;
+    }
     if (!current ||
         saving ||
         loading ||

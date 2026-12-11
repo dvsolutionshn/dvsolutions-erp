@@ -1,10 +1,51 @@
 enum ClinicalFormResource {
   patient('patients', 'paciente'),
-  appointment('agenda', 'cita');
+  appointment('agenda', 'cita'),
+  note('notes', 'nota clínica');
 
   const ClinicalFormResource(this.path, this.label);
   final String path;
   final String label;
+}
+
+const clinicalNoteTypes = {
+  'capilar',
+  'cirugia_plastica',
+  'medicina_estetica',
+  'enfermeria',
+  'terapias',
+  'evaluacion_integral',
+  'tricopigmentacion',
+  'camara_hiperbarica',
+  'terapias_postquirurgicas',
+};
+
+class ClinicalNoteScope {
+  const ClinicalNoteScope({required this.patientId, required this.type});
+  final String patientId;
+  final String type;
+  String get namespace => 'specialty';
+}
+
+class ClinicalFieldCondition {
+  const ClinicalFieldCondition(this.field, this.value);
+  final String field;
+  final Object? value;
+}
+
+class ClinicalSubmitConfirmation {
+  const ClinicalSubmitConfirmation({
+    required this.field,
+    required this.value,
+    required this.title,
+    required this.message,
+    required this.confirmLabel,
+  });
+  final String field;
+  final Object? value;
+  final String title;
+  final String message;
+  final String confirmLabel;
 }
 
 class ClinicalFormChoice {
@@ -31,6 +72,7 @@ class ClinicalFormField {
     this.readOnly = false,
     this.choices = const [],
     this.lookupField,
+    this.enabledIf,
   });
   final String name;
   final String label;
@@ -42,6 +84,7 @@ class ClinicalFormField {
   final bool readOnly;
   final List<ClinicalFormChoice> choices;
   final String? lookupField;
+  final ClinicalFieldCondition? enabledIf;
 }
 
 class ClinicalFormSection {
@@ -57,12 +100,18 @@ class ClinicalFormDefinition {
     required this.revision,
     required this.submissionKey,
     required this.sections,
+    this.noteScope,
+    this.patientName,
+    this.submitConfirmation,
   });
   final ClinicalFormResource resource;
   final String? id;
   final String revision;
   final String submissionKey;
   final List<ClinicalFormSection> sections;
+  final ClinicalNoteScope? noteScope;
+  final String? patientName;
+  final ClinicalSubmitConfirmation? submitConfirmation;
   Iterable<ClinicalFormField> get fields =>
       sections.expand((section) => section.fields);
 }

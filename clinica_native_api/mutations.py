@@ -22,7 +22,8 @@ SESSION_KEY = "clinica_native_mutations"
 MAX_GRANTS = 16
 TTL_SECONDS = 900
 KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
-ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit"})
+ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit",
+                     "history_note_create", "history_note_edit"})
 
 
 def fingerprint(parts):
@@ -54,27 +55,41 @@ def _store(row, data, native):
     native[SESSION_KEY] = data[SESSION_KEY]
 
 
-def _scope(action, resource_id):
+def _scope(action, resource_id, scope=None):
     if action not in ACTIONS or (resource_id is not None and (isinstance(resource_id, bool) or not isinstance(resource_id, int) or resource_id <= 0)):
         raise APIError("invalid_request", "La operación no es válida.")
+    if action.startswith("history_note_"):
+        if (not isinstance(scope, dict) or set(scope) != {"patient_id", "namespace", "note_type"}
+                or scope.get("namespace") != "specialty" or isinstance(scope.get("patient_id"), bool)
+                or not isinstance(scope.get("patient_id"), int) or not 0 < scope["patient_id"] <= 2**63 - 1
+                or not isinstance(scope.get("note_type"), str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", scope["note_type"])
+                or (action == "history_note_create" and resource_id != scope["patient_id"])):
+            raise APIError("invalid_request", "El contexto de la nota no es válido.")
+        return dict(scope)
+    if scope is not None:
+        raise APIError("invalid_request", "La operación no admite este contexto.")
+    return None
 
 
-def issue(request, action, resource_id, revision):
-    _scope(action, resource_id)
+def issue(request, action, resource_id, revision, *, scope=None):
+    scope = _scope(action, resource_id, scope)
     with transaction.atomic():
         row, data, native = _locked_session(request)
         now = int(timezone.now().timestamp())
         grants = [item for item in data.get(SESSION_KEY, []) if isinstance(item, dict) and item.get("expires", 0) > now]
         key = secrets.token_hex(16)
-        grants.append({"key": key, "action": action, "resource_id": resource_id,
-                       "revision": revision, "expires": now + TTL_SECONDS})
+        grant = {"key": key, "action": action, "resource_id": resource_id,
+                 "revision": revision, "expires": now + TTL_SECONDS}
+        if scope is not None:
+            grant["scope"] = scope
+        grants.append(grant)
         data[SESSION_KEY] = grants[-MAX_GRANTS:]
         _store(row, data, native)
         return key
 
 
-def execute(request, action, resource_id, payload, *, authorize, revision, save):
-    _scope(action, resource_id)
+def execute(request, action, resource_id, payload, *, authorize, revision, save, scope=None):
+    scope = _scope(action, resource_id, scope)
     if not isinstance(payload, dict) or set(payload) != {"fields", "revision", "submission_key"}:
         raise APIError("invalid_request", "Revisá la solicitud del formulario.")
     key = payload.get("submission_key")
@@ -83,13 +98,17 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save)
     if not isinstance(key, str) or not KEY_PATTERN.fullmatch(key) or not isinstance(supplied_revision, str) or len(supplied_revision) != 64 or not isinstance(fields, dict):
         raise APIError("invalid_request", "Volvé a abrir el formulario para continuar.")
     # HMAC, not a raw/unsalted PHI digest, and never the submitted clinical body.
-    payload_hash = fingerprint({"action": action, "id": resource_id, "fields": fields, "revision": supplied_revision})
+    payload_parts = {"action": action, "id": resource_id, "fields": fields, "revision": supplied_revision}
+    if scope is not None:
+        payload_parts["scope"] = scope
+    payload_hash = fingerprint(payload_parts)
     with transaction.atomic():
         row, data, native = _locked_session(request)
         grants = data.get(SESSION_KEY, [])
         grant = next((item for item in grants if isinstance(item, dict) and constant_time_compare(str(item.get("key", "")), key)), None)
         if (grant is None or grant.get("expires", 0) <= timezone.now().timestamp()
                 or grant.get("action") != action or grant.get("resource_id") != resource_id
+                or grant.get("scope") != scope
                 or not constant_time_compare(str(grant.get("revision", "")), supplied_revision)):
             raise APIError("form_expired", "Este formulario venció. Volvé a abrirlo antes de guardar.", 409)
         context = authorize()

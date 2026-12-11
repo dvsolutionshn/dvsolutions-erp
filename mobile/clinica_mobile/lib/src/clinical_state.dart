@@ -281,6 +281,15 @@ class ClinicalReadController<T> extends ChangeNotifier {
   }
 
   void refresh() => _schedule(1);
+  void clear() {
+    _request++;
+    _debounce?.cancel();
+    data = null;
+    failure = null;
+    loading = false;
+    if (!_disposed) notifyListeners();
+  }
+
   void nextPage() {
     if (!loading && data?.nextPage != null) _schedule(data!.nextPage!);
   }

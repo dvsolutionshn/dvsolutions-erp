@@ -118,6 +118,34 @@ class SubmissionTests(TestCase):
             mutations.issue(self.request, "invoice_create", None, self.revision)
         self.assertFalse(Paciente.objects.exists())
 
+    def test_note_receipt_is_bound_to_patient_namespace_and_type_before_replay(self):
+        scope = {"patient_id": 71, "namespace": "specialty", "note_type": "enfermeria"}
+        key = mutations.issue(self.request, "history_note_create", 71, self.revision, scope=scope)
+        payload = {"fields": {"observaciones": "Nota sintética"}, "revision": self.revision, "submission_key": key}
+        saves = []
+        def execute(note_scope, patient_id=71):
+            return mutations.execute(self.request, "history_note_create", patient_id, payload,
+                scope=note_scope, authorize=lambda: None, revision=lambda _: self.revision,
+                save=lambda _context, _fields: (saves.append(True) or 19))
+        self.assertEqual(execute(scope), {"id": 19, "saved": True})
+        self.assertEqual(execute(scope), {"id": 19, "saved": True})
+        for other, patient_id in [({**scope, "note_type": "terapias"}, 71), ({**scope, "patient_id": 72}, 72)]:
+            with self.subTest(scope=other), self.assertRaises(APIError) as error:
+                execute(other, patient_id)
+            self.assertEqual(error.exception.code, "form_expired")
+        self.assertEqual(len(saves), 1)
+        grant = Session.objects.get(pk=self.session.session_key).get_decoded()[mutations.SESSION_KEY][0]
+        self.assertEqual(grant["scope"], scope)
+        self.assertNotIn(payload["fields"]["observaciones"], str(grant))
+
+    def test_note_grants_reject_missing_scope_extra_private_metadata_or_mismatched_patient(self):
+        scope = {"patient_id": 71, "namespace": "specialty", "note_type": "enfermeria"}
+        for invalid in [None, {**scope, "namespace": "event"}, {**scope, "patient_id": True},
+                        {**scope, "patient_id": 72}, {**scope, "note_type": "../private"},
+                        {**scope, "patient_name": "Must not be stored"}]:
+            with self.subTest(scope=invalid), self.assertRaises(APIError):
+                mutations.issue(self.request, "history_note_create", 71, self.revision, scope=invalid)
+
 
 class NativeFormTests(SimpleTestCase):
     class ExampleForm(forms.Form):

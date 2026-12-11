@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.1.0-native-patient-and-appointment-writes",
+  "contract_version": "1.2.0-native-record-and-specialty-notes",
   "reviewed_at": "2026-12-10",
   "implementation": "clinica_native_api",
   "status": "implemented_default_disabled_pending_controlled_activation",
@@ -52,7 +52,7 @@
   "routes": [
     {"method": "POST", "path": "auth/login/", "body": ["company_slug", "username", "password", "optional:device_credential", "optional:device_code", "optional:device_name"], "response": ["ok", "token", "expires_at", "company", "user{id,display_name}", "companies", "optional:new device_credential"]},
     {"method": "POST", "path": "auth/logout/", "response": ["ok"]},
-    {"method": "GET", "path": "bootstrap/", "response": ["ok", "company", "user{id,display_name}", "companies", "capabilities{patients_list,patient_detail,agenda_read,patient_create,patient_edit,agenda_create,agenda_edit}"]},
+    {"method": "GET", "path": "bootstrap/", "response": ["ok", "company", "user{id,display_name}", "companies", "capabilities{patients_list,patient_detail,agenda_read,patient_create,patient_edit,agenda_create,agenda_edit,clinical_record_read,clinical_note_create}"]},
     {"method": "GET", "path": "patients/", "query": ["q<=200", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta"]},
     {"method": "GET", "path": "patients/<id>/", "response": ["ok", "company", "data", "meta"]},
     {"method": "GET", "path": "agenda/", "query": ["date=YYYY-MM-DD", "q<=200", "period=all|past|future", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta{pagination,projection,timezone,selected_date,source_company_slug,search_scope}"]},
@@ -65,10 +65,18 @@
     {"method": "POST", "path": "patients/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id,saved:true}"]},
     {"method": "POST", "path": "patients/<id>/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id,saved:true}"]},
     {"method": "POST", "path": "agenda/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id,saved:true}"]},
-    {"method": "POST", "path": "agenda/<id>/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id,saved:true}"]}
+    {"method": "POST", "path": "agenda/<id>/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id,saved:true}"]},
+    {"method": "GET", "path": "patients/<patient_id>/record/", "response": ["ok", "company", "data{patient,projection,sections,note_types,can_read_general}"]},
+    {"method": "GET", "path": "patients/<patient_id>/record/general/", "response": ["ok", "company", "data{patient_id,available,pending_completion,sections,optional:completed_at}"]},
+    {"method": "GET", "path": "patients/<patient_id>/notes/", "query": ["namespace=specialty", "optional:type", "optional:q<=200 (area names only, never clinical bodies)", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta{page,page_size,total,has_more,next_page,timezone,namespace}"]},
+    {"method": "GET", "path": "patients/<patient_id>/notes/specialty/<type>/<note_id>/", "response": ["ok", "company", "data{note-summary,sections,audit}"]},
+    {"method": "GET", "path": "patients/<patient_id>/notes/specialty/<type>/form/", "response": ["ok", "company", "data{native-form-schema,scope,patient,optional:submit_confirmation}"]},
+    {"method": "GET", "path": "patients/<patient_id>/notes/specialty/<type>/<note_id>/form/", "response": ["ok", "company", "data{native-form-schema,scope,patient,optional:submit_confirmation}"]},
+    {"method": "POST", "path": "patients/<patient_id>/notes/specialty/<type>/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id,saved:true}"]},
+    {"method": "POST", "path": "patients/<patient_id>/notes/specialty/<type>/<note_id>/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id,saved:true}"]}
   ],
   "data_projections": {
-    "patient_summary": ["id", "name", "can_view_detail", "can_edit", "record_code only general"],
+    "patient_summary": ["id", "name", "can_view_detail", "can_edit", "can_view_record (separate from general administrative detail)", "record_code only general"],
     "patient_detail_general": ["id", "name", "record_code", "document_number", "birth_date", "sex", "phone", "whatsapp", "email", "address"],
     "patient_limits": "Reuse cards_only before limited-data classification, identity-search permission and original general-detail permission. No notes, medical files, restrictions, public tokens or contact fields in a limited directory projection.",
     "appointment_basic": ["id", "patient_name", "starts_at", "ends_at", "status", "virtual"],
@@ -94,7 +102,23 @@
     "concurrency_limit": "Legacy web does not acquire all native locks; SQLite tests do not certify PostgreSQL concurrency or eliminate every native-versus-web race",
     "privacy": "Form/draft/retry bodies in memory only; suspension/logout/scope invalidation clears them and ignores late replies. Existing oversized text is readonly and omitted, never truncated"
   },
-  "not_in_this_block": ["Patient photos/uploads", "Appointment photos or recurring-series editor", "Dedicated reschedule/cancel/delete flows beyond authorized edit fields", "Invoices/PDF/sends", "Inventory writes", "User/role management", "Clinical files/media", "App Store/TestFlight publishing", "Automatic real-device approval", "Unattended production activation"],
+  "clinical_record_contract": {
+    "scope": "Company-bound selected patient; namespace is ONLY specialty (HistoriaClinicaEspecialidad), never an alias for event IDs, sessions or another model. No cross-company clinical mirror or seeding",
+    "hub": "patient{id,name,optional:record_code}, projection limited|full, sections[{key,title}], note_types[{namespace,type,label,can_read,can_create,optional:total}], can_read_general. A create-only role gets only its authorized create types, no past records/counts or general questionnaire. clinical_record_read means permission to open this scoped hub, not a grant to read every area",
+    "note_types": ["evaluacion_integral", "capilar", "tricopigmentacion", "cirugia_plastica", "medicina_estetica", "enfermeria", "terapias", "camara_hiperbarica", "terapias_postquirurgicas"],
+    "create_limits": "Seven original generic-note types; evaluation/tricopigmentation specialized capture is not invented here. Camera/post-surgical entries are medical follow-up notes only, never treatment sessions/programs; limited roles retain their original restrictions",
+    "summary": "id,patient_id,namespace,type,title,occurred_at (clinic WALL CLOCK),status,status_label,locked,can_edit,created_at,updated_at,optional:author/professional. No body/diagnosis/JSON in list",
+    "detail": "Authorized summary + sections[{title,fields:[{label,value:string}]}] + audit[{label,value}]. Texts use original mobile projection and section permissions. Structured answers read the recorded snapshot via known labels/keys, never a raw JSON dump or replacement with the latest questionnaire. Private-doctor notes/files/tokens are not projected",
+    "general": "Read-only last completed general preconsulta with original safe-reader/section helpers and current permissions. Administrative initial registration remains pending_completion, not a fabricated completed medical history",
+    "note_form": "Existing HistoriaClinicaEspecialidadForm, authorship and specialty-version validators; native form schema additionally has scope{patient_id,namespace:specialty,note_type} and patient{id,name}. User-provided scope/author/company/JSON/hidden version inputs are not writable",
+    "baseline_toggle": "Original editar_respuestas_base checkbox. Existing authorized questions declare enabled_if:{field:editar_respuestas_base,value:true}; reconstruct a BOUND original form on submit. Notes and initial answers remain separate. Hidden signed versions stay server-controlled and immutable revision includes stable baseline/shared-plan state",
+    "finalization": "Only existing estado behavior. Enfermeria finalizada locks under the original model; schema supplies explicit submit_confirmation{field,value,title,message,confirm_label}. No new sign or delete operation. Other specialties are not globally locked just because estado is finalizada",
+    "idempotency": "history_note_create/edit use Session receipts bound to patient/namespace/type before authorization/replay, not only a note numeric ID. A just-finalized nursing note can replay its exact receipt with current role/scope authorization, but never obtain a new edit or bypass the model lock",
+    "integrity": "Original full-patient clinical-note/professional integrity guard plus scoped relations. Foreign/orphan client relations block write before any capillary patient-sex side effect; no implicit repair",
+    "shared_save": "One minimal extraction of existing history save orchestration in clinica.views; original web create/edit call it without changing forms, redirects, permissions, UI or clinical rules. No models/migrations or fiscal changes",
+    "not_supported": "No DELETE route, note removal, raw JSON editor, attachment transport, general-questionnaire write, new clinical board/session or new ERP permission. API/writes remain default-off and iOS physical validation remains pending"
+  },
+  "not_in_this_block": ["Patient photos/uploads", "Appointment photos or recurring-series editor", "Dedicated reschedule/cancel/delete flows beyond authorized edit fields", "Invoices/PDF/sends", "Inventory writes", "User/role management", "Clinical files/media", "General anamnestic questionnaire editing", "Specialized evaluation/tricopigmentation board capture", "Note deletion or new signature flow", "App Store/TestFlight publishing", "Automatic real-device approval", "Unattended production activation"],
   "activation_requirements": [
     "Controlled review of actual active release and approved policy/schema, preserving all unpublished changes.",
     "Explicit activation plan, rollback and HTTPS/proxy configuration; no broad git pull/restart against an unrelated checkout.",

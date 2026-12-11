@@ -10,6 +10,37 @@ Incluye login/logout exclusivos del cliente nativo, bootstrap, pacientes y citas
 Crear/editar pacientes y citas exige además `CLINICA_NATIVE_WRITES_ENABLED`,
 también desactivada por defecto. Publicar código no activa ninguna escritura.
 
+## Expediente clínico y notas
+
+El hub del paciente separa su ficha administrativa, la historia general de sólo
+consulta y las notas fechadas por área. Un permiso de crear puede abrir un hub
+vacío para registrar, pero nunca concede historial, conteos o respuestas generales.
+Se conservan los límites de tarjetas, roles limitados, área, sección, licencia y
+empresa; las notas clínicas no se espejan entre empresas.
+
+El lector usa las proyecciones y etiquetas originales: no devuelve JSON clínico
+bruto, archivos, tokens ni notas privadas del doctor. La historia general es la
+última preconsulta general completada autorizada; un alta administrativa pendiente
+no se presenta como una historia médica respondida.
+
+Las notas usan `HistoriaClinicaEspecialidadForm` y una extracción mínima del
+guardado original en `_guardar_historia_formulario`, compartida con sus dos vistas
+web existentes. No se cambian sus formularios, validadores, redirects ni pantallas.
+Las respuestas base permanecen versionadas y separadas del texto de cada atención.
+El editor sólo habilita su modificación con el checkbox y permiso originales.
+
+El recibo nativo vincula paciente, namespace y tipo antes del replay; mantiene
+compatibilidad con los recibos previos de pacientes/citas. Una nota de enfermería
+finalizada queda bloqueada por el modelo y pide confirmación explícita en la app.
+Su recibo exacto puede confirmar un guardado perdido con la autorización vigente,
+sin permitir otra edición. No existe ruta ni acción para borrar notas o firmarlas.
+
+Los nueve tipos pueden consultarse según los permisos actuales. Crear corresponde
+a los siete tipos de nota genérica existentes; cámara y postquirúrgico son sólo
+seguimiento médico, no creación de programas o sesiones. La captura especializada
+de evaluación/tricopigmentación y la edición de la anamnésica general siguen fuera
+de este bloque; sus textos genéricos existentes no se convierten en un editor JSON.
+
 ## Formularios y guardado
 
 Los esquemas nativos leen los mismos formularios Django: paciente corto (23
@@ -65,7 +96,8 @@ python -m django check --settings=config.settings_native_api_test
 
 Esta configuración usa SQLite **en memoria**, correo en memoria y un runner que
 bloquea sockets salientes. No cargar el archivo de entorno del servidor para estas
-pruebas. `device_integration_cases` y `write_integration_cases` no se descubren automáticamente: sólo se ejecutan
+pruebas. `device_integration_cases`, `write_integration_cases` y
+`history_integration_cases` no se descubren automáticamente: sólo se ejecutan
 en un checkout QA que incorpore los cuatro modelos de seguridad y los helpers
 aprobados, con una base sintética. No ejecutar esa suite en la base productiva.
 

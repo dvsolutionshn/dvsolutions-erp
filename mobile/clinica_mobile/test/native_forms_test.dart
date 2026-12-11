@@ -376,7 +376,7 @@ void main() {
         final transport = nativeTransport(company: company.slug);
         final session = await nativeSession(transport, company: company.slug);
         addTearDown(session.dispose);
-        for (final resource in ClinicalFormResource.values) {
+        for (final resource in [ClinicalFormResource.patient, ClinicalFormResource.appointment]) {
           for (final id in <String?>[null, '5']) {
             final form = ClinicalFormController(session, resource, id: id);
             await form.load();

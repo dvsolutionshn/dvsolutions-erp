@@ -306,6 +306,28 @@ def _actualizar_sexo_paciente_desde_capilar(paciente, form):
         paciente.save(update_fields=["sexo", "fecha_actualizacion"])
 
 
+@transaction.atomic
+def _guardar_historia_formulario(form, empresa, paciente, tipo, usuario):
+    """One save orchestration for existing specialty forms and native adapters.
+
+    The original form remains responsible for authorship, structured answers,
+    version validation and shared-plan metadata. Lock order matches the existing
+    clinical workflow: patient first, then the specialty record on its save.
+    """
+    Paciente.objects.select_for_update().only("pk").get(pk=paciente.pk, empresa=empresa)
+    historia = form.save(commit=False)
+    historia.empresa = empresa
+    historia.paciente = paciente
+    historia.tipo = tipo
+    if historia._state.adding:
+        historia.creado_por = usuario
+    historia.actualizado_por = usuario
+    historia.save()
+    _guardar_clasificacion_alopecia(historia, form, usuario)
+    _actualizar_sexo_paciente_desde_capilar(paciente, form)
+    return historia
+
+
 def _es_dueno_erp(usuario):
     if not getattr(usuario, "is_authenticated", False):
         return False
@@ -4468,15 +4490,7 @@ def crear_historia_especialidad(request, empresa_slug, paciente_id, tipo):
         initial=initial,
     )
     if request.method == "POST" and form.is_valid():
-        historia = form.save(commit=False)
-        historia.empresa = empresa
-        historia.paciente = paciente
-        historia.tipo = tipo
-        historia.creado_por = request.user
-        historia.actualizado_por = request.user
-        historia.save()
-        _guardar_clasificacion_alopecia(historia, form, request.user)
-        _actualizar_sexo_paciente_desde_capilar(paciente, form)
+        historia = _guardar_historia_formulario(form, empresa, paciente, tipo, request.user)
         messages.success(request, f"Historia de {historia.get_tipo_display()} guardada correctamente.")
         if seguimiento_control:
             return respuesta_pacientes_app(request, empresa, redirect(url_tablero_seguimiento(request, empresa, paciente, tipo)))
@@ -4626,17 +4640,13 @@ def editar_historia_especialidad(request, empresa_slug, paciente_id, historia_id
     )
     if request.method == "POST":
         if form.is_valid():
-            historia = form.save(commit=False)
-            historia.actualizado_por = request.user
             try:
-                historia.save()
+                historia = _guardar_historia_formulario(form, empresa, paciente, historia.tipo, request.user)
             except ValidationError as error:
                 if historia.tipo != "enfermeria":
                     raise
                 form.add_error(None, ValidationError(error.messages))
             else:
-                _guardar_clasificacion_alopecia(historia, form, request.user)
-                _actualizar_sexo_paciente_desde_capilar(paciente, form)
                 messages.success(request, "Historia clinica actualizada correctamente.")
                 destino = url_lectura_expediente_limitado(request, empresa, paciente, historia.tipo)
                 if destino:

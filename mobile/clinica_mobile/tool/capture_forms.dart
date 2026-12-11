@@ -128,7 +128,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       for (final company in clinicCompanies) {
-        for (final resource in ClinicalFormResource.values) {
+        for (final resource in [ClinicalFormResource.patient, ClinicalFormResource.appointment]) {
           for (final editing in [false, true]) {
             final prefix = resource == ClinicalFormResource.patient
                 ? 'patient'

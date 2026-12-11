@@ -1,0 +1,105 @@
+{
+  "stage": "native_clinical_record_and_specialty_notes",
+  "validated_on": "2026-12-10",
+  "previous_native_commit": "9004e504a4905c3fe84a64da4d8e1f15b2fbd6e2",
+  "merged_published_main": "9e092ac5",
+  "reviewed_base_commit": "e4fccbc89f0c6a2db732fe507170199098c042a0",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "checks": {
+    "django_native_api_final": {"passed": 183, "failed": 0, "skipped": 0},
+    "new_native_history_cases_included": {"read": 23, "write": 26, "boundary_and_receipt": 7},
+    "django_combined_regression_run": {
+      "total": 288, "passed": 280, "failures": 7, "errors": 1,
+      "composition": "183 native API cases plus105 existing clinical cases. The97 other existing clinical cases pass; the combined run is not wholly green.",
+      "preexisting_failure_module": "clinica.test_mobile_histories.MobileHistoriesIntegrationTests",
+      "preexisting_failed_tests": [
+        "test_capilar_removed_questions_and_retired_choices_remain_after_edit",
+        "test_clinical_form_fields_keep_choices_and_date_without_manual_author",
+        "test_create_five_types_uses_original_form_helpers_model_actor_and_audit",
+        "test_editor_without_read_selects_only_editable_record_and_its_bound_classification",
+        "test_original_web_create_edit_and_finalized_nursing_redirects_unchanged",
+        "test_unsupported_special_flows_never_fall_back_to_web_from_app",
+        "test_writer_without_read_does_not_select_prior_history_preconsulta_or_classification"
+      ],
+      "preexisting_error_test": "test_date_invalid_and_choice_invalid_keep_exact_form_data_no_writes",
+      "baseline_comparison": {
+        "ref": "e4fccbc89f0c6a2db732fe507170199098c042a0",
+        "clean_separate_worktree": true,
+        "same_eight_failed_labels_observed": true,
+        "completed_targeted_runs": "One single-case run reproduces the therapy field mismatch; another three-case run reproduces original_web, unsupported_special and writer_without_read with the same assertions.",
+        "partial_run": "The105-case baseline run was cancelled after observing4 FAIL and1 ERROR in the first clinical module, before its expensive multi-company render case completed. It is not reported as a completed suite. These five labels plus the completed three-case run cover all eight failures.",
+        "source_or_test_changes": false
+      },
+      "handling": "Existing discrepancies in therapy fields/values, questionnaire-answer behavior, route status and SQL expectations are documented, not suppressed or marked passing. No legacy assertions, web templates, fields, permissions or routes were changed to make this run green."
+    },
+    "approved_device_policy_http_integration": {
+      "passed": 20, "failed": 0, "skipped": 0,
+      "new_history_cases_included": 3,
+      "note": "Real reviewed device-policy sources/schema in the isolated QA overlay, synthetic SQLite in memory and outbound sockets blocked. No authentication bypass, deployment or real accounts."
+    },
+    "django_system_check": "zero_issues",
+    "django_makemigrations_check": "no_changes_detected",
+    "flutter_test_final": {"passed": 135, "failed": 0},
+    "flutter_analyze": "passed_no_issues",
+    "django_to_dart_history_contract_cases_included_in_flutter_count": 4,
+    "fixture": "Actual synthetic HTTP envelopes for four companies, over the reviewed device policy. Tokens/grants/revisions replaced before export; gzip/base64 only compresses the synthetic fixture.",
+    "rendering": {
+      "synthetic_pngs_generated": 88,
+      "widths": [320, 390],
+      "coverage": "Four companies: record hub, general history, readable/locked notes, specialty schemas, guarded baseline answers and nursing finalization confirmation.",
+      "root_sampled_visual_review": [
+        "320-hospital_mia-record-synthetic.png",
+        "390-medical_spa-form-baseline-guard-synthetic.png",
+        "320-serviciosmedicos-finalize-confirmation-synthetic.png",
+        "320-luque_aestetic-note-locked-synthetic.png"
+      ],
+      "note": "Synthetic off-device rendering; no clinical POST during capture. Not a physical iPhone or pixel-parity certification."
+    }
+  },
+  "verified_behaviors": [
+    "Patient-row access to clinical record independently of administrative ficha permission; create-only roles receive no prior note, count or general questionnaire",
+    "Same-company patient/note/type/professional scope, no clinical-record mirror across the four companies; foreign/orphan relations rejected without repair",
+    "Existing legacy and granular area permissions, card-only and readonly restrictions, account/device/license/module revocation; no new rights",
+    "General history is a readonly projection of the authorized completed original questionnaire, not a newly fabricated medical history",
+    "Existing specialty note snapshots, structured original questions, dated history/plan and permitted authorship metadata; no raw JSON, hidden notes, files or access tokens",
+    "Original bound ModelForm constructor, validation and shared save orchestration, including baseline answer versions, alopecia classification, patient synchronization and audit",
+    "A new attention does not overwrite earlier questionnaire snapshots or copy an earlier narrative into the new note",
+    "Explicit nursing finalization confirmation and original immutable lock; exact completed receipt can confirm the prior save but cannot authorize another edit",
+    "Note grant and receipt bind patient, namespace and type before replay; fresh authorization, stale revisions and atomic rollback of note, classification, sex synchronization and receipt",
+    "Existing native privacy, in-memory drafts, scope-generation clearing, double-tap protection, explicit same-intent retries and unknown-save-result warnings preserved",
+    "Long existing readonly clinical text preserved, with read limits aligned to the existing bounded HTTP envelope; no silent truncation",
+    "No delete route, alternate write method, new signing action or clinical POST from rendering"
+  ],
+  "scope": {
+    "api_enabled_by_default": false,
+    "native_writes_enabled_by_default": false,
+    "production_activation_or_deployment": false,
+    "real_patient_or_account_changes": false,
+    "real_patient_messages": false,
+    "web_templates_or_ui_changed": false,
+    "billing_implementation_changed": false,
+    "models_migrations_or_permissions_changed": false,
+    "shared_backend_change": "Extracted original specialty-form save orchestration into _guardar_historia_formulario; web and native reuse it. Existing web forms, fields, messages and redirects retained."
+  },
+  "platforms": {
+    "android_debug_build": {
+      "compiled": true,
+      "variant": "debug/default-live-disabled",
+      "artifact_sha256": "eedae7c49dc6b84fbc7799e591cc825daefe817acad7925055b6c4ec7433877e",
+      "artifact_bytes": 185097959,
+      "physically_tested": false,
+      "release_signed_or_distributed": false,
+      "artifact_committed": false
+    },
+    "ios": "Source only. No Mac/Xcode build, signing, IPA, TestFlight or physical iPhone verification; user deferred the Mac step."
+  },
+  "limitations": [
+    "This block is clinical record plus generic specialty notes, not the entire native clinic app or certified exact visual parity with the PWA.",
+    "Creating specialized evaluation/tricopigmentation captures, general questionnaire editing, programs/sessions, photos/uploads, protected attachments, signature and deletion are not added here.",
+    "Receipts remain bounded to16 intents per native session and15 minutes; not a permanent duplicate guarantee across expiry or a new login.",
+    "SQLite does not certify PostgreSQL concurrency or every race with a legacy browser writer. Original backend rules still govern all medical content.",
+    "Before real activation, review the active release and unpublished security dependencies, preserve unrelated source and configure HTTPS/perimeter controls plus redaction of query strings, form bodies and credentials in logs.",
+    "Publishing this branch does not update the server, enable the API or install an iPhone application."
+  ],
+  "counting_note": "Repeated runs, synthetic renders and module subsets are not additional distinct passing tests. Published main changes were merged as ancestry, not claimed as new native implementation."
+}
