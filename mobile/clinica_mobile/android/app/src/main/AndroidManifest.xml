@@ -35,6 +35,10 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <activity android:name=".ClinicalFileActivity" android:exported="false" />
+        <provider android:name=".ClinicalFileProvider"
+            android:authorities="${applicationId}.clinical_files"
+            android:exported="false" android:grantUriPermissions="true" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

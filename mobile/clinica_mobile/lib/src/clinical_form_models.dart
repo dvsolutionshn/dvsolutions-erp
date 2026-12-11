@@ -1,7 +1,9 @@
 enum ClinicalFormResource {
   patient('patients', 'paciente'),
   appointment('agenda', 'cita'),
-  note('notes', 'nota clínica');
+  note('notes', 'nota clínica'),
+  recipe('recipes', 'receta'),
+  document('documents', 'documento clínico');
 
   const ClinicalFormResource(this.path, this.label);
   final String path;
@@ -103,6 +105,11 @@ class ClinicalFormDefinition {
     this.noteScope,
     this.patientName,
     this.submitConfirmation,
+    this.patientId,
+    this.recipe,
+    this.uploads = const [],
+    this.documentKind,
+    this.documentCategory,
   });
   final ClinicalFormResource resource;
   final String? id;
@@ -112,6 +119,63 @@ class ClinicalFormDefinition {
   final ClinicalNoteScope? noteScope;
   final String? patientName;
   final ClinicalSubmitConfirmation? submitConfirmation;
+  final String? patientId;
+  final ClinicalRecipeForm? recipe;
+  final List<ClinicalUploadDefinition> uploads;
+  final String? documentKind;
+  final String? documentCategory;
   Iterable<ClinicalFormField> get fields =>
       sections.expand((section) => section.fields);
+}
+
+class ClinicalMedicationLine {
+  const ClinicalMedicationLine({
+    this.productId,
+    this.name = '',
+    this.manual = '',
+    this.quantity = '',
+    this.instructions = '',
+    this.notes = '',
+  });
+  final String? productId;
+  final String name;
+  final String manual;
+  final String quantity;
+  final String instructions;
+  final String notes;
+  Map<String, Object?> toJson() => {
+    'producto_id': productId == null ? null : int.parse(productId!),
+    'medicamento_manual': manual,
+    'cantidad': quantity,
+    'indicaciones': instructions,
+    'observaciones': notes,
+  };
+}
+
+class ClinicalRecipeForm {
+  const ClinicalRecipeForm({
+    required this.catalogueEnabled,
+    required this.medications,
+    required this.manualIds,
+  });
+  final bool catalogueEnabled;
+  final List<ClinicalMedicationLine> medications;
+  final List<String> manualIds;
+}
+
+class ClinicalUploadDefinition {
+  const ClinicalUploadDefinition({
+    required this.field,
+    required this.extensions,
+    required this.maximumBytes,
+    required this.required,
+    required this.label,
+    required this.contentTypes,
+  });
+  final String field;
+  final List<String> extensions;
+  final int maximumBytes;
+  final bool required;
+  final String label;
+  final List<String> contentTypes;
 }

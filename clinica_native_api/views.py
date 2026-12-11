@@ -7,9 +7,11 @@ from datetime import date
 from functools import wraps
 
 from django.conf import settings
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, RequestDataTooBig, TooManyFieldsSent, TooManyFilesSent
 from django.db import DatabaseError
 from django.http import Http404, JsonResponse
+from django.http.response import HttpResponseBase
+from django.http.multipartparser import MultiPartParserError
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
 from django.utils.cache import add_never_cache_headers
@@ -27,6 +29,8 @@ patient_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.pati
 appointment_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.appointment_writes"))
 history_reads = SimpleLazyObject(lambda: import_module("clinica_native_api.history_reads"))
 history_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.history_writes"))
+recipes = SimpleLazyObject(lambda: import_module("clinica_native_api.recipes"))
+documents = SimpleLazyObject(lambda: import_module("clinica_native_api.documents"))
 
 
 logger = logging.getLogger(__name__)
@@ -46,7 +50,7 @@ def _error(code, message, status):
     return _response({"ok": False, "code": code, "error": message}, status)
 
 
-def endpoint(method, *, authenticated=True, writing=False):
+def endpoint(method, *, authenticated=True, writing=False, binary=False):
     methods = (method,) if isinstance(method, str) else tuple(method)
     def decorate(view):
         @csrf_exempt
@@ -76,6 +80,20 @@ def endpoint(method, *, authenticated=True, writing=False):
                 if authenticated:
                     auth.authenticate_request(request)
                 payload = view(request, *args, **kwargs)
+                if binary:
+                    if not isinstance(payload, HttpResponseBase):
+                        raise TypeError("Invalid clinical file response")
+                    add_never_cache_headers(payload)
+                    payload["Referrer-Policy"] = "no-referrer"
+                    payload["X-Content-Type-Options"] = "nosniff"
+                    payload["Vary"] = "Authorization, X-Clinica-Device, X-Clinica-Source-Device"
+                    payload["X-Clinica-Company"] = request.empresa_erp.slug
+                    payload["Content-Security-Policy"] = "default-src 'none'; sandbox"
+                    # A binary transport must never export ambient web cookies.
+                    payload.cookies.clear()
+                    if "Set-Cookie" in payload:
+                        del payload["Set-Cookie"]
+                    return payload
                 return _response({"ok": True, **payload})
             except APIError as error:
                 if error.code == "validation_error":
@@ -87,6 +105,10 @@ def endpoint(method, *, authenticated=True, writing=False):
                 return _error("permission_denied", "Tu usuario no tiene autorización para esta consulta.", 403)
             except Http404:
                 return _error("not_found", "El registro no está disponible.", 404)
+            except RequestDataTooBig:
+                return _error("request_too_large", "El formulario supera el límite permitido.", 413)
+            except (MultiPartParserError, TooManyFieldsSent, TooManyFilesSent):
+                return _error("invalid_request", "Revisá los campos del formulario.", 400)
             except (ValueError, TypeError, json.JSONDecodeError):
                 return _error("invalid_request", "Revisá los datos de la consulta.", 400)
             except DatabaseError:
@@ -150,6 +172,42 @@ def _write_permissions(request):
             **history_writes.permissions(request)}
 
 
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON field")
+        result[key] = value
+    return result
+
+
+def _multipart_payload(request):
+    """Bounded, single-intent multipart only; Django streams uploaded files.
+
+    No clear/remove flags, paths, company IDs or hidden form fields are accepted
+    as multipart controls. Original ModelForms validate the clinical file types.
+    Authentication and the write flag have already been checked by the boundary.
+    """
+    if request.content_type != "multipart/form-data":
+        raise APIError("multipart_required", "Seleccioná un archivo desde el formulario.", 415)
+    length = request.META.get("CONTENT_LENGTH", "")
+    if not isinstance(length, str) or not length.isascii() or not length.isdecimal() or len(length) > 10:
+        raise APIError("invalid_request", "No se pudo comprobar el tamaño del archivo.", 400)
+    if int(length) > 32 * 1024 * 1024:
+        raise APIError("request_too_large", "La carga supera el límite de la app. El archivo original se conserva.", 413)
+    post, files = request.POST, request.FILES
+    if set(post) != {"fields", "revision", "submission_key"} or any(len(post.getlist(key)) != 1 for key in post):
+        raise APIError("invalid_request", "Revisá los campos del formulario.", 400)
+    if len(files) > 2 or any(len(files.getlist(key)) != 1 for key in files):
+        raise APIError("invalid_request", "Seleccioná un solo archivo para este registro.", 400)
+    if len(post["fields"].encode("utf-8")) > 65536:
+        raise APIError("request_too_large", "El formulario es demasiado grande.", 413)
+    fields = json.loads(post["fields"], object_pairs_hook=_unique_pairs)
+    if not isinstance(fields, dict):
+        raise ValueError("Expected object")
+    return {"fields": fields, "revision": post["revision"], "submission_key": post["submission_key"]}, files
+
+
 @endpoint("POST", authenticated=False)
 @sensitive_variables()
 def login(request):
@@ -185,7 +243,8 @@ def bootstrap(request):
         "user": {"id": request.user.pk, "display_name": request.user.get_full_name() or request.user.username},
         "companies": companies,
         "capabilities": {**queries.capabilities(request.user, empresa),
-                         "clinical_record_read": history_reads.can_open(request), **_write_permissions(request)},
+                         "clinical_record_read": history_reads.can_open(request), **_write_permissions(request),
+                         **recipes.permissions(request), **documents.permissions(request)},
     }
 
 
@@ -201,9 +260,12 @@ def patients(request):
     can_edit = bool(getattr(settings, "CLINICA_NATIVE_WRITES_ENABLED", False)
                     and patient_writes.permissions(request)["patient_edit"])
     can_view_record = history_reads.can_open(request)
+    can_view_recipes, can_view_documents = recipes.can_open(request), documents.can_open(request)
     for item in result["data"]["items"]:
         item["can_edit"] = can_edit
         item["can_view_record"] = can_view_record
+        item["can_view_recipes"] = can_view_recipes
+        item["can_view_documents"] = can_view_documents
     return {"company": _company(request.empresa_erp), **result}
 
 
@@ -215,6 +277,8 @@ def patient(request, patient_id):
     result["data"]["can_edit"] = bool(getattr(settings, "CLINICA_NATIVE_WRITES_ENABLED", False)
                                            and patient_writes.permissions(request)["patient_edit"])
     result["data"]["can_view_record"] = history_reads.can_open(request)
+    result["data"]["can_view_recipes"] = recipes.can_open(request)
+    result["data"]["can_view_documents"] = documents.can_open(request)
     return {"company": _company(request.empresa_erp), **result}
 
 
@@ -315,3 +379,96 @@ def clinical_note_detail(request, patient_id, note_type, note_id):
                 "data": history_writes.submit(request, _write_payload(request), patient_id, note_type, note_id=note_id)}
     return {"company": _company(request.empresa_erp),
             "data": history_reads.detail(request, patient_id, note_type, note_id)}
+
+
+@endpoint(("GET", "POST"))
+def patient_recipes(request, patient_id):
+    if request.method == "POST":
+        return {"company": _company(request.empresa_erp), "data": recipes.submit(request, _write_payload(request), patient_id)}
+    return {"company": _company(request.empresa_erp), **recipes.list_recipes(request, patient_id, q=_query(request),
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))}
+
+
+@endpoint("GET", writing=True)
+def recipe_form(request, patient_id):
+    return {"company": _company(request.empresa_erp), "data": recipes.prepare(request, patient_id)}
+
+
+@endpoint("GET", writing=True)
+def recipe_options(request, patient_id):
+    return {"company": _company(request.empresa_erp), **recipes.options(request, patient_id,
+        request.GET.get("field", ""), q=_query(request), page=_int_parameter(request, "page", 1, 9999),
+        page_size=_int_parameter(request, "page_size", 25, 50))}
+
+
+@endpoint("GET", writing=True)
+def recipe_template(request, patient_id, template_id):
+    return {"company": _company(request.empresa_erp), **recipes.template_detail(request, patient_id, template_id)}
+
+
+@endpoint("GET")
+def recipe_detail(request, patient_id, recipe_id):
+    return {"company": _company(request.empresa_erp), **recipes.detail(request, patient_id, recipe_id)}
+
+
+@endpoint(("GET", "HEAD"), binary=True)
+def recipe_pdf(request, patient_id, recipe_id):
+    return recipes.pdf(request, patient_id, recipe_id)
+
+
+@endpoint("GET")
+def patient_documents(request, patient_id):
+    return {"company": _company(request.empresa_erp), **documents.listing(request, patient_id,
+        kind=request.GET.get("kind", "examen"), category=request.GET.get("category") or None, q=_query(request),
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))}
+
+
+@endpoint("GET", writing=True)
+def document_creation_catalog(request, patient_id):
+    return {"company": _company(request.empresa_erp), "data": documents.creation_catalog(request, patient_id)}
+
+
+@endpoint("GET", writing=True)
+def document_form(request, patient_id, kind):
+    return {"company": _company(request.empresa_erp), "data": documents.prepare(request, patient_id, kind,
+        category=request.GET.get("category") or None)}
+
+
+@endpoint("POST", writing=True)
+def document_create(request, patient_id, kind):
+    payload, files = _multipart_payload(request)
+    return {"company": _company(request.empresa_erp), "data": documents.submit(request, payload, files, patient_id, kind,
+        category=request.GET.get("category") or None)}
+
+
+@endpoint("GET")
+def document_detail(request, patient_id, kind, document_id):
+    return {"company": _company(request.empresa_erp), "data": documents.detail(request, patient_id, kind, document_id)}
+
+
+@endpoint(("GET", "HEAD"), binary=True)
+def document_file(request, patient_id, kind, document_id):
+    from clinica.mobile_annexes import respuesta_archivo_anexo_app
+    file = documents.file(request, patient_id, kind, document_id, part=request.GET.get("part", "archivo"))
+    response = respuesta_archivo_anexo_app(request, request.empresa_erp, file)
+    if response.status_code in (200, 206):
+        response["Content-Type"] = documents.native_mime_type(file.name)
+    return response
+
+
+@endpoint("GET")
+def clinical_manuals(request):
+    return {"company": _company(request.empresa_erp), **documents.manuals(request, q=_query(request),
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))}
+
+
+@endpoint("GET")
+def clinical_manual(request, manual_id):
+    return {"company": _company(request.empresa_erp), "data": documents.manual_detail(request, manual_id)}
+
+
+@endpoint(("GET", "HEAD"), binary=True)
+def clinical_manual_file(request, manual_id):
+    from clinica.mobile_annexes import respuesta_archivo_anexo_app
+    file = documents.manual_file(request, manual_id)
+    return respuesta_archivo_anexo_app(request, request.empresa_erp, file)

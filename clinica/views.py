@@ -5602,15 +5602,7 @@ def crear_receta_paciente(request, empresa_slug, paciente_id):
             form.add_error(None, error)
 
     if request.method == "POST" and formulario_valido and not errores_lineas:
-        with transaction.atomic():
-            receta = form.save(commit=False)
-            receta.empresa = empresa
-            receta.paciente = paciente
-            receta.creada_por = request.user
-            receta.save()
-            form.save_m2m()
-            if lineas:
-                _guardar_detalles_receta(receta, lineas)
+        receta = _guardar_receta_formulario(form, empresa, paciente, request.user, lineas)
         messages.success(request, "Receta médica creada correctamente.")
         return volver_receta_app(request, empresa, paciente, receta)
 
@@ -5638,6 +5630,20 @@ def crear_receta_paciente(request, empresa_slug, paciente_id):
         "recetas_avanzadas": avanzada,
         "can_view_recipe_manuals": _puede_consultar_manual_receta(request.user, empresa) if es_recetas_app(request, empresa) else False,
     })
+
+
+@transaction.atomic
+def _guardar_receta_formulario(form, empresa, paciente, usuario, lineas):
+    """The original recipe save, shared without changing browser behavior."""
+    receta = form.save(commit=False)
+    receta.empresa = empresa
+    receta.paciente = paciente
+    receta.creada_por = usuario
+    receta.save()
+    form.save_m2m()
+    if lineas:
+        _guardar_detalles_receta(receta, lineas)
+    return receta
 
 
 @login_required

@@ -1,0 +1,94 @@
+{
+  "stage": "native_recipes_and_clinical_documents",
+  "validated_on": "2026-12-11",
+  "base_commit": "79b941d7fa9e1a3bff799886521e02e7942c6a37",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "checks": {
+    "django_native_api_final": {"passed": 234, "failed": 0, "skipped": 0},
+    "new_cases_included_in_native_total": {"recipes": 18, "documents": 22, "transport": 9, "scoped_receipts": 2},
+    "django_original_mobile_web_regressions": {
+      "passed": 52, "failed": 0, "skipped": 0,
+      "modules": ["clinica.test_mobile_recipes", "clinica.test_mobile_annexes"],
+      "note": "Original web/PWA templates, parser/catalogue, storage/audit, permissions, PDF delegation, uploads and simulated sends. No real messages or outbound sockets."
+    },
+    "approved_device_policy_http_integration_final": {
+      "passed": 23, "failed": 0, "skipped": 0, "new_document_cases_included": 3,
+      "modules": ["device_integration_cases", "write_integration_cases", "history_integration_cases", "document_integration_cases"],
+      "note": "Real reviewed device policy in the isolated QA overlay, not an authentication mock; synthetic SQLite in memory, temporary MEDIA_ROOT and blocked outbound sockets. All final API sources copied while preserving unrelated Core/models. Recipe-PDF generation alone is simulated in this HTTP suite and verified independently below."
+    },
+    "original_recipe_pdf_renderer": {
+      "explicit_test_passed": 1, "companies_covered": 4, "generated_pdfs": 4, "pages_rendered_and_viewed": 4,
+      "source": "Unchanged _generar_receta_pdf_bytes and clinica/receta_imprimir.html, including original company stamps; synthetic patient/content clearly marked not valid for clinical use.",
+      "validation": "pypdf checked content; pdfinfo confirmed one letter page per company and no JavaScript; Poppler rendered each page and root inspected all four.",
+      "local_environment_issue": "The first explicit run crashed in the Windows native font library with the tool-default PATH. The identical case passed in a child process whose PATH contained only the installed GTK runtime, Windows and the existing venv. No project dependency, PDF source, global environment or server change was made.",
+      "reproduction": "Use the documented synthetic settings and NoNetworkRunner; on this Windows host, set child-process PATH to C:/Program Files/GTK3-Runtime Win64/bin;C:/Windows/System32;C:/Windows;F:/dvsolutions/venv/Scripts, then run python -m django test clinica_native_api.recipe_pdf_render_cases --settings=config.settings_native_api_test --noinput. CLINICA_NATIVE_RENDER_RECIPE_PDFS=1 optionally writes synthetic QA outputs under tmp/pdfs."
+    },
+    "django_system_check": "zero_issues",
+    "django_makemigrations_check": "no_changes_detected",
+    "flutter_test_final": {"passed": 171, "failed": 0},
+    "flutter_analyze": "passed_no_issues",
+    "new_flutter_cases_included": {"file_bridge": 12, "network_and_forms": 7, "device_interaction_lease": 4, "real_django_wire_contract": 4, "widgets": 9},
+    "synthetic_wire_fixture": "Four-company actual HTTP envelopes; gzip/base64 compression only. Exported grants/revisions replaced, with no token, password or device credential keys. No PDF/clinical production data.",
+    "responsive_rendering": {
+      "synthetic_pngs_generated": 176, "widths": [320, 390],
+      "matrix": "4 companies x2 widths x22 scenes: recipes/list/detail/create/manual medication/template confirmation, manual PDF screens, nine original attachment forms and upload controls. Renderer unmounts each previous form state before capturing the next.",
+      "root_sampled_visual_review": [
+        "320-hospital_mia-recipe-medications-synthetic.png",
+        "390-medical_spa-recipe-template-confirmation-synthetic.png",
+        "320-luque_aestetic-document-form-documento-incapacidad-synthetic.png",
+        "390-serviciosmedicos-document-upload-examen-synthetic.png",
+        "320-serviciosmedicos-manual-detail-synthetic.png"
+      ],
+      "note": "Synthetic Flutter rendering, no clinical POST or native OS picker/recipient during capture. Not physical-phone or pixel-identical PWA certification."
+    }
+  },
+  "verified_behaviors": [
+    "Same native theme/components for all four companies; patient recipe/document actions independent of ficha or history permission, and authorized More functions entries with native patient selection",
+    "Manual-only roles can open the original manual library without patient-directory permission; upload-only roles choose a form without querying earlier clinical records",
+    "Original recipe headers, manual/catalogue medicines and quantities/instructions/observations; no invented dose rules, stock mutation or parallel prescribing logic",
+    "Existing templates require explicit confirmation and append lines/text without replacing the current draft; selected active manuals stay scoped to their original company",
+    "Original recipe PDF and original permission to send/preview, not merely read; historical recipes are not edited or deleted",
+    "Four append-only attachment classes and six document categories reuse their original ModelForms, authorship, validation and audit; originals on device/server are not overwritten",
+    "Company/patient/professional/linked-record integrity, imported foreign/orphan relations, storage aliases, traversal and symlinks guarded without repair",
+    "Exact multipart controls, bounded fields/files, checksum inside keyed receipt only, changed-file replay conflict and rollback of both database/receipt plus proven new file cleanup",
+    "Anexo opening also requires canonical download permission; reading a manual does not enable its system-sharing action",
+    "Protected file bytes keep canonical scope, no-store/nosniff/sandbox headers, original Range/HEAD and no ambient cookie/CORS/public URL; native Office MIME added only to the native boundary",
+    "Native full-file requests require HTTP200, not a partial206 silently presented as a full document; bounded binary copies are cleared on error/stale scope",
+    "Explicit OS picker/view/share uses bytes only; no URL, bearer, original path, unrestricted storage permission or automatic patient send",
+    "At-most-two-minute interaction lease covers UI, preserves picker draft in RAM and revalidates all boolean capabilities/user/company before return; timeout/logout/revocation clears it",
+    "Monotonic interaction tickets prevent an old completion or cleanup from cancelling a new session's action; ordinary background handling remains protective",
+    "Word sharing is explicit, not an internal/browser viewer; share callbacks are not treated as delivery confirmation"
+  ],
+  "scope": {
+    "api_enabled_by_default": false, "native_writes_enabled_by_default": false,
+    "production_deployment_or_activation": false, "real_patient_account_or_permission_changes": false,
+    "real_patient_messages": false, "web_templates_or_interface_changed": false,
+    "billing_stock_or_financial_logic_changed": false, "models_or_migrations_changed": false,
+    "shared_backend_change": "Extracted exactly the original atomic recipe save/m2m/details block into _guardar_receta_formulario; existing web create view delegates to it. Original field/parser validation and redirects unchanged."
+  },
+  "platforms": {
+    "android_debug_build": {
+      "compiled": true, "variant": "debug/default-live-disabled",
+      "artifact_sha256": "a20b9ec37048228f489fc9a8df2e8bf3bdbf1fbc5596c090c6ef494c98bb4676",
+      "artifact_bytes": 185196782, "artifact_committed": false,
+      "physically_tested": false, "release_signed_or_distributed": false
+    },
+    "ios": "Native Swift bridge, PDFKit/image/video view, system picker/share and Xcode source registration implemented and statically reviewed. No Mac/Xcode compilation, signing, IPA/TestFlight or physical iPhone test; the user deferred the Mac step.",
+    "native_os_verification": "Dart channel/permission/lifecycle cases and Android SDK compilation do not certify actual picker, receiving apps, UIKit privacy cover or temporary-copy behavior on a phone."
+  },
+  "temporary_file_policy": {
+    "uploads": "Original selected files are read, never edited. Draft bytes remain in RAM, not preferences or a general clinical cache; source grants are not persisted.",
+    "view": "Random app-private, backup-excluded temporary copies, removed after the viewer closes or scope resets. iOS complete file protection; Android private cache and existing recents protection.",
+    "share": "User-initiated exports may remain briefly for delayed receiver reads, with bounded copies, two-minute timed cleanup and startup purge after process death. Android provider additionally rejects expired file access. Ordinary background clearing may preserve these exports only; logout/expiry/authorization changes revoke them. A receiving app's copy after an explicit export is outside this app's control."
+  },
+  "limitations": [
+    "This code is a native feature block, not the entire clinic app, an installed iPhone app or a production activation. Exact visual parity with the trained PWA still needs physical comparison.",
+    "Native upload limits are explicit transport safeguards:30MiB general/video,10MiB image,15MiB signed consent,32MiB multipart/read. Larger historical originals are preserved, not truncated; their metadata remains visible but this viewer cannot open them.",
+    "No historical prescription editor, manual administration, note/file deletion or replacement, new signature operation, implicit public link, email/WhatsApp Cloud send or generated incapacity-print PDF. Recorded incapacity fields and optional attached file are preserved/readable.",
+    "OS sharing may require the user to choose the destination/contact and complete sending there. No actual recipient interoperability or delivery was tested.",
+    "Receipts remain bounded to16 intents/15min per native session; no permanent duplicate guarantee after grant expiration or new login. SQLite does not certify PostgreSQL locking or every legacy-writer race.",
+    "Before actual activation, preserve the current server release/unpublished security dependencies and review HTTPS/perimeter limits plus redaction of PHI, queries, form bodies and credentials in proxy/APM logs.",
+    "The eight preexisting history-suite discrepancies documented in validation_records_report.json were not rerun or relabelled passing here; the52 recipe/anexo regression cases for this block passed."
+  ],
+  "counting_note": "Repeated runs, subsets and four-company loops are not additional distinct passing tests. Rendered scenes/PDF pages are reported separately from test cases."
+}

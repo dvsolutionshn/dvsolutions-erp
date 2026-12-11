@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'clinical_api.dart';
 import 'models.dart';
+import 'clinical_files.dart';
 import 'clinical_form_models.dart';
 
 /// Non-PHI reminder only. No payload, patient identifier or credential.
@@ -36,6 +37,126 @@ class ClinicalSessionController extends ChangeNotifier {
   ClinicalSaveWarning? saveWarning;
   ClinicalSaveWarning? _pendingSave;
   int _nextSaveIntent = 0;
+  Timer? _nativeFileTimer;
+  bool _nativeFileLease = false;
+  int _nativeFileEpoch = 0;
+  bool nativeFileCovered = false;
+  bool get nativeFileInteractionActive => _nativeFileLease;
+
+  /// The only bounded exception to draft discard: an explicit OS file action.
+  /// The native privacy cover remains active; access is checked before return.
+  Future<T?> runNativeFileInteraction<T>(Future<T?> Function() action) async {
+    if (!ready || _nativeFileLease) return null;
+    final scope = generation,
+        original = bootstrap!,
+        ticket = ++_nativeFileEpoch;
+    _nativeFileLease = true;
+    _nativeFileTimer = Timer(const Duration(minutes: 2), () {
+      if (ticket != _nativeFileEpoch) return;
+      _nativeFileLease = false;
+      nativeFileCovered = false;
+      _cancelNativeFileInteraction();
+      suspend();
+    });
+    T? value;
+    Object? actionError;
+    bool delivered = false;
+    try {
+      try {
+        value = await action();
+      } catch (error) {
+        actionError = error;
+      }
+      if (!ready ||
+          generation != scope ||
+          !_nativeFileLease ||
+          ticket != _nativeFileEpoch) {
+        return null;
+      }
+      nativeFileCovered = true;
+      notifyListeners();
+      final fresh = await api.bootstrap();
+      if (!ready ||
+          generation != scope ||
+          !_nativeFileLease ||
+          ticket != _nativeFileEpoch) {
+        return null;
+      }
+      if (_authorizationSignature(fresh) != _authorizationSignature(original)) {
+        invalidate(const ClinicalFailure('access_denied', status: 403));
+        return null;
+      }
+      bootstrap = fresh;
+      if (actionError != null) {
+        if (actionError is ClinicalFileFailure) throw actionError;
+        throw const ClinicalFileFailure('unavailable');
+      }
+      delivered = true;
+      return value;
+    } catch (error) {
+      if (error is ClinicalFileFailure) rethrow;
+      if (generation == scope && ready) {
+        invalidate(
+          error is ClinicalFailure
+              ? error
+              : const ClinicalFailure('network_unavailable'),
+        );
+      }
+      return null;
+    } finally {
+      if (!delivered && value is ClinicalPickedFile) {
+        value.bytes.fillRange(0, value.bytes.length, 0);
+      }
+      if (ticket == _nativeFileEpoch) {
+        _nativeFileTimer?.cancel();
+        _nativeFileLease = false;
+        nativeFileCovered = false;
+        if (!_disposed) notifyListeners();
+      }
+    }
+  }
+
+  void coverNativeFileInteraction() {
+    if (!_nativeFileLease) {
+      suspend();
+      return;
+    }
+    nativeFileCovered = true;
+    if (!_disposed) notifyListeners();
+  }
+
+  String _authorizationSignature(ClinicalBootstrap value) {
+    final c = value.capabilities;
+    final keys = c.authorizationFlags.keys.toList()..sort();
+    return [
+      value.userId,
+      value.userName,
+      value.company.slug,
+      c.patientsList,
+      c.patientDetail,
+      c.agendaRead,
+      c.patientCreate,
+      c.patientEdit,
+      c.agendaCreate,
+      c.agendaEdit,
+      c.clinicalRecordRead,
+      c.clinicalNoteCreate,
+      c.recipesRead,
+      c.recipeCreate,
+      c.documentsRead,
+      c.documentCreate,
+      c.manualsRead,
+      for (final key in keys) '$key=${c.authorizationFlags[key]}',
+    ].join('|');
+  }
+
+  void _cancelNativeFileInteraction({bool preserveExports = false}) {
+    _nativeFileEpoch++;
+    _nativeFileTimer?.cancel();
+    _nativeFileLease = false;
+    nativeFileCovered = false;
+    unawaited(ClinicalFiles.clear(preserveExports: preserveExports));
+  }
 
   int beginNativeSave(ClinicalFormResource resource, {int? intent}) {
     final key = intent ?? ++_nextSaveIntent;
@@ -133,6 +254,7 @@ class ClinicalSessionController extends ChangeNotifier {
   }
 
   void invalidate(ClinicalFailure? error) {
+    _cancelNativeFileInteraction();
     _interruptNativeSave();
     generation++;
     _expiry?.cancel();
@@ -157,6 +279,7 @@ class ClinicalSessionController extends ChangeNotifier {
   }
 
   void suspend() {
+    _cancelNativeFileInteraction(preserveExports: true);
     _interruptNativeSave();
     if (busy) {
       invalidate(const ClinicalFailure('cancelled'));
@@ -202,6 +325,7 @@ class ClinicalSessionController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _cancelNativeFileInteraction();
     _interruptNativeSave();
     _disposed = true;
     generation++;

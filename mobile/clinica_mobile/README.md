@@ -1,4 +1,4 @@
-# Cliente clínico nativo — pacientes, agenda y expediente
+# Cliente clínico nativo — pacientes, agenda, expediente y documentos
 
 Proyecto Flutter separado para iOS y Android. No contiene una WebView ni abre
 la PWA para sustituir pantallas. **No es todavía la aplicación clínica completa
@@ -12,11 +12,14 @@ ni una versión apta para uso con pacientes.**
   y citas mediante los mismos formularios y guardados Django, sujeto a permiso.
   También expediente por área, historia general de consulta y notas clínicas
   con registro/edición autorizados, sin borrado ni nueva operación de firma.
+  También recetas nuevas con medicamentos/plantillas originales, consulta de
+  recetas/PDF, anexos clínicos con altas de archivos y manuales autorizados.
 - Se conserva la paleta y el orden de accesos de la PWA como referencia. No se ha
   certificado paridad visual exacta: faltan pantallas, variantes, tipografía,
   logos y revisión comparativa con la doctora.
 - Los demás módulos muestran su estado pendiente. No emiten facturas, generan
-  enlaces, comparten documentos ni alteran existencias.
+  enlaces de pacientes ni alteran existencias. La compartición documental de este
+  bloque es una acción explícita del sistema operativo, no un envío automático.
 - El modo offline usa exclusivamente datos ficticios. El modo conectado nunca
   los usa como sustituto de una respuesta real o de un error del servidor.
 - El acceso real exige dos flags de build y la activación revisada de la API.
@@ -28,6 +31,8 @@ ni una versión apta para uso con pacientes.**
   mantienen sus defaults web; no se crearon modelos, migraciones, cuentas o permisos.
   Para notas se comparte la orquestación original de guardado mediante un helper
   extraído, sin cambiar las pantallas, campos o validadores de la web.
+  Recetas comparte igualmente el bloque original de guardado, sin nueva lógica
+  de medicamentos o stock. Los anexos se agregan: nunca reemplazan el historial.
 
 Empresas de referencia: `hospital_mia`, `medical_spa`, `luque_aestetic` y
 `serviciosmedicos`. El selector offline no equivale a una autorización. En modo
@@ -104,6 +109,9 @@ en un teléfono ni se distribuyó como sustituto de la app actual.
   Las pruebas nativas pasan; la batería ampliada conserva ocho fallos de pruebas
   clínicas anteriores, reproducidos también en el commit base y documentados sin
   alterar sus expectativas ni presentarlos como aprobados.
+- [Validación de recetas y documentos](docs/validation_documents_report.json):
+  permisos de lectura/registro/descarga, archivos originales, PDF y copias
+  temporales, reintentos y límites de plataforma. No es una activación productiva.
 
 `preview_navigation.dart` contiene únicamente una referencia offline del menú.
 Una prueba compara sus 33 entradas con el inventario para detectar omisiones;
@@ -123,8 +131,8 @@ sustituirla por un mock para habilitar una instalación. Ver el [README API](../
 La autenticación, revocación y almacenamiento protegido están implementados y
 probados con datos sintéticos. Faltan la validación física de Keychain/almacenamiento,
 la compilación iOS y las pruebas reales autorizadas. Archivos protegidos, otros
-flujos clínicos y demás módulos siguen pendientes. Fotos/adjuntos y edición de
-series tampoco forman parte de estos formularios; se conservan los datos existentes.
+flujos clínicos y demás módulos siguen pendientes. Las fotos de perfil y edición
+de series no forman parte de estos formularios; se conservan los datos existentes.
 No habilitar una distribución real sin
 revisar el logging del proxy: las búsquedas GET no deben registrar nombres de pacientes.
 
@@ -137,6 +145,19 @@ El orden de migración es acceso/empresa, pacientes y agenda; clínica y documen
 existentes; productos/inventario y operación; configuración autorizada. Se
 conservan los límites actuales: no crear cuentas, editar roles globales, ampliar
 contabilidad ni incorporar el borrado de nota clínica excluido por el usuario.
+
+Documentos: los formularios originales siguen siendo la autoridad. La app acepta
+hasta30MiB por archivo (10MiB imagen,15MiB consentimiento), con límites explícitos
+y lectura hasta32MiB; no recorta ni modifica archivos grandes existentes. Copias
+privadas para visor/compartición se purgan por plazo y en el próximo inicio si el
+OS terminó el proceso. Sólo la exportación que el usuario inició tiene una breve
+ventana de lectura del receptor; no se afirma entrega ni se controla la copia del
+destinatario. La selección/visor mantiene el borrador en RAM por una lease acotada
+de2min, con cobertura de privacidad y nueva autorización al regresar. Fuera de esa
+acción, segundo plano continúa descartando el trabajo sensible. Logout/cambio de
+empresa o autorización invalidada cancelan la lease y limpian las copias propias.
+Word se puede compartir con permiso, pero no tiene visor interno. La incapacidad
+sin adjunto conserva sus campos; su impresión generada queda fuera de este bloque.
 
 ## Despliegue
 

@@ -11,9 +11,13 @@ class FunctionsScreen extends StatefulWidget {
     super.key,
     required this.company,
     required this.onBack,
+    this.connected = false,
+    this.activeActions = const {},
   });
   final ClinicCompany company;
   final VoidCallback onBack;
+  final bool connected;
+  final Map<String, VoidCallback> activeActions;
 
   @override
   State<FunctionsScreen> createState() => _FunctionsScreenState();
@@ -50,9 +54,11 @@ class _FunctionsScreenState extends State<FunctionsScreen> {
       const SizedBox(height: 8),
       Text('Empresa activa · ${widget.company.name}'),
       const SizedBox(height: 8),
-      const Text(
-        'Referencia del menú actual, no conectada. El acceso real dependerá de los permisos de cada usuario. Las funciones pendientes no abren la web.',
-        style: TextStyle(color: ClinicColors.muted),
+      Text(
+        widget.connected
+            ? 'Las opciones disponibles respetan tus permisos. Los demás módulos mantienen su adaptación nativa pendiente.'
+            : 'Referencia del menú actual, no conectada. El acceso real dependerá de los permisos de cada usuario. Las funciones pendientes no abren la web.',
+        style: const TextStyle(color: ClinicColors.muted),
       ),
       const SizedBox(height: 22),
       LayoutBuilder(
@@ -98,7 +104,9 @@ class _FunctionsScreenState extends State<FunctionsScreen> {
             ),
             const SizedBox(height: 7),
             Text(
-              '${group.entries.length} funciones · pendientes',
+              widget.connected
+                  ? '${group.entries.where((entry) => widget.activeActions.containsKey(entry.id)).length} disponibles'
+                  : '${group.entries.length} funciones · pendientes',
               textAlign: TextAlign.center,
               style: const TextStyle(color: ClinicColors.muted, fontSize: 11),
             ),
@@ -115,34 +123,50 @@ class _FunctionsScreenState extends State<FunctionsScreen> {
         appBar: AppBar(title: Text(group.title)),
         body: ListView(
           children: [
-            const ListTile(
+            ListTile(
               title: Text(
-                'VISTA PREVIA · SIN CONEXIÓN',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                widget.connected
+                    ? 'FUNCIONES DE ESTA EMPRESA'
+                    : 'VISTA PREVIA · SIN CONEXIÓN',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               subtitle: Text(
-                'Este catálogo no representa permisos concedidos a tu cuenta.',
+                widget.connected
+                    ? 'Los accesos disponibles conservan las autorizaciones del sistema.'
+                    : 'Este catálogo no representa permisos concedidos a tu cuenta.',
               ),
             ),
             for (final entry in group.entries)
               ListTile(
                 key: ValueKey('function-${entry.id}'),
                 title: Text(entry.title),
-                subtitle: const Text('Pendiente de adaptación nativa'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (context) => Scaffold(
-                      body: SafeArea(
-                        child: PendingNativeScreen(
-                          title: entry.title,
-                          onBack: () => Navigator.pop(context),
-                        ),
-                      ),
-                    ),
-                  ),
+                subtitle: Text(
+                  widget.activeActions.containsKey(entry.id)
+                      ? 'Disponible según permisos'
+                      : widget.connected && _connectedEntries.contains(entry.id)
+                      ? 'No disponible para tu usuario'
+                      : 'Pendiente de adaptación nativa',
                 ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: widget.connected && _connectedEntries.contains(entry.id)
+                    ? widget.activeActions[entry.id]
+                    : widget.activeActions[entry.id] ??
+                          () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (context) => Scaffold(
+                                body: SafeArea(
+                                  child: PendingNativeScreen(
+                                    title: entry.title,
+                                    onBack: () => Navigator.pop(context),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
               ),
           ],
         ),
@@ -150,3 +174,11 @@ class _FunctionsScreenState extends State<FunctionsScreen> {
     ),
   );
 }
+
+const _connectedEntries = {
+  'recetas',
+  'anexos',
+  'manuales',
+  'expediente',
+  'registrar_historia',
+};

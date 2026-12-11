@@ -4,6 +4,7 @@ import 'clinical_api.dart';
 import 'clinical_form_models.dart';
 import 'clinical_state.dart';
 import 'models.dart';
+import 'clinical_files.dart';
 
 /// A single in-memory form intent. No drafts or mutation payloads are persisted.
 class ClinicalFormController extends ChangeNotifier {
@@ -12,6 +13,9 @@ class ClinicalFormController extends ChangeNotifier {
     this.resource, {
     this.id,
     this.noteScope,
+    this.patientId,
+    this.documentKind,
+    this.documentCategory,
   }) {
     _scope = session.generation;
     _sourceScope = session.sourceGeneration;
@@ -21,12 +25,16 @@ class ClinicalFormController extends ChangeNotifier {
   final ClinicalFormResource resource;
   final String? id;
   final ClinicalNoteScope? noteScope;
+  final String? patientId;
+  final String? documentKind;
+  final String? documentCategory;
   late final int _scope;
   late final int _sourceScope;
   int _request = 0;
   bool _disposed = false;
   ClinicalFormDefinition? definition;
   final values = <String, Object?>{};
+  final uploads = <String, ClinicalPickedFile>{};
   Map<String, List<String>> fieldErrors = const {};
   List<String> nonFieldErrors = const [];
   ClinicalFailure? failure;
@@ -65,10 +73,16 @@ class ClinicalFormController extends ChangeNotifier {
       ClinicalFormResource.note =>
         noteScope != null &&
             (id == null ? caps.clinicalNoteCreate : caps.clinicalRecordRead),
+      ClinicalFormResource.recipe => patientId != null && caps.recipeCreate,
+      ClinicalFormResource.document => patientId != null && caps.documentCreate,
     };
   }
 
   void _discard() {
+    for (final file in uploads.values) {
+      file.bytes.fillRange(0, file.bytes.length, 0);
+    }
+    uploads.clear();
     definition = null;
     failure = null;
     savedId = null;
@@ -111,6 +125,9 @@ class ClinicalFormController extends ChangeNotifier {
         resource,
         id: id,
         noteScope: noteScope,
+        patientId: patientId,
+        documentKind: documentKind,
+        documentCategory: documentCategory,
         date: resource == ClinicalFormResource.appointment && id == null
             ? clinicDate(session.selectedDate)
             : null,
@@ -119,6 +136,10 @@ class ClinicalFormController extends ChangeNotifier {
       definition = form;
       for (final field in form.fields) {
         if (!field.readOnly) values[field.name] = field.value;
+      }
+      if (form.recipe != null) {
+        values['medications'] = form.recipe!.medications;
+        values['manuales'] = form.recipe!.manualIds;
       }
       loading = false;
       notifyListeners();
@@ -136,7 +157,24 @@ class ClinicalFormController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void attachUpload(String name, ClinicalPickedFile? file) {
+    if (!editable || !definition!.uploads.any((item) => item.field == name)) {
+      file?.bytes.fillRange(0, file.bytes.length, 0);
+      return;
+    }
+    final old = uploads.remove(name);
+    old?.bytes.fillRange(0, old.bytes.length, 0);
+    if (file != null) uploads[name] = file;
+    fieldErrors = {...fieldErrors}..remove(name);
+    dirty = true;
+    notifyListeners();
+  }
+
   bool fieldEnabled(String name) {
+    if (definition?.recipe != null &&
+        {'medications', 'manuales'}.contains(name)) {
+      return true;
+    }
     final matches = definition?.fields.where((field) => field.name == name);
     if (matches == null || matches.isEmpty) return false;
     final field = matches.first, guard = matches.first.enabledIf;
@@ -162,6 +200,12 @@ class ClinicalFormController extends ChangeNotifier {
         key,
         value is ClinicalRelationOption
             ? value.id
+            : value is List<ClinicalMedicationLine>
+            ? List.unmodifiable(
+                value.map((line) => Map.unmodifiable(line.toJson())),
+              )
+            : key == 'manuales' && value is List<String>
+            ? List.unmodifiable(value.map(int.parse))
             : value is List<String>
             ? List<String>.unmodifiable(value)
             : value ?? '',
@@ -196,7 +240,7 @@ class ClinicalFormController extends ChangeNotifier {
     nonFieldErrors = const [];
     notifyListeners();
     try {
-      final result = await session.api.saveForm(form, _frozen!);
+      final result = await session.api.saveForm(form, _frozen!, files: uploads);
       if (!current || request != _request) return;
       session.finishNativeSave(_saveIntent!, confirmed: true);
       _discard();
@@ -246,6 +290,8 @@ class ClinicalFormController extends ChangeNotifier {
               .map((field) => field.name)
               .toSet() ??
           <String>{};
+      names.addAll(definition?.uploads.map((item) => item.field) ?? const []);
+      if (definition?.recipe != null) names.addAll({'medications', 'manuales'});
       fieldErrors = Map.unmodifiable(
         Map<String, List<String>>.fromEntries(
           safe.fieldErrors.entries.where((entry) => names.contains(entry.key)),

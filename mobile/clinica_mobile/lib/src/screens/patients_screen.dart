@@ -16,6 +16,10 @@ class PatientsScreen extends StatefulWidget {
     this.onCreatePatient,
     this.onEditPatient,
     this.onOpenRecord,
+    this.onOpenRecipes,
+    this.onOpenDocuments,
+    this.onChoosePatient,
+    this.canChoosePatient,
   });
   final ClinicSnapshot snapshot;
   final VoidCallback onBack;
@@ -26,6 +30,9 @@ class PatientsScreen extends StatefulWidget {
   final VoidCallback? onCreatePatient;
   final ValueChanged<PatientSummary>? onEditPatient;
   final ValueChanged<PatientSummary>? onOpenRecord;
+  final ValueChanged<PatientSummary>? onOpenRecipes, onOpenDocuments;
+  final ValueChanged<PatientSummary>? onChoosePatient;
+  final bool Function(PatientSummary)? canChoosePatient;
   @override
   State<PatientsScreen> createState() => _PatientsScreenState();
 }
@@ -160,35 +167,92 @@ class _PatientsScreenState extends State<PatientsScreen> {
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 subtitle: patient.code == null ? null : Text(patient.code!),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (!preview &&
-                        patient.canViewRecord &&
-                        widget.onOpenRecord != null)
-                      IconButton(
-                        key: ValueKey('open-patient-record-${patient.id}'),
-                        tooltip: 'Ver expediente clínico',
-                        onPressed: () => widget.onOpenRecord!(patient),
-                        icon: const Icon(Icons.folder_shared_outlined),
+                trailing: widget.onChoosePatient != null
+                    ? Icon(
+                        widget.canChoosePatient?.call(patient) == true
+                            ? Icons.chevron_right
+                            : Icons.lock_outline,
+                      )
+                    : !preview &&
+                          ((patient.canViewRecipes &&
+                                  widget.onOpenRecipes != null) ||
+                              (patient.canViewDocuments &&
+                                  widget.onOpenDocuments != null))
+                    ? PopupMenuButton<String>(
+                        key: ValueKey('patient-clinical-actions-${patient.id}'),
+                        tooltip: 'Acciones del paciente',
+                        onSelected: (value) {
+                          switch (value) {
+                            case 'recipes':
+                              widget.onOpenRecipes?.call(patient);
+                            case 'documents':
+                              widget.onOpenDocuments?.call(patient);
+                            case 'record':
+                              widget.onOpenRecord?.call(patient);
+                            case 'edit':
+                              widget.onEditPatient?.call(patient);
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          if (patient.canViewRecipes &&
+                              widget.onOpenRecipes != null)
+                            const PopupMenuItem(
+                              value: 'recipes',
+                              child: Text('Recetas'),
+                            ),
+                          if (patient.canViewDocuments &&
+                              widget.onOpenDocuments != null)
+                            const PopupMenuItem(
+                              value: 'documents',
+                              child: Text('Exámenes y documentos'),
+                            ),
+                          if (patient.canViewRecord &&
+                              widget.onOpenRecord != null)
+                            const PopupMenuItem(
+                              value: 'record',
+                              child: Text('Expediente clínico'),
+                            ),
+                          if (patient.canEdit && widget.onEditPatient != null)
+                            const PopupMenuItem(
+                              value: 'edit',
+                              child: Text('Editar paciente'),
+                            ),
+                        ],
+                      )
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!preview &&
+                              patient.canViewRecord &&
+                              widget.onOpenRecord != null)
+                            IconButton(
+                              key: ValueKey(
+                                'open-patient-record-${patient.id}',
+                              ),
+                              tooltip: 'Ver expediente clínico',
+                              onPressed: () => widget.onOpenRecord!(patient),
+                              icon: const Icon(Icons.folder_shared_outlined),
+                            ),
+                          if (!preview &&
+                              patient.canEdit &&
+                              widget.onEditPatient != null)
+                            IconButton(
+                              key: ValueKey('edit-patient-row-${patient.id}'),
+                              tooltip: 'Editar paciente',
+                              onPressed: () => widget.onEditPatient!(patient),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                          if (patient.canViewDetail &&
+                              (preview || widget.onOpenPatient != null))
+                            const Icon(Icons.chevron_right),
+                        ],
                       ),
-                    if (!preview &&
-                        patient.canEdit &&
-                        widget.onEditPatient != null)
-                      IconButton(
-                        key: ValueKey('edit-patient-row-${patient.id}'),
-                        tooltip: 'Editar paciente',
-                        onPressed: () => widget.onEditPatient!(patient),
-                        icon: const Icon(Icons.edit_outlined),
-                      ),
-                    if (patient.canViewDetail &&
-                        (preview || widget.onOpenPatient != null))
-                      const Icon(Icons.chevron_right),
-                  ],
-                ),
-                onTap:
-                    patient.canViewDetail &&
-                        (preview || widget.onOpenPatient != null)
+                onTap: widget.onChoosePatient != null
+                    ? widget.canChoosePatient?.call(patient) == true
+                          ? () => widget.onChoosePatient!(patient)
+                          : null
+                    : patient.canViewDetail &&
+                          (preview || widget.onOpenPatient != null)
                     ? () => _open(patient)
                     : !preview &&
                           patient.canViewRecord &&

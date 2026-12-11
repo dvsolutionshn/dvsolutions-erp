@@ -23,7 +23,7 @@ MAX_GRANTS = 16
 TTL_SECONDS = 900
 KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
 ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit",
-                     "history_note_create", "history_note_edit"})
+                     "history_note_create", "history_note_edit", "recipe_create", "document_create"})
 
 
 def fingerprint(parts):
@@ -58,6 +58,21 @@ def _store(row, data, native):
 def _scope(action, resource_id, scope=None):
     if action not in ACTIONS or (resource_id is not None and (isinstance(resource_id, bool) or not isinstance(resource_id, int) or resource_id <= 0)):
         raise APIError("invalid_request", "La operación no es válida.")
+    if action in {"recipe_create", "document_create"}:
+        expected = {"patient_id", "namespace"} if action == "recipe_create" else {"patient_id", "kind", "category"}
+        if (not isinstance(scope, dict) or set(scope) != expected
+                or isinstance(scope.get("patient_id"), bool) or not isinstance(scope.get("patient_id"), int)
+                or not 0 < scope["patient_id"] <= 2**63 - 1 or resource_id != scope["patient_id"]):
+            raise APIError("invalid_request", "El contexto clínico no es válido.")
+        if action == "recipe_create" and scope["namespace"] != "recipe":
+            raise APIError("invalid_request", "El contexto de la receta no es válido.")
+        if action == "document_create" and (
+                not isinstance(scope["kind"], str) or scope["kind"] not in {"examen", "evolucion", "consentimiento", "documento"}
+                or not isinstance(scope["category"], str) or len(scope["category"]) > 40
+                or (scope["kind"] != "documento" and scope["category"] != "")
+                or (scope["kind"] == "documento" and not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", scope["category"]))):
+            raise APIError("invalid_request", "La categoría del documento no es válida.")
+        return dict(scope)
     if action.startswith("history_note_"):
         if (not isinstance(scope, dict) or set(scope) != {"patient_id", "namespace", "note_type"}
                 or scope.get("namespace") != "specialty" or isinstance(scope.get("patient_id"), bool)

@@ -146,6 +146,34 @@ class SubmissionTests(TestCase):
             with self.subTest(scope=invalid), self.assertRaises(APIError):
                 mutations.issue(self.request, "history_note_create", 71, self.revision, scope=invalid)
 
+    def test_recipe_and_document_receipts_bind_all_scope_fields_before_replay(self):
+        cases = [("recipe_create", {"patient_id": 71, "namespace": "recipe"}, [{"patient_id": 72, "namespace": "recipe"}]),
+                 ("document_create", {"patient_id": 71, "kind": "documento", "category": "laboratorio"}, [
+                     {"patient_id": 72, "kind": "documento", "category": "laboratorio"},
+                     {"patient_id": 71, "kind": "documento", "category": "incapacidad"},
+                     {"patient_id": 71, "kind": "examen", "category": ""}])]
+        for action, scope, other_scopes in cases:
+            with self.subTest(action=action):
+                key = mutations.issue(self.request, action, 71, self.revision, scope=scope)
+                payload = {"fields": {"titulo": "Documento sintético"}, "revision": self.revision, "submission_key": key}
+                kwargs = dict(authorize=lambda: None, revision=lambda _: self.revision, save=lambda *_: 29)
+                self.assertTrue(mutations.execute(self.request, action, 71, payload, scope=scope, **kwargs)["saved"])
+                for other in other_scopes:
+                    with self.assertRaises(APIError) as error:
+                        mutations.execute(self.request, action, other["patient_id"], payload, scope=other, **kwargs)
+                    self.assertEqual(error.exception.code, "form_expired")
+        stored = str(Session.objects.get(pk=self.session.session_key).get_decoded()[mutations.SESSION_KEY])
+        self.assertNotIn("Documento sintético", stored)
+
+    def test_document_grants_reject_private_metadata_unknown_context_or_traversal(self):
+        scope = {"patient_id": 71, "kind": "examen", "category": ""}
+        invalid = [None, {**scope, "kind": ["examen"]}, {**scope, "category": "unexpected"},
+                   {**scope, "patient_id": True}, {**scope, "patient_id": 72},
+                   {**scope, "kind": "documento", "category": "../private"}, {**scope, "file_path": "never-stored"}]
+        for context in invalid:
+            with self.subTest(scope=context), self.assertRaises(APIError):
+                mutations.issue(self.request, "document_create", 71, self.revision, scope=context)
+
 
 class NativeFormTests(SimpleTestCase):
     class ExampleForm(forms.Form):

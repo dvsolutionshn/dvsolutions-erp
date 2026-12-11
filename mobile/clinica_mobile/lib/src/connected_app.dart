@@ -11,8 +11,10 @@ import 'screens/agenda_screen.dart';
 import 'screens/clinical_login_screen.dart';
 import 'screens/clinical_form_screen.dart';
 import 'screens/clinical_record_screen.dart';
+import 'screens/clinical_documents_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/patients_screen.dart';
+import 'screens/functions_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -28,6 +30,7 @@ class ClinicalConnectedEntry extends StatefulWidget {
 class _ClinicalConnectedEntryState extends State<ClinicalConnectedEntry>
     with WidgetsBindingObserver {
   late int _generation;
+  OverlayEntry? _nativeFileCover;
 
   @override
   void initState() {
@@ -38,6 +41,37 @@ class _ClinicalConnectedEntryState extends State<ClinicalConnectedEntry>
   }
 
   void _sessionChanged() {
+    if (widget.session.nativeFileCovered && _nativeFileCover == null) {
+      _nativeFileCover = OverlayEntry(
+        builder: (context) => const Positioned.fill(
+          child: BlockSemantics(
+            child: Material(
+              key: Key('native-file-privacy-cover'),
+              color: ClinicColors.background,
+              child: AbsorbPointer(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.lock_outline, size: 38),
+                      SizedBox(height: 16),
+                      Text('Verificando acceso al archivo…'),
+                      SizedBox(height: 16),
+                      CircularProgressIndicator(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Navigator.of(context).overlay?.insert(_nativeFileCover!);
+    } else if (!widget.session.nativeFileCovered && _nativeFileCover != null) {
+      _nativeFileCover!.remove();
+      _nativeFileCover!.dispose();
+      _nativeFileCover = null;
+    }
     if (_generation == widget.session.generation) return;
     _generation = widget.session.generation;
     // Details also hide synchronously through their own session listener.
@@ -52,7 +86,7 @@ class _ClinicalConnectedEntryState extends State<ClinicalConnectedEntry>
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
-      widget.session.suspend();
+      widget.session.coverNativeFileInteraction();
     } else if (state == AppLifecycleState.resumed && widget.session.suspended) {
       unawaited(widget.session.refreshAuthorization());
     }
@@ -60,6 +94,9 @@ class _ClinicalConnectedEntryState extends State<ClinicalConnectedEntry>
 
   @override
   void dispose() {
+    _nativeFileCover?.remove();
+    _nativeFileCover?.dispose();
+    _nativeFileCover = null;
     WidgetsBinding.instance.removeObserver(this);
     widget.session.removeListener(_sessionChanged);
     super.dispose();
@@ -70,7 +107,7 @@ class _ClinicalConnectedEntryState extends State<ClinicalConnectedEntry>
     animation: widget.session,
     builder: (context, _) {
       final session = widget.session;
-      if (session.suspended) {
+      if (session.suspended || session.nativeFileCovered) {
         return const Scaffold(
           body: SafeArea(
             child: Center(
@@ -165,6 +202,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
   }
 
   void _open(ClinicSection section) {
+    if (!mounted || !_session.ready) return;
     _session.selectedSection = section;
     setState(() => _section = section);
   }
@@ -226,6 +264,38 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       load: () => _session.api.patientDetail(id),
       builder: (context, values) => _PatientDetails(
         values: values,
+        onRecipes:
+            values['can_view_recipes'] == true &&
+                (_session.bootstrap!.capabilities.recipesRead ||
+                    _session.bootstrap!.capabilities.recipeCreate)
+            ? () {
+                Navigator.pop(context);
+                unawaited(
+                  showClinicalDocuments(
+                    this.context,
+                    session: _session,
+                    patientId: id,
+                    section: ClinicalDocumentsSection.recipes,
+                  ),
+                );
+              }
+            : null,
+        onDocuments:
+            values['can_view_documents'] == true &&
+                (_session.bootstrap!.capabilities.documentsRead ||
+                    _session.bootstrap!.capabilities.documentCreate)
+            ? () {
+                Navigator.pop(context);
+                unawaited(
+                  showClinicalDocuments(
+                    this.context,
+                    session: _session,
+                    patientId: id,
+                    section: ClinicalDocumentsSection.documents,
+                  ),
+                );
+              }
+            : null,
         onRecord:
             values['can_view_record'] == true &&
                 _session.bootstrap!.capabilities.clinicalRecordRead
@@ -266,6 +336,28 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
               }
             : null,
       ),
+    );
+  }
+
+  Future<void> _chooseDocuments(ClinicalDocumentsSection section) async {
+    if (!mounted || !_session.ready) return;
+    final scope = _session.generation;
+    final id = await chooseClinicalDocumentPatient(
+      context,
+      session: _session,
+      section: section,
+    );
+    if (!mounted ||
+        !_session.ready ||
+        scope != _session.generation ||
+        id == null) {
+      return;
+    }
+    await showClinicalDocuments(
+      context,
+      session: _session,
+      patientId: id,
+      section: section,
     );
   }
 
@@ -366,6 +458,27 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                   );
                 }
               : null,
+          onOpenRecipes: capabilities.recipesRead || capabilities.recipeCreate
+              ? (patient) => unawaited(
+                  showClinicalDocuments(
+                    context,
+                    session: _session,
+                    patientId: patient.id,
+                    section: ClinicalDocumentsSection.recipes,
+                  ),
+                )
+              : null,
+          onOpenDocuments:
+              capabilities.documentsRead || capabilities.documentCreate
+              ? (patient) => unawaited(
+                  showClinicalDocuments(
+                    context,
+                    session: _session,
+                    patientId: patient.id,
+                    section: ClinicalDocumentsSection.documents,
+                  ),
+                )
+              : null,
         ),
         ClinicSection.agenda when capabilities.agendaRead => AgendaScreen(
           snapshot: snapshot,
@@ -384,6 +497,35 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           onCreateAppointment: capabilities.agendaCreate
               ? () => _edit(ClinicalFormResource.appointment)
               : null,
+        ),
+        ClinicSection.functions => FunctionsScreen(
+          company: bootstrap.company,
+          connected: true,
+          onBack: () => _open(ClinicSection.home),
+          activeActions: {
+            if (capabilities.patientsList &&
+                (capabilities.recipesRead || capabilities.recipeCreate))
+              'recetas': () =>
+                  unawaited(_chooseDocuments(ClinicalDocumentsSection.recipes)),
+            if (capabilities.patientsList &&
+                (capabilities.documentsRead || capabilities.documentCreate))
+              'anexos': () => unawaited(
+                _chooseDocuments(ClinicalDocumentsSection.documents),
+              ),
+            if (capabilities.manualsRead)
+              'manuales': () => unawaited(
+                showClinicalDocuments(
+                  context,
+                  session: _session,
+                  patientId: '',
+                  section: ClinicalDocumentsSection.manuals,
+                ),
+              ),
+            if (capabilities.patientsList && capabilities.clinicalRecordRead)
+              'expediente': () => _open(ClinicSection.patients),
+            if (capabilities.patientsList && capabilities.clinicalNoteCreate)
+              'registrar_historia': () => _open(ClinicSection.patients),
+          },
         ),
         _ => _NativePending(
           title: _section.title,
@@ -723,10 +865,17 @@ class _ScopedDetailState<T> extends State<_ScopedDetail<T>> {
 }
 
 class _PatientDetails extends StatelessWidget {
-  const _PatientDetails({required this.values, this.onEdit, this.onRecord});
+  const _PatientDetails({
+    required this.values,
+    this.onEdit,
+    this.onRecord,
+    this.onRecipes,
+    this.onDocuments,
+  });
   final Map<String, dynamic> values;
   final VoidCallback? onEdit;
   final VoidCallback? onRecord;
+  final VoidCallback? onRecipes, onDocuments;
   @override
   Widget build(BuildContext context) => FractionallySizedBox(
     heightFactor: .85,
@@ -779,6 +928,24 @@ class _PatientDetails extends StatelessWidget {
           style: const TextStyle(color: ClinicColors.muted, height: 1.5),
         ),
         const SizedBox(height: 22),
+        if (onRecipes != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: FilledButton.icon(
+              onPressed: onRecipes,
+              icon: const Icon(Icons.medication_outlined),
+              label: const Text('Recetas'),
+            ),
+          ),
+        if (onDocuments != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: FilledButton.icon(
+              onPressed: onDocuments,
+              icon: const Icon(Icons.description_outlined),
+              label: const Text('Exámenes y documentos'),
+            ),
+          ),
         if (onRecord != null) ...[
           FilledButton.icon(
             key: const Key('open-native-record'),

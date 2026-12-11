@@ -6,7 +6,8 @@ PWA y Onix conservan sus implementaciones. El registro de URL y la bandera son
 aditivos; `CLINICA_NATIVE_API_ENABLED` permanece desactivada por defecto.
 
 Contrato implementado: [api_v1_contract.json](../mobile/clinica_mobile/docs/api_v1_contract.json).
-Incluye login/logout exclusivos del cliente nativo, bootstrap, pacientes y citas.
+Incluye login/logout exclusivos del cliente nativo, bootstrap, pacientes, citas,
+expediente, recetas y documentos clínicos.
 Crear/editar pacientes y citas exige además `CLINICA_NATIVE_WRITES_ENABLED`,
 también desactivada por defecto. Publicar código no activa ninguna escritura.
 
@@ -43,12 +44,43 @@ de este bloque; sus textos genéricos existentes no se convierten en un editor J
 
 ## Formularios y guardado
 
+Las recetas nativas consultan el historial y registran recetas nuevas con el
+formulario, parser de medicamentos, catálogo compartido y guardado originales.
+Las plantillas se aplican expresamente sin reemplazar lo ya escrito. PDF y
+compartición usan el permiso original de enviar recetas; el PDF conserva el
+generador/template actual. No se añade edición de recetas históricas ni envíos
+automáticos por WhatsApp/correo.
+
+Los anexos son altas adicionales: exámenes, evolución foto/video, consentimientos
+y seis categorías documentales, incluida incapacidad. No reemplazan ni borran
+archivos anteriores. Un usuario de sólo subida obtiene un catálogo de formularios
+sin consultar registros previos. Apertura de anexos exige también el permiso
+canónico de descarga; ver manuales no concede compartirlos. Los medios nunca
+se publican como URLs ni se abren mediante cookies del navegador.
+
+El transporte nativo limita cada archivo a30MiB (imagen10MiB, consentimiento15MiB)
+y el multipart a32MiB. Los formularios originales validan además sus tipos/tamaños.
+Lectura hasta32MiB: los archivos existentes mayores se conservan íntegros. Las
+huellas de binarios participan sólo en el HMAC del recibo; no se guardan en sesión
+binarios ni hashes clínicos sin clave. Las cargas sólo escriben nombres UUID
+nuevos en FileSystemStorage sin overwrite; un fallo revierte el registro y limpia
+únicamente archivos nuevos confirmados sin referencias. Otros storages bloquean
+la subida, no se sustituyen por un backend permisivo.
+
+Abrir/compartir usa un puente nativo de bytes, nunca URL/bearer, con copias
+temporales privadas, no respaldables y de nombre aleatorio. La compartición
+explícita conserva una ventana acotada para que el receptor lea; no se interpreta
+el cierre del selector como entrega al paciente. Se limpia al vencer y en el
+próximo inicio si el proceso fue terminado; logout/revocación limpian sin esa
+excepción. Word admite compartir, no un visor interno. Firma/compilación iOS y
+la interoperabilidad real con apps receptoras siguen requiriendo prueba física.
+
 Los esquemas nativos leen los mismos formularios Django: paciente corto (23
 campos visibles y cuatro secciones) y `CitaClienteForm`. No se crea un catálogo
 de validaciones en Dart. Los helpers actuales conservan numeración, sincronización
 de pacientes/clientes entre las cuatro clínicas, sincronización de citas y auditoría.
 Los campos clínicos/históricos fuera del formulario corto no se exponen al editor.
-Fotos, adjuntos y edición de series quedan pendientes; no se borran al editar.
+Fotos de perfil y edición de series quedan pendientes; no se borran al editar.
 
 Dos hooks internos opcionales en CRM mantienen los valores predeterminados de
 la web: la app omite la inicialización de catálogos al preparar el formulario y
@@ -97,7 +129,7 @@ python -m django check --settings=config.settings_native_api_test
 Esta configuración usa SQLite **en memoria**, correo en memoria y un runner que
 bloquea sockets salientes. No cargar el archivo de entorno del servidor para estas
 pruebas. `device_integration_cases`, `write_integration_cases` y
-`history_integration_cases` no se descubren automáticamente: sólo se ejecutan
+`history_integration_cases` y `document_integration_cases` no se descubren automáticamente: sólo se ejecutan
 en un checkout QA que incorpore los cuatro modelos de seguridad y los helpers
 aprobados, con una base sintética. No ejecutar esa suite en la base productiva.
 

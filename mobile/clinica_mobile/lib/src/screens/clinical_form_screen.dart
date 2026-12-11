@@ -8,6 +8,7 @@ import '../clinical_state.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'clinical_form_extras.dart';
 
 Future<String?> showClinicalForm(
   BuildContext context, {
@@ -15,6 +16,9 @@ Future<String?> showClinicalForm(
   required ClinicalFormResource resource,
   String? id,
   ClinicalNoteScope? noteScope,
+  String? patientId,
+  String? documentKind,
+  String? documentCategory,
 }) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
@@ -26,6 +30,9 @@ Future<String?> showClinicalForm(
     resource: resource,
     id: id,
     noteScope: noteScope,
+    patientId: patientId,
+    documentKind: documentKind,
+    documentCategory: documentCategory,
   ),
 );
 
@@ -36,11 +43,15 @@ class ClinicalFormScreen extends StatefulWidget {
     required this.resource,
     this.id,
     this.noteScope,
+    this.patientId,
+    this.documentKind,
+    this.documentCategory,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
   final String? id;
   final ClinicalNoteScope? noteScope;
+  final String? patientId, documentKind, documentCategory;
   @override
   State<ClinicalFormScreen> createState() => _ClinicalFormScreenState();
 }
@@ -64,6 +75,9 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       widget.resource,
       id: widget.id,
       noteScope: widget.noteScope,
+      patientId: widget.patientId,
+      documentKind: widget.documentKind,
+      documentCategory: widget.documentCategory,
     )..addListener(_changed);
     unawaited(_state.load());
   }
@@ -105,6 +119,15 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
             );
           }
         }
+      }
+    }
+    for (final entry in _text.entries) {
+      final value = _state.values[entry.key];
+      if (value is String && entry.value.text != value) {
+        entry.value.value = TextEditingValue(
+          text: value,
+          selection: TextSelection.collapsed(offset: value.length),
+        );
       }
     }
     if (_state.savedId != null && !_savedHandled) {
@@ -426,10 +449,20 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                               ),
                             ),
                           ],
+                          if (_state.definition!.recipe != null) ...[
+                            const SizedBox(height: 14),
+                            ClinicalRecipeFields(controller: _state),
+                          ],
+                          if (_state.definition!.uploads.isNotEmpty) ...[
+                            const SizedBox(height: 14),
+                            ClinicalUploadFields(controller: _state),
+                          ],
                           const SizedBox(height: 18),
-                          const Text(
-                            'Los datos sin guardar se descartan al cerrar sesión o pasar la app a segundo plano. Fotos, adjuntos y opciones avanzadas que no aparecen aquí se conservan; todavía no se editan desde esta pantalla.',
-                            style: TextStyle(
+                          Text(
+                            widget.resource == ClinicalFormResource.document
+                                ? 'Los datos sin guardar se descartan al cerrar sesión o pasar a segundo plano, salvo durante el selector de archivos iniciado aquí (hasta 2 minutos). El acceso se verifica al volver y el archivo original no se cambia.'
+                                : 'Los datos sin guardar se descartan al cerrar sesión o pasar la app a segundo plano. Fotos, adjuntos y opciones avanzadas que no aparecen aquí se conservan; todavía no se editan desde esta pantalla.',
+                            style: const TextStyle(
                               color: ClinicColors.muted,
                               fontSize: 12,
                               height: 1.5,
@@ -508,6 +541,11 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   }
 
   Widget _field(ClinicalFormField field) {
+    if (_state.definition!.uploads.any(
+      (upload) => upload.field == field.name,
+    )) {
+      return const SizedBox.shrink();
+    }
     final value = _state.values[field.name],
         errors = _state.fieldErrors[field.name]?.join('\n');
     final enabled = _state.editable && _state.fieldEnabled(field.name);

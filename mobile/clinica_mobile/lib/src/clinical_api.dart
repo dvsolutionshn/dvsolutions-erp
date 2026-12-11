@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,10 @@ import 'package:http/http.dart' as http;
 import 'models.dart';
 import 'clinical_form_models.dart';
 import 'clinical_record_models.dart';
+import 'clinical_document_models.dart';
+import 'clinical_files.dart';
+
+part 'clinical_documents_api.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {
@@ -103,6 +108,12 @@ class ClinicalFailure implements Exception {
     'invalid_request' => 'Revisá los datos de la consulta.',
     'validation_error' => 'Revisá los campos marcados. Los datos ingresados se conservan mientras corregís el formulario.',
     'note_locked' => 'Esta nota está finalizada o bloqueada. Cerrá el formulario y consultá el registro; no se modificó su contenido.',
+    'file_too_large' ||
+    'document_too_large' ||
+    'upload_too_large' ||
+    'request_too_large' => 'El archivo o formulario supera el límite de esta pantalla. El original se conserva completo.',
+    'storage_unavailable' =>
+      'La carga segura no está disponible. No se modificó el archivo original.',
     'revision_conflict' ||
     'form_expired' ||
     'form_grant_invalid' ||
@@ -132,11 +143,22 @@ class ClinicalValidationFailure extends ClinicalFailure {
 }
 
 class ClinicalRequest {
-  const ClinicalRequest(this.method, this.uri, this.headers, this.body);
+  const ClinicalRequest(
+    this.method,
+    this.uri,
+    this.headers,
+    this.body, {
+    this.binaryBody,
+    this.maximumResponseBytes = 1024 * 1024,
+    this.timeout = const Duration(seconds: 15),
+  });
   final String method;
   final Uri uri;
   final Map<String, String> headers;
   final String? body;
+  final Uint8List? binaryBody;
+  final int maximumResponseBytes;
+  final Duration timeout;
   // Intentionally no body/header/URL toString implementation.
 }
 
@@ -165,21 +187,33 @@ class HttpClinicalTransport implements ClinicalTransport {
         final outgoing = http.Request(request.method, request.uri)
           ..followRedirects = false
           ..headers.addAll(request.headers);
-        if (request.body != null) outgoing.body = request.body!;
+        if (request.binaryBody != null) {
+          outgoing.bodyBytes = request.binaryBody!;
+        } else if (request.body != null) {
+          outgoing.body = request.body!;
+        }
         final incoming = await client.send(outgoing);
         if (incoming.contentLength != null &&
-            incoming.contentLength! > maximumBytes) {
-          throw const ClinicalFailure('invalid_response');
+            incoming.contentLength! > request.maximumResponseBytes) {
+          throw ClinicalFailure(
+            request.maximumResponseBytes > maximumBytes
+                ? 'file_too_large'
+                : 'invalid_response',
+          );
         }
         final bytes = <int>[];
         await for (final chunk in incoming.stream) {
-          if (bytes.length + chunk.length > maximumBytes) {
-            throw const ClinicalFailure('invalid_response');
+          if (bytes.length + chunk.length > request.maximumResponseBytes) {
+            throw ClinicalFailure(
+              request.maximumResponseBytes > maximumBytes
+                  ? 'file_too_large'
+                  : 'invalid_response',
+            );
           }
           bytes.addAll(chunk);
         }
         return ClinicalResponse(incoming.statusCode, incoming.headers, bytes);
-      })().timeout(const Duration(seconds: 15));
+      })().timeout(request.timeout);
     } on ClinicalFailure {
       rethrow;
     } catch (_) {
@@ -255,6 +289,12 @@ class ClinicalCapabilities {
     this.agendaEdit = false,
     this.clinicalRecordRead = false,
     this.clinicalNoteCreate = false,
+    this.recipesRead = false,
+    this.recipeCreate = false,
+    this.documentsRead = false,
+    this.documentCreate = false,
+    this.manualsRead = false,
+    this.authorizationFlags = const {},
   });
   final bool patientsList;
   final bool patientDetail;
@@ -265,6 +305,12 @@ class ClinicalCapabilities {
   final bool agendaEdit;
   final bool clinicalRecordRead;
   final bool clinicalNoteCreate;
+  final bool recipesRead;
+  final bool recipeCreate;
+  final bool documentsRead;
+  final bool documentCreate;
+  final bool manualsRead;
+  final Map<String, bool> authorizationFlags;
 }
 
 class ClinicalBootstrap {
@@ -273,11 +319,13 @@ class ClinicalBootstrap {
     required this.userName,
     required this.companies,
     required this.capabilities,
+    this.userId,
   });
   final ClinicCompany company;
   final String userName;
   final List<ClinicCompany> companies;
   final ClinicalCapabilities capabilities;
+  final String? userId;
 }
 
 class ClinicalPage<T> {
@@ -473,6 +521,7 @@ class ClinicalApiClient {
     return ClinicalBootstrap(
       company: _company(json['company']),
       userName: _userName(json),
+      userId: _id(_object(json['user'])),
       companies: _companies(json, scope.company.slug),
       capabilities: ClinicalCapabilities(
         patientsList: _capability(caps, 'patients_list'),
@@ -484,6 +533,17 @@ class ClinicalApiClient {
         agendaEdit: _capability(caps, 'agenda_edit'),
         clinicalRecordRead: _capability(caps, 'clinical_record_read'),
         clinicalNoteCreate: _capability(caps, 'clinical_note_create'),
+        recipesRead: _capability(caps, 'recipes_read'),
+        recipeCreate: _capability(caps, 'recipe_create'),
+        documentsRead: _capability(caps, 'clinical_documents_read'),
+        documentCreate: _capability(caps, 'clinical_documents_create'),
+        manualsRead: _capability(caps, 'clinical_manuals_read'),
+        authorizationFlags: Map.unmodifiable(
+          caps.map((key, value) {
+            if (value is! bool) throw const ClinicalFailure('invalid_response');
+            return MapEntry(key, value);
+          }),
+        ),
       ),
     );
   }
@@ -510,6 +570,8 @@ class ClinicalApiClient {
         canViewDetail: _boolean(item, 'can_view_detail'),
         canEdit: _capability(item, 'can_edit'),
         canViewRecord: _capability(item, 'can_view_record'),
+        canViewRecipes: _capability(item, 'can_view_recipes'),
+        canViewDocuments: _capability(item, 'can_view_documents'),
       ),
     );
     if (parsed.page != page || parsed.pageSize != pageSize) {
@@ -543,17 +605,26 @@ class ClinicalApiClient {
       'address',
       'can_edit',
       'can_view_record',
+      'can_view_recipes',
+      'can_view_documents',
     };
     final projected = <String, dynamic>{};
     for (final entry in data.entries) {
       if (fields.contains(entry.key)) {
-        if ({'can_edit', 'can_view_record'}.contains(entry.key) &&
+        if ({
+              'can_edit',
+              'can_view_record',
+              'can_view_recipes',
+              'can_view_documents',
+            }.contains(entry.key) &&
             entry.value is! bool) {
           throw const ClinicalFailure('invalid_response');
         }
         if (entry.key != 'id' &&
             entry.key != 'can_edit' &&
             entry.key != 'can_view_record' &&
+            entry.key != 'can_view_recipes' &&
+            entry.key != 'can_view_documents' &&
             entry.value != null &&
             entry.value is! String) {
           throw const ClinicalFailure('invalid_response');
@@ -768,22 +839,28 @@ class ClinicalApiClient {
     String? id,
     String? date,
     ClinicalNoteScope? noteScope,
+    String? patientId,
+    String? documentKind,
+    String? documentCategory,
   }) async {
     final scope = _active();
     if (id != null) _validateId(id);
     if (date != null) _day(date);
     final json = await _request(
       'GET',
-      '${_formResourcePath(resource, id: id, noteScope: noteScope)}form/',
+      '${_formResourcePath(resource, id: id, noteScope: noteScope, patientId: patientId, documentKind: documentKind)}form/',
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
-      query: date == null ? const {} : {'date': date},
+      query: {'date': ?date, 'category': ?documentCategory},
     );
     return _clinicalForm(
       _object(json['data']),
       resource,
       id,
       noteScope: noteScope,
+      patientId: patientId,
+      documentKind: documentKind,
+      documentCategory: documentCategory,
     );
   }
 
@@ -827,14 +904,18 @@ class ClinicalApiClient {
 
   Future<String> saveForm(
     ClinicalFormDefinition form,
-    Map<String, Object?> fields,
-  ) async {
+    Map<String, Object?> fields, {
+    Map<String, ClinicalPickedFile> files = const {},
+  }) async {
     final scope = _active();
     if (form.id != null) _validateId(form.id!);
     final permitted = form.fields
         .where((field) => !field.readOnly)
         .map((field) => field.name)
         .toSet();
+    if (form.resource == ClinicalFormResource.recipe) {
+      permitted.addAll({'medications', 'manuales'});
+    }
     if (fields.keys.any((key) => !permitted.contains(key))) {
       throw const ClinicalFailure('invalid_request');
     }
@@ -846,19 +927,40 @@ class ClinicalApiClient {
     if (utf8.encode(jsonEncode(body)).length > 64 * 1024) {
       throw const ClinicalFailure('invalid_request');
     }
-    final json = await _request(
-      'POST',
-      _formResourcePath(form.resource, id: form.id, noteScope: form.noteScope),
-      headers: _headers(scope),
-      expectedCompany: scope.company.slug,
-      body: body,
-    );
-    final data = _object(json['data']);
-    final id = _id(data);
-    if (data['saved'] != true || (form.id != null && id != form.id)) {
-      throw const ClinicalFailure('invalid_response');
+    final multipart = form.resource == ClinicalFormResource.document
+        ? _documentMultipart(form, fields, files)
+        : null;
+    try {
+      final json = await _request(
+        'POST',
+        _formResourcePath(
+          form.resource,
+          id: form.id,
+          noteScope: form.noteScope,
+          patientId: form.patientId,
+          documentKind: form.documentKind,
+        ),
+        query: {
+          if (form.documentCategory != null) 'category': form.documentCategory!,
+        },
+        headers: {
+          ..._headers(scope),
+          if (multipart != null)
+            'Content-Type': 'multipart/form-data; boundary=${multipart.$1}',
+        },
+        expectedCompany: scope.company.slug,
+        body: multipart == null ? body : null,
+        binaryBody: multipart?.$2,
+      );
+      final data = _object(json['data']);
+      final id = _id(data);
+      if (data['saved'] != true || (form.id != null && id != form.id)) {
+        throw const ClinicalFailure('invalid_response');
+      }
+      return id;
+    } finally {
+      multipart?.$2.fillRange(0, multipart.$2.length, 0);
     }
-    return id;
   }
 
   ClinicalLoginGrant _active() {
@@ -890,22 +992,37 @@ class ClinicalApiClient {
     Map<String, dynamic>? body,
     Map<String, String> query = const {},
     String? expectedCompany,
+    Uint8List? binaryBody,
   }) async {
     final uri = config.endpoint(path, query);
     ClinicalResponse response;
     try {
       response = await transport.send(
-        ClinicalRequest(method, uri, {
-          'Accept': 'application/json',
-          if (body != null) 'Content-Type': 'application/json; charset=utf-8',
-          ...headers,
-        }, body == null ? null : jsonEncode(body)),
+        ClinicalRequest(
+          method,
+          uri,
+          {
+            'Accept': 'application/json',
+            if (body != null) 'Content-Type': 'application/json; charset=utf-8',
+            ...headers,
+          },
+          body == null ? null : jsonEncode(body),
+          binaryBody: binaryBody,
+          timeout: Duration(seconds: binaryBody == null ? 15 : 45),
+        ),
       );
     } on ClinicalFailure {
       rethrow;
     } catch (_) {
       throw const ClinicalFailure('network_unavailable');
     }
+    return _decodeJson(response, expectedCompany: expectedCompany);
+  }
+
+  Map<String, dynamic> _decodeJson(
+    ClinicalResponse response, {
+    String? expectedCompany,
+  }) {
     if (response.status >= 300 && response.status < 400 ||
         response.bytes.length > HttpClinicalTransport.maximumBytes) {
       throw const ClinicalFailure('invalid_response');
@@ -972,6 +1089,11 @@ class ClinicalApiClient {
         'native_writes_disabled',
         'revision_conflict',
         'note_locked',
+        'file_too_large',
+        'document_too_large',
+        'upload_too_large',
+        'request_too_large',
+        'storage_unavailable',
       };
       final raw = json['code'];
       final code = raw is String && known.contains(raw)
@@ -1203,6 +1325,9 @@ ClinicalFormDefinition _clinicalForm(
   ClinicalFormResource resource,
   String? requestedId, {
   ClinicalNoteScope? noteScope,
+  String? patientId,
+  String? documentKind,
+  String? documentCategory,
 }) {
   if (resource == ClinicalFormResource.note) {
     _formResourcePath(resource, noteScope: noteScope);
@@ -1210,6 +1335,25 @@ ClinicalFormDefinition _clinicalForm(
     if (_relationId(scope['patient_id']) != noteScope!.patientId ||
         scope['namespace'] != 'specialty' ||
         scope['note_type'] != noteScope.type) {
+      throw const ClinicalFailure('invalid_response');
+    }
+  }
+  if ({
+    ClinicalFormResource.recipe,
+    ClinicalFormResource.document,
+  }.contains(resource)) {
+    _formResourcePath(
+      resource,
+      patientId: patientId,
+      documentKind: documentKind,
+    );
+    final scope = _object(data['scope']);
+    if (_relationId(scope['patient_id']) != patientId ||
+        (resource == ClinicalFormResource.recipe &&
+            scope['namespace'] != 'recipe') ||
+        (resource == ClinicalFormResource.document &&
+            (scope['kind'] != documentKind ||
+                scope['category'] != (documentCategory ?? '')))) {
       throw const ClinicalFailure('invalid_response');
     }
   }
@@ -1383,9 +1527,9 @@ ClinicalFormDefinition _clinicalForm(
     );
   }
   String? patientName;
-  if (resource == ClinicalFormResource.note) {
+  if (resource == ClinicalFormResource.note || patientId != null) {
     final patient = _object(data['patient']);
-    if (_id(patient) != noteScope!.patientId) {
+    if (_id(patient) != (patientId ?? noteScope!.patientId)) {
       throw const ClinicalFailure('invalid_response');
     }
     patientName = _string(patient, 'name');
@@ -1399,6 +1543,15 @@ ClinicalFormDefinition _clinicalForm(
     noteScope: noteScope,
     patientName: patientName,
     submitConfirmation: confirmation,
+    patientId: patientId,
+    documentKind: documentKind,
+    documentCategory: documentCategory,
+    recipe: resource == ClinicalFormResource.recipe
+        ? _recipeForm(data['recipe'])
+        : null,
+    uploads: resource == ClinicalFormResource.document
+        ? _documentUploads(data['uploads'])
+        : const [],
   );
 }
 
@@ -1413,8 +1566,25 @@ String _formResourcePath(
   ClinicalFormResource resource, {
   String? id,
   ClinicalNoteScope? noteScope,
+  String? patientId,
+  String? documentKind,
 }) {
   if (id != null) _validateId(id);
+  if ({
+    ClinicalFormResource.recipe,
+    ClinicalFormResource.document,
+  }.contains(resource)) {
+    if (patientId == null || id != null) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _validateId(patientId);
+    if (resource == ClinicalFormResource.document) {
+      if (documentKind == null) throw const ClinicalFailure('invalid_request');
+      _validateDocumentScope(documentKind, '');
+      return 'patients/$patientId/documents/$documentKind/';
+    }
+    return 'patients/$patientId/${resource.path}/';
+  }
   if (resource != ClinicalFormResource.note) {
     if (noteScope != null) throw const ClinicalFailure('invalid_request');
     return '${resource.path}/${id == null ? '' : '$id/'}';
