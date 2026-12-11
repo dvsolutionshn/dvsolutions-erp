@@ -1,8 +1,9 @@
 from collections import OrderedDict
-from copy import copy
+from copy import copy, deepcopy
 from datetime import date, datetime
 
 from django import forms
+from django.core import signing
 from django.utils import timezone
 
 from core.phone_prefixes import PHONE_PREFIX_CHOICES, apply_phone_prefix, normalize_phone_prefix
@@ -11,6 +12,11 @@ from core.clinical_permissions import EMPRESAS_CLINICAS_CON_ROLES
 from .widgets_citas import PacienteCitaSelect
 from .autoria import asignar_autoria_clinica
 from .documentos_identidad import configurar_documento_formulario, tipo_documento_formulario, validar_documento_formulario
+from .specialty_followup import (
+    BASE_KEY, extraer_respuestas, firmar_version, leer_version,
+    nueva_metadata, obtener_respuestas_base, puede_editar_respuestas, puede_ver_respuestas,
+    tiene_respuestas,
+)
 
 from .models import (
     AntecedenteAdicionalPaciente,
@@ -1009,6 +1015,17 @@ class EvaluacionClinicaIntegralForm(forms.Form):
         label="Examen físico",
         widget=forms.Textarea(attrs={"rows": 5}),
     )
+    historia_enfermedad_actual = forms.CharField(
+        required=False,
+        label="Historia de la enfermedad actual",
+        widget=forms.Textarea(attrs={"rows": 6}),
+    )
+    plan_tratamiento = forms.CharField(
+        required=False,
+        label="Plan y tratamiento",
+        help_text="Lo escrito aquí se mostrará en Plan y tratamiento al personal autorizado, incluidas las enfermeras.",
+        widget=forms.Textarea(attrs={"rows": 6}),
+    )
     estado = forms.ChoiceField(choices=HistoriaClinicaEspecialidad.ESTADO_CHOICES, initial="borrador")
 
     def __init__(self, *args, empresa=None, usuario=None, instance=None, seccion=None, **kwargs):
@@ -1035,6 +1052,9 @@ class EvaluacionClinicaIntegralForm(forms.Form):
             for codigo, etiqueta in EXAMEN_FISICO_CAMPOS:
                 campos[f"examen_{codigo}"] = forms.CharField(required=False, label=etiqueta)
             campos["examen_fisico"] = self.fields["examen_fisico"]
+        if self.seccion not in {"funciones_organicas", "examen_fisico"}:
+            campos["historia_enfermedad_actual"] = self.fields["historia_enfermedad_actual"]
+            campos["plan_tratamiento"] = self.fields["plan_tratamiento"]
         campos["estado"] = self.fields["estado"]
         self.fields = campos
 
@@ -1044,6 +1064,8 @@ class EvaluacionClinicaIntegralForm(forms.Form):
                 "fecha_atencion": timezone.localtime(instance.fecha_atencion).strftime("%Y-%m-%dT%H:%M"),
                 "funciones_generales": datos.get("funciones_generales", ""),
                 "examen_fisico": instance.examen_fisico,
+                "historia_enfermedad_actual": instance.historia_enfermedad_actual,
+                "plan_tratamiento": instance.plan_tratamiento,
                 "estado": instance.estado,
             })
             for codigo, _etiqueta in FUNCIONES_ORGANICAS_SISTEMAS:
@@ -1088,6 +1110,17 @@ class TricopigmentacionForm(forms.Form):
     indicaciones = forms.CharField(required=False, label="Indicaciones y cuidados", widget=forms.Textarea(attrs={"rows": 4}))
     proxima_sesion = forms.DateField(required=False, label="Próxima sesión", widget=forms.DateInput(attrs={"type": "date"}))
     observaciones = forms.CharField(required=False, label="Observaciones", widget=forms.Textarea(attrs={"rows": 4}))
+    historia_enfermedad_actual = forms.CharField(
+        required=False,
+        label="Historia de la enfermedad actual",
+        widget=forms.Textarea(attrs={"rows": 6}),
+    )
+    plan_tratamiento = forms.CharField(
+        required=False,
+        label="Plan y tratamiento",
+        help_text="Lo escrito aquí se mostrará en Plan y tratamiento al personal autorizado, incluidas las enfermeras.",
+        widget=forms.Textarea(attrs={"rows": 6}),
+    )
     estado = forms.ChoiceField(choices=HistoriaClinicaEspecialidad.ESTADO_CHOICES, initial="borrador")
 
     CAMPOS_DATOS = ["numero_sesion", "zona_tratada", "pigmento", "marca_lote", "tecnica", "aguja_cartucho", "proxima_sesion"]
@@ -1105,6 +1138,21 @@ class TricopigmentacionForm(forms.Form):
 
 class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
     autoria_automatica = True
+
+    @property
+    def preguntas_respuestas_base(self):
+        return [
+            {"campo": self[nombre], "detalle": self[f"{nombre}_otros"]}
+            for nombre, *_resto in self.campos_estructurados
+            if nombre in self.fields and f"{nombre}_otros" in self.fields
+        ]
+
+    editar_respuestas_base = forms.BooleanField(
+        required=False,
+        label="Editar respuestas guardadas",
+        help_text="Actualice las respuestas solo cuando sea necesario. Las atenciones anteriores se conservan.",
+    )
+    version_respuestas_base = forms.CharField(required=False, widget=forms.HiddenInput())
 
     CAMPOS_POR_TIPO = {
         "capilar": {
@@ -1175,15 +1223,22 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
             "fecha_atencion": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
         }
 
-    def __init__(self, *args, empresa=None, tipo=None, seccion=None, paciente=None, **kwargs):
+    def __init__(self, *args, empresa=None, tipo=None, seccion=None, paciente=None,
+                 puede_editar_respuestas_base=None, puede_ver_respuestas_base=None, **kwargs):
         super().__init__(*args, empresa=empresa, **kwargs)
         self.tipo = tipo or getattr(self.instance, "tipo", None)
+        self._plan_anterior = self.instance.plan_tratamiento or ""
         self.seccion = seccion
         self.paciente = paciente or getattr(self.instance, "paciente", None)
+        from core.clinical_permissions import historial_paciente_limitado
+
+        self.es_bitacora = self.tipo == "enfermeria" or (
+            self.tipo == "terapias" and self.usuario and historial_paciente_limitado(self.usuario, empresa)
+        )
         self.fields["fecha_atencion"].input_formats = ["%Y-%m-%dT%H:%M"]
         for campo, etiqueta in self.CAMPOS_POR_TIPO.get(self.tipo, {}).items():
             self.fields[campo].label = etiqueta
-        if self.tipo in BITACORA_TIPOS:
+        if self.es_bitacora:
             for campo in [
                 "motivo_consulta", "antecedentes", "historia_enfermedad_actual",
                 "signos_vitales", "examen_fisico", "evaluacion_clinica",
@@ -1200,7 +1255,94 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
             if self.seccion in {"diagnostico", "plan_tratamiento"}
             else FORMULARIOS_ESTRUCTURADOS.get(self.tipo, [])
         )
-        datos = self.instance.datos_especialidad if self.instance and isinstance(self.instance.datos_especialidad, dict) else {}
+        self.nombres_respuestas_base = {
+            nombre_campo
+            for nombre, *_resto in self.campos_estructurados
+            for nombre_campo in (nombre, f"{nombre}_otros")
+        }
+        self.respuestas_base_guardadas = False
+        self.puede_editar_respuestas_base = False
+        self.puede_ver_respuestas_base = False
+        self.resumen_respuestas_base = []
+        self._base_respuestas_actual = None
+        self._editar_respuestas_base = False
+        self._edicion_respuestas_solicitada = False
+        self.captura_inicial_desactualizada = False
+        self._datos_snapshot = deepcopy(
+            self.instance.datos_especialidad
+            if self.instance and isinstance(self.instance.datos_especialidad, dict)
+            else {}
+        )
+        datos = self._datos_snapshot
+        if self.campos_estructurados:
+            self._base_respuestas_actual = obtener_respuestas_base(
+                empresa, self.paciente, self.tipo, self.campos_estructurados,
+            )
+            self.respuestas_base_guardadas = bool(
+                self._base_respuestas_actual
+                or tiene_respuestas(self._datos_snapshot, self.campos_estructurados)
+            )
+            self.puede_editar_respuestas_base = (
+                puede_editar_respuestas(self.usuario, empresa, self.tipo)
+                if puede_editar_respuestas_base is None
+                else bool(puede_editar_respuestas_base)
+            )
+            self.puede_ver_respuestas_base = self.puede_editar_respuestas_base or (
+                puede_ver_respuestas(self.usuario, empresa, self.tipo)
+                if puede_ver_respuestas_base is None
+                else bool(puede_ver_respuestas_base)
+            )
+            if not self.instance.pk and self._base_respuestas_actual:
+                datos = deepcopy(self._base_respuestas_actual.datos)
+                datos[BASE_KEY] = deepcopy(self._base_respuestas_actual.metadata)
+            self._datos_respuestas_origen = deepcopy(datos)
+            self._edicion_respuestas_solicitada = bool(
+                self.is_bound and self.fields["editar_respuestas_base"].to_python(
+                    self.data.get(self.add_prefix("editar_respuestas_base")),
+                )
+            )
+            self._editar_respuestas_base = (
+                not self.respuestas_base_guardadas
+                or (self._edicion_respuestas_solicitada and self.puede_editar_respuestas_base)
+            )
+            self.fields["version_respuestas_base"].initial = firmar_version(
+                empresa, self.paciente, self.tipo,
+                self._base_respuestas_actual.version if self._base_respuestas_actual else "",
+            )
+            self.fields["version_respuestas_base"].widget.attrs["data-specialty-baseline-version"] = "1"
+            if self.is_bound and self._base_respuestas_actual:
+                token_presentado = self.data.get(self.add_prefix("version_respuestas_base"))
+                if token_presentado:
+                    try:
+                        self.captura_inicial_desactualizada = leer_version(
+                            token_presentado, empresa, self.paciente, self.tipo,
+                        ) == ""
+                    except (signing.BadSignature, TypeError, ValueError):
+                        pass
+            if self.is_bound and not self._editar_respuestas_base and not self.captura_inicial_desactualizada:
+                # No confiar en controles ocultos/deshabilitados por el navegador.
+                # Se validan y guardan las respuestas persistidas, incluso si el
+                # cliente intenta inyectar opciones diferentes o inválidas.
+                self.data = self.data.copy()
+                for nombre, _etiqueta, opciones, multiple in self.campos_estructurados:
+                    permitidos = dict(opciones)
+                    datos_visibles = datos if self.puede_ver_respuestas_base else {}
+                    valor = datos_visibles.get(nombre)
+                    if multiple:
+                        valores = valor if isinstance(valor, (list, tuple)) else ([valor] if valor else [])
+                        valor = [item for item in valores if item in permitidos]
+                    elif valor not in permitidos:
+                        valor = ""
+                    if multiple and hasattr(self.data, "setlist"):
+                        self.data.setlist(self.add_prefix(nombre), valor)
+                    else:
+                        self.data[self.add_prefix(nombre)] = valor
+                    self.data[self.add_prefix(f"{nombre}_otros")] = datos_visibles.get(f"{nombre}_otros", "")
+            if self.respuestas_base_guardadas and not self.puede_ver_respuestas_base:
+                datos = {}
+        else:
+            self.fields.pop("editar_respuestas_base", None)
+            self.fields.pop("version_respuestas_base", None)
         self.muestra_clasificacion_alopecia = self.tipo == "capilar" and self.seccion not in {"diagnostico", "plan_tratamiento"}
         clasificacion_previa = None
         if self.muestra_clasificacion_alopecia and self.instance and self.instance.pk:
@@ -1283,29 +1425,44 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
                 widget=forms.Textarea(attrs={"rows": 2, "placeholder": "Detalle si aplica."}),
                 initial=datos.get(f"{nombre}_otros", ""),
             )
+            for campo in (nombre, f"{nombre}_otros"):
+                self.fields[campo].widget.attrs["data-specialty-baseline-input"] = "1"
+            valor_resumen = datos.get(nombre)
+            valores_resumen = valor_resumen if isinstance(valor_resumen, (list, tuple)) else ([valor_resumen] if valor_resumen else [])
+            texto_resumen = ", ".join(str(dict(opciones).get(item, item)) for item in valores_resumen)
+            detalle_resumen = datos.get(f"{nombre}_otros")
+            if detalle_resumen:
+                texto_resumen = f"{texto_resumen}. {detalle_resumen}" if texto_resumen else str(detalle_resumen)
+            if texto_resumen:
+                self.resumen_respuestas_base.append({"label": etiqueta, "value": texto_resumen})
         if self.campos_estructurados:
             campos_texto_a_ocultar = [
-                "motivo_consulta", "antecedentes", "historia_enfermedad_actual",
+                "motivo_consulta", "antecedentes",
                 "signos_vitales", "examen_fisico", "evaluacion_clinica",
                 "diagnostico", "analisis_clinico", "procedimiento", "conducta",
                 "indicaciones", "observaciones", "notas_privadas_doctor",
             ]
             for campo in campos_texto_a_ocultar:
                 self.fields.pop(campo, None)
+            self.fields["historia_enfermedad_actual"].label = "Historia de la enfermedad actual"
+            self.fields["historia_enfermedad_actual"].widget.attrs.update({
+                "rows": 6,
+                "placeholder": "Describa la evolución y los hallazgos de esta atención.",
+            })
             if "plan_tratamiento" in self.fields:
-                self.fields["plan_tratamiento"].label = "Historia de la enfermedad actual, diagnóstico y plan"
+                self.fields["plan_tratamiento"].label = "Plan y tratamiento"
                 self.fields["plan_tratamiento"].widget.attrs.update({
-                    "rows": 8,
-                    "placeholder": "Escriba aquí la historia de la enfermedad actual, hallazgos relevantes, diagnóstico, conducta médica, plan de tratamiento, indicaciones y seguimiento.",
+                    "rows": 6,
+                    "placeholder": "Escriba el diagnóstico, la conducta médica, el tratamiento, las indicaciones y el seguimiento de esta atención.",
                 })
-            orden = ["fecha_atencion"]
+            orden = ["fecha_atencion", "editar_respuestas_base", "version_respuestas_base"]
             if self.muestra_clasificacion_alopecia:
                 if "paciente_sexo_confirmado" in self.fields:
                     orden.append("paciente_sexo_confirmado")
                 orden.extend(["alopecia_escala", "alopecia_grado"])
             for nombre, *_resto in self.campos_estructurados:
                 orden.extend([nombre, f"{nombre}_otros"])
-            orden.extend(["plan_tratamiento", "estado"])
+            orden.extend(["historia_enfermedad_actual", "plan_tratamiento", "estado"])
             self.fields = OrderedDict(
                 (nombre, self.fields[nombre])
                 for nombre in orden
@@ -1338,6 +1495,8 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
         for nombre, etiqueta in labels_generales.items():
             if nombre in self.fields:
                 self.fields[nombre].label = etiqueta
+        if self.campos_estructurados:
+            self.fields["historia_enfermedad_actual"].label = "Historia de la enfermedad actual"
         for nombre, placeholder in placeholders.items():
             if nombre in self.fields:
                 self.fields[nombre].widget.attrs.setdefault("placeholder", placeholder)
@@ -1357,10 +1516,34 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
                 for nombre in orden
                 if nombre in self.fields
             )
+        elif self.tipo in {"terapias", "camara_hiperbarica", "terapias_postquirurgicas"} and not self.es_bitacora:
+            self.fields = OrderedDict(
+                (nombre, self.fields[nombre])
+                for nombre in ("fecha_atencion", "historia_enfermedad_actual", "plan_tratamiento", "estado")
+            )
+        if self.tipo != "enfermeria":
+            if "historia_enfermedad_actual" in self.fields:
+                self.fields["historia_enfermedad_actual"].label = "Historia de la enfermedad actual"
+                self.fields["historia_enfermedad_actual"].widget.attrs.update({"rows": 6})
+            if "plan_tratamiento" in self.fields:
+                self.fields["plan_tratamiento"].label = "Plan y tratamiento"
+                self.fields["plan_tratamiento"].help_text = (
+                    "Lo escrito aquí se mostrará en Plan y tratamiento al personal autorizado, incluidas las enfermeras."
+                )
+                if self.instance.pk and self._plan_anterior.strip() and not (
+                    isinstance(self.instance.datos_especialidad, dict) and self.instance.datos_especialidad.get("_plan_compartido") is True
+                ):
+                    self.fields["plan_tratamiento"].help_text = (
+                        "Este registro anterior puede contener historia y plan juntos. Revise y separe la historia privada; "
+                        "al actualizar el texto del plan se mostrará en Plan y tratamiento al personal autorizado."
+                    )
+                self.fields["plan_tratamiento"].widget.attrs.update({"rows": 6})
 
     def clean(self):
         cleaned_data = super().clean()
-        if self.tipo == "capilar" and "capilar_patron_clinico" in self.fields:
+        if self.campos_estructurados:
+            self._validar_version_respuestas(cleaned_data)
+        if self.tipo == "capilar" and "capilar_patron_clinico" in self.fields and self._editar_respuestas_base:
             patrones = cleaned_data.get("capilar_patron_clinico") or []
             detalle_otro = (cleaned_data.get("capilar_patron_clinico_otros") or "").strip()
             if "otro" in patrones and not detalle_otro:
@@ -1402,6 +1585,27 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
                 self.add_error("alopecia_grado", "El grado no corresponde a la escala seleccionada.")
         return cleaned_data
 
+    def _validar_version_respuestas(self, cleaned_data):
+        if self._edicion_respuestas_solicitada and self.respuestas_base_guardadas and not self.puede_editar_respuestas_base:
+            self.add_error("editar_respuestas_base", "No tiene permiso para editar las respuestas guardadas.")
+            return
+        token = cleaned_data.get("version_respuestas_base")
+        if not token:
+            if self.respuestas_base_guardadas and self._edicion_respuestas_solicitada:
+                self.add_error(None, "Vuelva a abrir el formulario antes de editar las respuestas guardadas.")
+            return
+        try:
+            version_vista = leer_version(token, self.empresa, self.paciente, self.tipo)
+        except (signing.BadSignature, TypeError, ValueError):
+            self.add_error(None, "La versión de las respuestas no es válida. Vuelva a abrir el formulario.")
+            return
+        actual = obtener_respuestas_base(self.empresa, self.paciente, self.tipo, self.campos_estructurados)
+        version_actual = actual.version if actual else ""
+        # Una primera captura abierta antes de que otro usuario registrase las
+        # respuestas tampoco puede sobrescribir esa versión inadvertidamente.
+        if version_actual != version_vista and (self._edicion_respuestas_solicitada or not version_vista):
+            self.add_error(None, "Las respuestas guardadas cambiaron en otra atención. Vuelva a abrir el formulario para revisarlas antes de editar.")
+
     def clasificacion_alopecia_limpia(self):
         if not self.muestra_clasificacion_alopecia:
             return None
@@ -1413,17 +1617,15 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
 
     def save(self, commit=True):
         historia = super().save(commit=False)
-        if self.campos_estructurados:
-            datos_existentes = (
-                self.instance.datos_especialidad
-                if self.instance and isinstance(self.instance.datos_especialidad, dict)
-                else {}
-            )
+        if self.campos_estructurados and (self._editar_respuestas_base or not self.instance.pk):
+            datos_existentes = self._datos_respuestas_origen
             # Las preguntas u opciones retiradas dejan de mostrarse, pero sus
             # respuestas permanecen intactas al editar un registro historico.
             datos = dict(datos_existentes)
             resumen = []
             for nombre, etiqueta, opciones, multiple in self.campos_estructurados:
+                if not self._editar_respuestas_base:
+                    break
                 valor = self.cleaned_data.get(nombre)
                 otros = self.cleaned_data.get(f"{nombre}_otros")
                 etiquetas = dict(opciones)
@@ -1459,9 +1661,22 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
                     resumen.append(f"{etiqueta} - otros/detalle: {otros}")
                 else:
                     datos.pop(f"{nombre}_otros", None)
+            if self._editar_respuestas_base:
+                base_actual = self._base_respuestas_actual
+                if base_actual and extraer_respuestas(datos) == base_actual.datos:
+                    datos[BASE_KEY] = deepcopy(base_actual.metadata)
+                elif self.respuestas_base_guardadas or tiene_respuestas(datos, self.campos_estructurados):
+                    # Una nota sin respuestas no significa que se haya llenado
+                    # el cuestionario. Vaciar expresamente una base existente
+                    # sí debe conservar su versión para no revivir datos viejos.
+                    datos[BASE_KEY] = nueva_metadata(self.usuario)
             historia.datos_especialidad = datos
             if not historia.evaluacion_clinica:
                 historia.evaluacion_clinica = "\n".join(resumen[:12])
+        if self.tipo != "enfermeria" and "plan_tratamiento" in self.fields:
+            from .specialty_plans import actualizar_plan_compartido
+
+            actualizar_plan_compartido(historia, plan_anterior=self._plan_anterior, nuevo=not historia.pk)
         if commit:
             historia.save()
             self.save_m2m()

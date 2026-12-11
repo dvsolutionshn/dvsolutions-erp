@@ -256,6 +256,7 @@ def notas_historia_app(historias):
             "id": historia.pk,
             "titulo": historia.get_tipo_display(), "tipo": historia.tipo,
             "fecha": historia.fecha_atencion, "profesional": historia.profesional,
+            "fecha_creacion": historia.fecha_creacion,
             "estado": historia.get_estado_display(), "bloqueada": historia.bloqueada,
             "creado_por": historia.creado_por,
             "actualizado_por": historia.actualizado_por,

@@ -84,11 +84,12 @@
         </div>
         <div class="plan-card-body plan-history">
             {% for plan in planes %}
-            <article class="plan-entry" data-clinical-record-model="clinica.plantratamientopaciente" data-clinical-record-id="{{ plan.id }}">
+            <article class="plan-entry" data-clinical-record-model="{{ plan.modelo_registro|default:'clinica.plantratamientopaciente' }}" data-clinical-record-id="{{ plan.id }}">
                 <div class="plan-entry-head">
                     <div>
                         <strong>{{ plan.responsable_display }}</strong>
                         <div class="plan-entry-meta">Registrado por {{ plan.autor_nombre|default:"Usuario no disponible" }}</div>
+                        {% if plan.es_plan_especialidad %}<div class="plan-entry-meta">{{ plan.especialidad }} · {{ plan.estado }}</div>{% endif %}
                     </div>
                     <time class="plan-entry-time" datetime="{{ plan.fecha_creacion|date:'c' }}">{{ plan.fecha_creacion|date:"d/m/Y H:i" }}</time>
                 </div>

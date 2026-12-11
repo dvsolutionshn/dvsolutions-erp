@@ -72,7 +72,7 @@ class ClinicalWorkflowIntegrationTests(TestCase):
         ("especialidad", "medicina_estetica", "plan_tratamiento", ""),
         ("especialidad", "cirugia_plastica", "plan_tratamiento", ""),
         ("especialidad", "enfermeria", "observaciones", ""),
-        ("especialidad", "terapias", "observaciones", ""),
+        ("especialidad", "terapias", "historia_enfermedad_actual", ""),
         ("evaluacion", "evaluacion_integral", "funciones_generales", ""),
         ("tricopigmentacion", "tricopigmentacion", "observaciones", ""),
         ("camara", "camara_hiperbarica", "nota_enfermeria", ""),

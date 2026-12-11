@@ -104,6 +104,33 @@ class ClinicalPermissionsPilotTests(TestCase):
             ).exists()
         )
 
+    def test_el_rol_configura_busqueda_por_nombre_e_identidad_por_separado(self):
+        admin = Usuario.objects.create_user(
+            username="administrador-busqueda", empresa=self.clinica,
+            puede_administrar_usuarios_clinicos=True,
+        )
+        self.client.force_login(admin)
+        url = reverse("rol_clinico_editar", args=[self.clinica.slug, self.role.pk])
+        page = self.client.get(url)
+        self.assertContains(page, "Ver listado y buscar pacientes por nombre")
+        self.assertContains(page, "Buscar pacientes por número de identidad")
+
+        response = self.client.post(url, {
+            "nombre": self.role.nombre, "activo": "1", "puede_ver_pacientes": "1",
+        })
+        self.assertRedirects(response, reverse("roles_clinicos", args=[self.clinica.slug]))
+        self.assertTrue(self.user.tiene_permiso_erp("puede_ver_pacientes", self.clinica))
+        self.assertFalse(self.user.tiene_permiso_erp("puede_buscar_pacientes_por_identidad", self.clinica))
+        self.assertFalse(self.user.tiene_permiso_erp("puede_ver_datos_generales_paciente", self.clinica))
+
+        response = self.client.post(url, {
+            "nombre": self.role.nombre, "activo": "1", "puede_buscar_pacientes_por_identidad": "1",
+        })
+        self.assertRedirects(response, reverse("roles_clinicos", args=[self.clinica.slug]))
+        self.assertFalse(self.user.tiene_permiso_erp("puede_ver_pacientes", self.clinica))
+        self.assertTrue(self.user.tiene_permiso_erp("puede_buscar_pacientes_por_identidad", self.clinica))
+        self.assertFalse(self.user.tiene_permiso_erp("puede_ver_datos_generales_paciente", self.clinica))
+
     def test_agenda_separa_crear_editar_bloqueos_y_marcas_sensibles(self):
         self.assertEqual(
             permiso_agenda_granular("disponibilidad/guardar/", "POST", {}),

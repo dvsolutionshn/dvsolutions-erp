@@ -16,6 +16,7 @@
 {% endblock %}
 
 {% block extra_head %}
+{% if tipo != "enfermeria" %}{% include "clinica/includes/specialty_baseline_assets.html" %}{% endif %}
 <style>
 .clinical-form-shell{max-width:1380px;margin:0 auto}.clinical-banner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px;align-items:center;padding-bottom:18px;margin-bottom:20px;border-bottom:1px solid var(--line)}
 .clinical-banner h3{margin:4px 0;color:#102338}.clinical-banner p{margin:0;color:var(--muted)}
@@ -93,16 +94,16 @@
     <div class="doctor-workflow">
         <div class="erp-kpi-label">AtenciÃ³n mÃ©dica interna</div>
         <h3>Formulario privado para la doctora durante la consulta</h3>
-        <p>El formulario de historia clinica es lo que lleno el paciente. Esta seccion es privada de la doctora/equipo: primero marque las opciones clinicas del area y al final escriba en un solo cuadro la historia de enfermedad actual, diagnostico, plan, indicaciones y seguimiento.</p>
+        <p>Esta sección es privada de la doctora/equipo. Las respuestas de la especialidad se conservan para próximas consultas. Registre por separado la historia de la enfermedad actual y el plan y tratamiento de cada atención.</p>
         <div class="doctor-workflow-grid">
             <div class="doctor-step"><strong>1. Confirmar datos</strong><span>Revisar motivo, antecedentes, medicamentos, alergias y riesgos reportados.</span></div>
-            <div class="doctor-step"><strong>2. Marcar opciones</strong><span>Completar las preguntas de selecciÃ³n del Ã¡rea clÃ­nica.</span></div>
-            <div class="doctor-step"><strong>3. Historia, diagnÃ³stico y plan</strong><span>Documentar en un solo cuadro lo ocurrido en la cita y la conducta a seguir.</span></div>
+            <div class="doctor-step"><strong>2. Revisar respuestas</strong><span>Complete las preguntas una vez y edítelas cuando sea necesario.</span></div>
+            <div class="doctor-step"><strong>3. Documentar la atención</strong><span>Escriba la historia y el plan y tratamiento en sus respectivos cuadros.</span></div>
         </div>
     </div>
     {% endif %}
     {% if historias_previas %}
-    <div class="clinical-timeline">
+    <div class="clinical-timeline{% if tipo != 'enfermeria' %} is-continuous{% endif %}">
         <div class="erp-kpi-label">Lectura rÃ¡pida del historial</div>
         <h3>Historia de enfermedad actual, diagnÃ³stico y plan guardados</h3>
         <p>Notas anteriores de esta misma Ã¡rea, ordenadas por fecha para leer el seguimiento sin abrir entrada por entrada.</p>
@@ -110,16 +111,20 @@
             {% for item in historias_previas %}
             <article class="clinical-timeline-card">
                 <div class="clinical-timeline-date">{{ item.fecha_atencion|date:"d/m/Y H:i" }} <span>{{ item|autor_registro }}</span></div>
-                <div class="clinical-timeline-note">{{ item.plan_tratamiento|linebreaksbr }}</div>
+                {% if tipo != "enfermeria" %}<p>Registrado {{ item.fecha_creacion|date:"d/m/Y H:i" }}</p>{% endif %}
+                <div class="clinical-timeline-note">{% if tipo == "enfermeria" %}{{ item.plan_tratamiento|linebreaksbr }}{% else %}{% include "clinica/includes/specialty_note_text.html" with nota=item %}{% endif %}</div>
             </article>
             {% endfor %}
         </div>
     </div>
     {% endif %}
+    {% if tipo != "enfermeria" and historia.observaciones and not form.observaciones %}
+    <section class="general-summary"><h3>Nota anterior conservada</h3><p>{{ historia.observaciones|linebreaksbr }}</p></section>
+    {% endif %}
     <form method="post" novalidate>
         {% csrf_token %}
         {% if not bloqueada %}{% clinical_workflow form empresa paciente "especialidad" tipo=tipo instance=historia %}{% endif %}
-        {% if tipo == "capilar" %}
+        {% if tipo == "capilar" or form.nombres_respuestas_base %}
         <div class="clinical-form-grid capilar-meta">
             <div class="clinical-field">
                 {% include "clinica/includes/profesional_autenticado.html" %}
@@ -131,38 +136,14 @@
             </div>
         </div>
         {% endif %}
+        {% include "clinica/includes/specialty_baseline.html" with specialty_form=form %}
         <div class="clinical-form-grid">
-        {% if tipo != "capilar" %}<div class="clinical-field">{% include "clinica/includes/profesional_autenticado.html" %}</div>{% endif %}
+        {% if tipo != "capilar" and not form.nombres_respuestas_base %}<div class="clinical-field">{% include "clinica/includes/profesional_autenticado.html" %}</div>{% endif %}
         {% for field in form %}
-            {% if tipo != "capilar" or field.name != "profesional" and field.name != "fecha_atencion" %}
+            {% if field.name not in form.nombres_respuestas_base and field.name != "editar_respuestas_base" and field.name != "version_respuestas_base" %}
+            {% if tipo != "capilar" and not form.nombres_respuestas_base or field.name != "profesional" and field.name != "fecha_atencion" %}
             {% if field.name != "alopecia_escala" and field.name != "alopecia_grado" and field.name != "paciente_sexo_confirmado" and field.name != "capilar_hallazgos_tricologicos" and field.name != "capilar_hallazgos_tricologicos_otros" and field.name != "capilar_distribucion_tricologica" and field.name != "capilar_distribucion_tricologica_otros" and field.name != "capilar_patron_clinico" and field.name != "capilar_patron_clinico_otros" %}
-            {% if tipo == "capilar" and field.name == "plan_tratamiento" %}
-            <section class="trichology-findings" data-trichology-findings>
-                <h3>Hallazgos tricológicos</h3>
-                <p>Registre los hallazgos de la evaluación antes de seleccionar la clasificación de alopecia.</p>
-                <div class="trichology-grid">
-                    <div class="clinical-field is-wide">
-                        <label>{{ form.capilar_hallazgos_tricologicos.label }}</label>
-                        {{ form.capilar_hallazgos_tricologicos }}
-                        {% for error in form.capilar_hallazgos_tricologicos.errors %}<span class="clinical-error">{{ error }}</span>{% endfor %}
-                    </div>
-                    <div class="clinical-field">
-                        <label>{{ form.capilar_distribucion_tricologica.label }}</label>
-                        {{ form.capilar_distribucion_tricologica }}
-                        {% for error in form.capilar_distribucion_tricologica.errors %}<span class="clinical-error">{{ error }}</span>{% endfor %}
-                    </div>
-                    <div class="clinical-field">
-                        <label>{{ form.capilar_patron_clinico.label }}</label>
-                        {{ form.capilar_patron_clinico }}
-                        {% for error in form.capilar_patron_clinico.errors %}<span class="clinical-error">{{ error }}</span>{% endfor %}
-                        <div class="trichology-other" data-trichology-other {% if "otro" not in form.capilar_patron_clinico.value %}hidden{% endif %}>
-                            <label for="{{ form.capilar_patron_clinico_otros.id_for_label }}">Especifique otro patrón</label>
-                            {{ form.capilar_patron_clinico_otros }}
-                            {% for error in form.capilar_patron_clinico_otros.errors %}<span class="clinical-error">{{ error }}</span>{% endfor %}
-                        </div>
-                    </div>
-                </div>
-            </section>
+            {% if tipo == "capilar" and field.name == "historia_enfermedad_actual" %}
             <section class="alopecia-classification" data-alopecia-classification data-initial-scale="{{ form.escala_alopecia_activa|default:'' }}">
                 <div class="alopecia-heading">
                     <h3>Clasificación de Alopecia: Hamilton-Norwood / Ludwig</h3>
@@ -225,7 +206,7 @@
                 </div>
             </section>
             {% endif %}
-            <div class="clinical-field {% if field.name == 'plan_tratamiento' %}is-wide{% elif field.name|slice:'-6:' == '_otros' %}is-detail{% elif field.name != 'profesional' and field.name != 'fecha_atencion' and field.name != 'estado' %}is-compact{% endif %}">
+            <div class="clinical-field {% if field.name == 'plan_tratamiento' or field.name == 'historia_enfermedad_actual' %}is-wide{% elif field.name|slice:'-6:' == '_otros' %}is-detail{% elif field.name != 'profesional' and field.name != 'fecha_atencion' and field.name != 'estado' %}is-compact{% endif %}">
                 {% if field.name|slice:'-6:' == '_otros' %}
                 <details class="clinical-detail" {% if field.value %}open{% endif %}>
                     <summary>Agregar otros / detalle</summary>
@@ -238,9 +219,11 @@
                 {% else %}
                     <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                     {{ field }}
+                    {% if field.help_text %}<span class="erp-card-muted">{{ field.help_text }}</span>{% endif %}
                     {% for error in field.errors %}<span class="clinical-error">{{ error }}</span>{% endfor %}
                 {% endif %}
             </div>
+            {% endif %}
             {% endif %}
             {% endif %}
         {% endfor %}

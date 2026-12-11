@@ -97,13 +97,17 @@ def _secciones_formulario(form):
         agregar(f"funcion_{codigo}", etiqueta, (f"funcion_{codigo}", f"funcion_{codigo}_detalle"))
     agregar("mediciones", "Mediciones registradas", tuple(nombre for nombre in visibles if nombre.startswith("examen_") and nombre != "examen_fisico"))
     agregar("sesion", "Datos de la sesión", ("numero_sesion", "zona_tratada", "pigmento", "marca_lote", "tecnica", "aguja_cartucho", "proxima_sesion"))
-    agregar("contenido", "Evaluación y notas", tuple(nombre for nombre in visibles if nombre not in usados and nombre != "estado"))
+    narrativos = {"historia_enfermedad_actual", "plan_tratamiento"}
+    agregar("contenido", "Evaluación y notas", tuple(nombre for nombre in visibles if nombre not in usados and nombre != "estado" and nombre not in narrativos))
+    agregar("seguimiento", "Historia y plan de esta atención", ("historia_enfermedad_actual", "plan_tratamiento"))
     agregar("estado", "Estado del registro", ("estado",))
     return secciones
 
 
 def render_historia_especial_app(request, empresa, paciente, codigo, form):
     from .preconsulta_respuestas import bloques_respuestas_paciente
+    from .mobile_patients import notas_historia_app
+    from .views import _puede_historia_tipo, _seguimiento_especialidad
 
     nombre, accion, _prefijo, _seccion = FORMULARIOS_HISTORIA_ESPECIALES_APP[codigo]
     contexto = contexto_pacientes_app(request, empresa, paciente)
@@ -125,6 +129,10 @@ def render_historia_especial_app(request, empresa, paciente, codigo, form):
         ) if claves_respuestas and contexto["can_view_history"] else [],
         "app_patient_answers_url": contexto["app_patient_history_url"] + "&seccion=completa"
         if contexto["can_view_history"] else "",
+        "mobile_special_previous_notes": notas_historia_app(
+            _seguimiento_especialidad(paciente, empresa, codigo, request.user),
+        ) if codigo in {"evaluacion_integral", "tricopigmentacion"}
+        and contexto["can_view_history"] and _puede_historia_tipo(request.user, empresa, codigo) else [],
     })
     return respuesta_pacientes_app(request, empresa, render(request, "clinica/mobile_special_history_form.html", contexto))
 

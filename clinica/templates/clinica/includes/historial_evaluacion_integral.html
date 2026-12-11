@@ -1,0 +1,39 @@
+{% load clinical_workflow clinical_authorship %}
+<section class="sheet-panel clinical-form-panel" id="evaluacion-integral">
+    <div class="panel-head"><div><div class="erp-kpi-label">Especialidad</div><h3>Evaluación médica integral</h3><p>Evaluación, historia de la enfermedad actual y plan de esta atención.</p></div></div>
+    <div class="panel-body">
+        {% if puede_editar_evaluacion %}
+        <form method="post" action="?seccion=especialidad&amp;tipo=evaluacion_integral#evaluacion-integral" class="integral-form">
+            {% csrf_token %}<input type="hidden" name="accion" value="guardar_evaluacion_integral">
+            {% clinical_workflow evaluacion_form empresa paciente "evaluacion" action="guardar_evaluacion_integral" %}
+            {% if evaluacion_form.non_field_errors %}<div class="inline-error">{{ evaluacion_form.non_field_errors }}</div>{% endif %}
+            <div class="inline-field">{% include "clinica/includes/profesional_autenticado.html" %}</div>
+            <div class="tricopig-grid">
+                {% for field in evaluacion_form %}
+                <div class="inline-field{% if field.name == 'historia_enfermedad_actual' or field.name == 'plan_tratamiento' or field.name == 'funciones_generales' or field.name == 'examen_fisico' %} is-wide{% endif %}">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+                    {% if field.help_text %}<small class="erp-card-muted">{{ field.help_text }}</small>{% endif %}
+                    {% for error in field.errors %}<span class="inline-error">{{ error }}</span>{% endfor %}
+                </div>
+                {% endfor %}
+            </div>
+            <div class="form-actions"><button class="save-clinical-btn" type="submit">Guardar evaluación integral</button></div>
+        </form>
+        {% endif %}
+        {% if puede_ver_evaluacion %}
+        <div class="integral-history"><h4>Atenciones de evaluación integral</h4>
+            {% for historia in historias_evaluacion %}
+            <details class="integral-record" open data-clinical-record-model="clinica.historiaclinicaespecialidad" data-clinical-record-id="{{ historia.id }}">
+                <summary><strong>{{ historia.fecha_atencion|date:"d/m/Y H:i" }}</strong><span>{{ historia|autor_registro }} · {{ historia.get_estado_display }}</span></summary>
+                <div class="integral-record-body">
+                    <div class="erp-card-muted">Registrado {{ historia.fecha_creacion|date:"d/m/Y H:i" }}</div>
+                    {% include "clinica/includes/specialty_note_text.html" with nota=historia %}
+                    <div class="record-grid">{% for funcion in historia.funciones_registradas %}{% if funcion.estado or funcion.detalle %}<div><span>{{ funcion.label }}</span><strong>{{ funcion.estado|default:"No indicado"|title }}{% if funcion.detalle %} · {{ funcion.detalle }}{% endif %}</strong></div>{% endif %}{% endfor %}</div>
+                    <div class="record-grid">{% for campo in historia.examen_registrado %}<div><span>{{ campo.label }}</span><strong>{{ campo.value }}</strong></div>{% endfor %}</div>
+                </div>
+            </details>
+            {% empty %}<div class="empty-sheet">Aún no hay evaluaciones integrales registradas.</div>{% endfor %}
+        </div>
+        {% endif %}
+    </div>
+</section>

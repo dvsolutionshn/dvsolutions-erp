@@ -1,0 +1,16 @@
+<div class="specialty-note-text">
+{% include "clinica/includes/specialty_note_field.html" with value=nota.historia_enfermedad_actual label="Historia de la enfermedad actual" %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.diagnostico label="Diagnóstico" %}
+{% if nota.historia_enfermedad_actual %}{% include "clinica/includes/specialty_note_field.html" with value=nota.plan_tratamiento label="Plan y tratamiento" %}{% else %}{% include "clinica/includes/specialty_note_field.html" with value=nota.plan_tratamiento label="Texto clínico registrado" %}{% endif %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.motivo_consulta label="Motivo de consulta" %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.antecedentes label="Antecedentes" %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.signos_vitales label="Signos vitales" %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.examen_fisico label="Examen físico" %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.evaluacion_clinica label="Evaluación clínica" %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.analisis_clinico label="Análisis clínico" %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.procedimiento label="Procedimiento" %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.conducta label="Conducta" %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.indicaciones label="Indicaciones" %}
+{% include "clinica/includes/specialty_note_field.html" with value=nota.observaciones label="Observaciones" %}
+{% if not nota.historia_enfermedad_actual and not nota.diagnostico and not nota.plan_tratamiento and not nota.motivo_consulta and not nota.antecedentes and not nota.signos_vitales and not nota.examen_fisico and not nota.evaluacion_clinica and not nota.analisis_clinico and not nota.procedimiento and not nota.conducta and not nota.indicaciones and not nota.observaciones %}<span class="erp-card-muted">Sin texto clínico registrado.</span>{% endif %}
+</div>

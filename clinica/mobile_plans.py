@@ -16,6 +16,7 @@ from django.urls import reverse
 from core.access import interfaz_clinica_activa
 from core.clinical_permissions import EMPRESAS_CLINICAS_CON_ROLES, rol_clinico_granular
 from .models import Paciente, PlanTratamientoPaciente, ProfesionalSalud
+from .specialty_plans import reunir_planes_lectura
 
 
 def es_planes_app(request, empresa):
@@ -150,7 +151,10 @@ def listar_planes_app(request, empresa, paciente):
     consulta = request.GET.get("q", "").strip()
     if consulta:
         planes = planes.filter(Q(texto__icontains=consulta) | Q(profesional_nombre__icontains=consulta) | Q(autor_nombre__icontains=consulta))
-    pagina = Paginator(planes.select_related("profesional", "creado_por").order_by("-fecha_creacion", "-id"), 20).get_page(request.GET.get("page", "1"))
+    combinados = reunir_planes_lectura(
+        planes.select_related("profesional", "creado_por"), empresa, paciente, request.user, consulta,
+    )
+    pagina = Paginator(combinados, 20).get_page(request.GET.get("page", "1"))
     contexto = _contexto_plan_app(request, empresa, paciente)
     url_pagina = lambda numero: url_plan_app("clinica_planes_tratamiento_paciente", empresa, paciente, **({"q": consulta} if consulta else {}), page=numero)
     contexto.update({

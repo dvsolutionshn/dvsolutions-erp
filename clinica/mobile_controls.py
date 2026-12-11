@@ -303,6 +303,10 @@ def contexto_control_app(request, empresa, paciente, tipo, contexto, tablero=Fal
 
 
 def render_control_app(request, empresa, paciente, tipo, template_web, contexto, tablero=False):
+    if tablero:
+        from .specialty_followup_panels import contexto_seguimiento_control
+
+        contexto.update(contexto_seguimiento_control(request, empresa, paciente, tipo))
     if es_pacientes_app(request, empresa):
         contexto.update(contexto_control_app(request, empresa, paciente, tipo, contexto, tablero))
         template = "clinica/mobile_control_board.html" if tablero else "clinica/mobile_control_form.html"

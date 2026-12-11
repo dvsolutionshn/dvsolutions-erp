@@ -92,6 +92,8 @@ class InlineUserPermissionTests(TestCase):
         self.assertContains(create, "data-personal-permissions")
         self.assertContains(create, f'name="empresa_permisos_{self.erp.pk}"')
         self.assertContains(create, f'name="empresa_permisos_{self.clinic.pk}"')
+        self.assertContains(create, "Ver listado y buscar pacientes por nombre")
+        self.assertContains(create, "Buscar pacientes por número de identidad")
         user = self.existing_user()
         UsuarioEmpresaPermiso.objects.create(
             usuario=user, empresa=self.erp, permisos_personalizados={"puede_contabilidad": True},
@@ -99,6 +101,8 @@ class InlineUserPermissionTests(TestCase):
         edit = self.client.get(reverse("superadmin_usuario_edit", args=[user.pk]))
         self.assertContains(edit, "data-personal-permissions")
         self.assertContains(edit, f'name="empresa_permisos_{self.erp.pk}"')
+        self.assertContains(edit, "Ver listado y buscar pacientes por nombre")
+        self.assertContains(edit, "Buscar pacientes por número de identidad")
 
     def test_permisos_individuales_aislados_por_persona_y_empresa(self):
         user = self.existing_user()
