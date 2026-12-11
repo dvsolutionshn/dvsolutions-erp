@@ -9932,6 +9932,9 @@ def ver_factura(request, empresa_slug, factura_id):
         contexto["correcciones_numero"] = factura.correcciones_numero.select_related("realizado_por")[:10]
         contexto["mobile_invoice_audit"] = preparar_historial_factura_mobile(historial_auditoria)
         template_name = "facturacion/mobile_invoice_detail.html"
+    else:
+        from .historial_documento import preparar_historial_documento
+        contexto["historial_documento_resumido"] = preparar_historial_documento(factura)
     return _render_factura(request, template_name, contexto)
 
 

@@ -1,11 +1,13 @@
 {% extends "core/erp_base.html" %}
 {% load static humanize %}
 
-{% block title %}Factura {{ factura.numero_factura|default:"Sin numero" }}{% endblock %}
-{% block header_kicker %}Vista Documento{% endblock %}
-{% block header_title %}Factura {{ factura.numero_factura|default:"Sin numero" }}{% endblock %}
-{% block header_description %}Vista simplificada del documento en un formato de lectura rapida, cercano a un pre-PDF y facil de validar antes de imprimir o compartir.{% endblock %}
+{% block title %}Factura {{ factura.numero_factura|default:"Sin número" }} · {{ empresa.nombre }}{% endblock %}
+{% block body_class %}{{ block.super }} invoice-detail-page{% endblock %}
+{% block header_kicker %}Gestión comercial{% endblock %}
+{% block header_title %}Facturación{% endblock %}
+{% block header_description %}Consulta el documento, sus pagos y la actividad registrada.{% endblock %}
 {% block topbar_actions %}
+<a class="erp-action-link" href="{% url 'facturas_dashboard' empresa.slug %}">Volver a facturas</a>
 {% if factura.estado == "borrador" %}
 <form method="post" action="{% url 'validar_factura' empresa.slug factura.id %}" class="erp-inline-form">
     {% csrf_token %}
@@ -479,6 +481,7 @@
 }
 {% include "facturacion/descarga_pdf_estilos.html" %}
 </style>
+<link rel="stylesheet" href="{% static 'facturacion/factura_detalle.css' %}?v=20261211">
 {% endblock %}
 
 {% block content %}
@@ -486,142 +489,56 @@
 {% if empresa.slug == "iss" and request.GET.nueva == "1" %}
 {% include "facturacion/descarga_pdf_dialogo.html" with factura_pdf=factura %}
 {% endif %}
-<div class="erp-document-flow">
+<div class="invoice-detail">
+    {% include "contabilidad/partials/dashboard_icons.html" %}
     {% if request.GET.nueva == "1" %}
-    <section class="erp-card erp-document-alert">
+    <section class="iv-alert">
         <div class="erp-form-actions">
             <div>
                 <h3 class="erp-panel-title" style="margin:0 0 8px;">Factura generada</h3>
                 <div class="erp-card-muted">La factura se guardo correctamente. Si quieres, puedes descargar el PDF o revisar esta vista simplificada antes de compartirla.</div>
             </div>
             <div class="erp-actions-right">
-                {% if erp_access.imprimir_facturas %}<a class="erp-btn" href="{% url 'descargar_factura_pdf' empresa.slug factura.id %}">Generar PDF</a>{% endif %}
+                {% if erp_access.imprimir_facturas %}<a class="erp-btn iv-btn iv-btn--primary" href="{% url 'descargar_factura_pdf' empresa.slug factura.id %}">Generar PDF</a>{% endif %}
                 {% if erp_access.enviar_facturas %}
                 <form method="post" action="{% url 'enviar_factura_whatsapp' empresa.slug factura.id %}" class="erp-inline-form">
                     {% csrf_token %}
-                    <button class="erp-btn-secondary" type="submit">Enviar por WhatsApp</button>
+                    <button class="erp-btn-secondary iv-btn" type="submit">Enviar por WhatsApp</button>
                 </form>
                 {% endif %}
-                {% if erp_access.imprimir_facturas %}<a class="erp-btn-secondary" href="{% url 'descargar_factura_pdf_alternativo' empresa.slug factura.id %}">Probar PDF alternativo</a>{% endif %}
-                <a class="erp-btn-secondary" href="{% url 'facturas_dashboard' empresa.slug %}">Volver a facturas</a>
+                {% if erp_access.imprimir_facturas %}<a class="erp-btn-secondary iv-btn" href="{% url 'descargar_factura_pdf_alternativo' empresa.slug factura.id %}">Probar PDF alternativo</a>{% endif %}
+                <a class="erp-btn-secondary iv-btn" href="{% url 'facturas_dashboard' empresa.slug %}">Volver a facturas</a>
             </div>
         </div>
     </section>
     {% endif %}
 
-    <section class="erp-document-sheet">
-        <div class="erp-document-header">
-            <div>
-                <div class="erp-document-kicker">Documento comercial</div>
-                <h3 class="erp-document-number">{{ factura.numero_factura|default:"Sin numero asignado" }}</h3>
-                <div class="erp-document-meta">
-                    <div class="erp-document-meta-item">
-                        <span>Empresa</span>
-                        <strong>{{ empresa.nombre }}</strong>
-                    </div>
-                    <div class="erp-document-meta-item">
-                        <span>Cliente</span>
-                        <strong>{{ factura.cliente.nombre }}</strong>
-                    </div>
-                    <div class="erp-document-meta-item">
-                        <span>CAI</span>
-                        <strong>{{ factura.cai_numero_historico|default:"Sin CAI asignado" }}</strong>
-                    </div>
-                    <div class="erp-document-meta-item">
-                        <span>Moneda</span>
-                        <strong>{{ factura.get_moneda_display }}</strong>
-                    </div>
-                    <div class="erp-document-meta-item">
-                        <span>Fecha emision</span>
-                        <strong>{{ factura.fecha_emision|date:"d/m/Y" }}</strong>
-                    </div>
-                    <div class="erp-document-meta-item">
-                        <span>Vencimiento</span>
-                        <strong>{{ factura.fecha_vencimiento|date:"d/m/Y"|default:"-" }}</strong>
-                    </div>
-                    {% if factura.cotizacion_origen %}
-                    <div class="erp-document-meta-item">
-                        <span>Cotizacion origen</span>
-                        <strong><a href="{% url 'ver_cotizacion' empresa.slug factura.cotizacion_origen.id %}">{{ factura.cotizacion_origen.numero }}</a></strong>
-                    </div>
-                    {% endif %}
-                </div>
-            </div>
 
-            <div class="erp-document-state">
-                <div class="erp-document-kicker" style="margin-bottom:14px;">Estado actual</div>
-                <div class="erp-document-state-grid">
-                    <div class="erp-document-state-item">
-                        <span>Documento</span>
-                        <strong>
-                            {% if factura.estado == "borrador" %}
-                                <span class="erp-badge warning">Borrador</span>
-                            {% elif factura.estado == "emitida" %}
-                                <span class="erp-badge success">Emitida</span>
-                            {% else %}
-                                <span class="erp-badge danger">Anulada</span>
-                            {% endif %}
-                        </strong>
-                    </div>
-                    <div class="erp-document-state-item">
-                        <span>Pago</span>
-                        <strong>
-                            {% if factura.estado_pago == "pagado" %}
-                                <span class="erp-badge success">Pagada</span>
-                            {% elif factura.estado_pago == "parcial" %}
-                                <span class="erp-badge warning">Parcial</span>
-                            {% else %}
-                                <span class="erp-badge danger">Pendiente</span>
-                            {% endif %}
-                        </strong>
-                    </div>
-                    <div class="erp-document-state-item">
-                        <span>Total pagado</span>
-                        <strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ factura.total_pagado|floatformat:2|intcomma }}</strong>
-                    </div>
-                    <div class="erp-document-state-item">
-                        <span>Saldo pendiente</span>
-                        <strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ factura.saldo_pendiente|floatformat:2|intcomma }}</strong>
-                    </div>
-                </div>
-            </div>
+    <header class="iv-hero">
+        <div class="iv-hero-main"><span class="iv-hero-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="receipt" only %}</span><div><p class="iv-eyebrow">Documento comercial</p><h1>Factura {{ factura.numero_factura|default:"Sin número asignado" }}</h1><p class="iv-description">{{ empresa.nombre }} · {{ factura.get_moneda_display }}</p></div></div>
+        <div class="iv-hero-meta">
+            {% if factura.estado == "borrador" %}<span class="iv-badge" data-state="borrador">Borrador</span>{% elif factura.estado == "emitida" %}<span class="iv-badge" data-state="emitida">Emitida</span>{% else %}<span class="iv-badge" data-state="anulada">Anulada</span>{% endif %}
+            {% if factura.estado_pago == "pagado" %}<span class="iv-badge" data-state="pagado">Pagada</span>{% elif factura.estado_pago == "parcial" %}<span class="iv-badge" data-state="parcial">Pago parcial</span>{% else %}<span class="iv-badge" data-state="pendiente">Pago pendiente</span>{% endif %}
         </div>
+    </header>
 
-        <div class="erp-document-grid">
-            <section class="erp-document-block">
-                <div class="erp-document-block-title">Cliente y detalle</div>
-                <div class="erp-document-client">
-                    <h4>{{ factura.cliente.nombre }}</h4>
-                    <p><strong>RTN:</strong> {{ factura.cliente.rtn|default:"-" }}</p>
-                    {% if factura.vendedor %}
-                    <p><strong>Vendedor:</strong> {{ factura.vendedor.username }}</p>
-                    {% endif %}
-                </div>
+    <section class="iv-kpis" aria-label="Resumen de la factura">
+        <article class="iv-kpi" data-tone="indigo"><div class="iv-kpi-top"><span class="iv-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="receipt" only %}</span><span class="iv-kpi-label">Total de la factura</span></div><p class="iv-kpi-value">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ factura.total|floatformat:2|intcomma }}</p><p class="iv-kpi-foot">Importe del documento</p></article>
+        <article class="iv-kpi" data-tone="teal"><div class="iv-kpi-top"><span class="iv-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="check" only %}</span><span class="iv-kpi-label">Total pagado</span></div><p class="iv-kpi-value">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ factura.total_pagado|floatformat:2|intcomma }}</p><p class="iv-kpi-foot">Pagos aplicados a la factura</p></article>
+        <article class="iv-kpi" data-tone="amber"><div class="iv-kpi-top"><span class="iv-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="clock" only %}</span><span class="iv-kpi-label">Saldo pendiente</span></div><p class="iv-kpi-value">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ factura.saldo_pendiente|floatformat:2|intcomma }}</p><p class="iv-kpi-foot">Saldo actual por cobrar</p></article>
+    </section>
+
+    <div class="iv-layout">
+        <div class="iv-main">
+            <section class="iv-panel" aria-labelledby="iv-customer-title">
+                <div class="iv-panel-head"><span class="iv-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="entry" only %}</span><div><h2 class="iv-panel-title" id="iv-customer-title">Cliente</h2><p class="iv-panel-hint">Datos de la persona o empresa facturada.</p></div></div>
+                <div class="iv-customer"><h3>{{ factura.cliente.nombre }}</h3><p><strong>RTN:</strong> {{ factura.cliente.rtn|default:"—" }}</p>{% if factura.vendedor %}<p><strong>Vendedor:</strong> {{ factura.vendedor.username }}</p>{% endif %}</div>
             </section>
 
-            <section class="erp-document-block">
-                <div class="erp-document-block-title">Datos fiscales</div>
-                <div class="erp-document-fiscal">
-                    <div class="erp-document-fiscal-item">
-                        <span>Orden compra exenta</span>
-                        <strong>{{ factura.orden_compra_exenta|default:"-" }}</strong>
-                    </div>
-                    <div class="erp-document-fiscal-item">
-                        <span>Registro exonerado</span>
-                        <strong>{{ factura.registro_exonerado|default:"-" }}</strong>
-                    </div>
-                    <div class="erp-document-fiscal-item">
-                        <span>Registro SAG</span>
-                        <strong>{{ factura.registro_sag|default:"-" }}</strong>
-                    </div>
-                </div>
-            </section>
-        </div>
-
-        <section class="erp-document-lines">
-            <div class="erp-document-block">
-                <div class="erp-document-block-title">Detalle de productos</div>
-                <table>
+            <section class="iv-panel" aria-labelledby="iv-lines-title">
+                <div class="iv-panel-head"><span class="iv-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="book" only %}</span><div><h2 class="iv-panel-title" id="iv-lines-title">Productos y servicios</h2><p class="iv-panel-hint">Detalle de productos, cantidades e importes del documento.</p></div></div>
+                <div class="iv-table-wrap" role="region" aria-label="Detalle de productos" tabindex="0">
+<table class="erp-document-table iv-line-table">
                     <thead>
                         <tr>
                             <th>Producto / servicio</th>
@@ -652,16 +569,14 @@
                     {% endfor %}
                     </tbody>
                 </table>
-            </div>
-        </section>
+                </div>
+            </section>
 
-        <div class="erp-document-grid" style="margin-top:22px;">
             {% if pagos_historial %}
-            <section class="erp-document-summary">
-                <div class="erp-document-summary-card">
-                    <div class="erp-document-block-title">Historial de pagos</div>
-                    <div class="erp-table-wrap erp-payment-history-wrap" style="border:none;border-radius:0;" role="region" aria-label="Historial de pagos" tabindex="0">
-                        <table class="erp-table erp-payment-history">
+            <section class="iv-panel" aria-labelledby="iv-payments-title">
+                <div class="iv-panel-head"><span class="iv-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="bank" only %}</span><div><h2 class="iv-panel-title" id="iv-payments-title">Historial de pagos</h2><p class="iv-panel-hint">Cobros, aplicaciones y anulaciones de esta factura.</p></div></div>
+                <div class="iv-table-wrap erp-payment-history-wrap" role="region" aria-label="Historial de pagos" tabindex="0">
+<table class="erp-table erp-payment-history iv-payment-table">
                             <thead>
                                 <tr>
                                     <th>Fecha</th>
@@ -702,95 +617,103 @@
                             {% endfor %}
                             </tbody>
                         </table>
-                    </div>
                 </div>
             </section>
             {% endif %}
 
-            <section class="erp-document-summary">
-                <div class="erp-document-summary-card">
-                    <div class="erp-document-block-title">Resumen fiscal</div>
-                    <div class="erp-document-summary-body">
-                        <div class="erp-document-summary-list">
-                            <div class="erp-document-summary-row"><span>Sub total</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.subtotal_bruto|floatformat:2|intcomma }}</strong></div>
-                            <div class="erp-document-summary-row"><span>Descuento</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.descuento_total|floatformat:2|intcomma }}</strong></div>
-                            <div class="erp-document-summary-row"><span>Sub total antes de impuesto</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.subtotal_antes_impuesto|floatformat:2|intcomma }}</strong></div>
-                            <div class="erp-document-summary-row"><span>Base 15%</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_15|floatformat:2|intcomma }}</strong></div>
-                            <div class="erp-document-summary-row"><span>Base 18%</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_18|floatformat:2|intcomma }}</strong></div>
-                            <div class="erp-document-summary-row"><span>Exento</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_exento|floatformat:2|intcomma }}</strong></div>
-                            <div class="erp-document-summary-row"><span>Exonerado</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_exonerado|floatformat:2|intcomma }}</strong></div>
-                            <div class="erp-document-summary-row"><span>ISV 15%</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.isv_15|floatformat:2|intcomma }}</strong></div>
-                            <div class="erp-document-summary-row"><span>ISV 18%</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.isv_18|floatformat:2|intcomma }}</strong></div>
-                            <div class="erp-document-summary-row total"><span>Total</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ factura.total|floatformat:2|intcomma }}</strong></div>
-                        </div>
-                        <div class="erp-document-total-letters">{{ factura.total_en_letras }}</div>
-                    </div>
+            <section class="iv-panel iv-audit" aria-labelledby="iv-audit-title">
+                <div class="iv-panel-head"><span class="iv-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="clock" only %}</span><div><h2 class="iv-panel-title" id="iv-audit-title">Historial del documento</h2><p class="iv-panel-hint">Quién creó o modificó la factura, cuándo y por qué.</p></div><a class="iv-link" href="{% url 'auditoria_objeto' empresa.slug 'facturacion' 'factura' factura.id %}">Ver historia completa</a></div>
+                <div class="iv-table-wrap" role="region" aria-label="Historial resumido del documento" tabindex="0">
+                    <table class="iv-audit-table"><thead><tr><th scope="col">Actividad</th><th scope="col">Usuario</th><th scope="col">Fecha y hora</th><th scope="col">Motivo</th></tr></thead><tbody>
+                        {% for evento in historial_documento_resumido %}<tr><td><span class="iv-audit-label" data-action="{{ evento.accion }}">{{ evento.etiqueta }}</span></td><td>{{ evento.usuario }}</td><td><span>{{ evento.fecha|date:"d/m/Y" }}</span><span class="iv-audit-time">{{ evento.fecha|date:"H:i" }}</span></td><td>{{ evento.motivo }}</td></tr>{% empty %}<tr><td colspan="4" class="iv-audit-empty">No hay actividad registrada para esta factura.</td></tr>{% endfor %}
+                    </tbody></table>
                 </div>
             </section>
         </div>
 
-        {% if historial_auditoria %}
-        <section class="erp-document-section" style="margin-top:18px;">
-            <div class="erp-document-section-head"><div><div class="erp-document-block-title">Historia del documento</div><p>Creaciones, modificaciones y operaciones relacionadas con esta factura.</p></div><a class="erp-link" href="{% url 'auditoria_objeto' empresa.slug 'facturacion' 'factura' factura.id %}">Ver historia completa</a></div>
-            <div style="display:grid;gap:10px;margin-top:14px;">
-                {% for evento in historial_auditoria %}
-                <div style="display:grid;grid-template-columns:145px minmax(0,1fr) auto;gap:14px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line);">
-                    <div><strong style="display:block;color:#102338;">{{ evento.fecha|date:"d/m/Y H:i" }}</strong><span class="erp-card-muted">{{ evento.usuario.username|default:"Sistema" }}</span></div>
-                    <div><strong style="color:#102338;">{{ evento.get_accion_display }} · {{ evento.objeto_representacion }}</strong><div class="erp-card-muted" style="margin-top:4px;">{{ evento.motivo }}</div></div>
-                    <details><summary class="erp-link" style="cursor:pointer;">{{ evento.cambios|length }} cambio(s)</summary>{% for campo,cambio in evento.cambios.items %}<div class="erp-card-muted" style="max-width:380px;margin-top:6px;"><strong>{{ campo }}:</strong> {{ cambio.anterior|default:"-" }} → {{ cambio.nuevo|default:"-" }}</div>{% endfor %}</details>
-                </div>
-                {% endfor %}
-            </div>
-        </section>
-        {% endif %}
+        <aside class="iv-sidebar" aria-label="Resumen, datos y acciones de la factura">
+            <section class="iv-panel" aria-labelledby="iv-totals-title">
+                <div class="iv-panel-head"><span class="iv-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="chart" only %}</span><div><h2 class="iv-panel-title" id="iv-totals-title">Resumen fiscal</h2><p class="iv-panel-hint">Desglose de los importes de la factura.</p></div></div>
+                        <div class="iv-totals">
+                            <div class="iv-total-row"><span>Sub total</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.subtotal_bruto|floatformat:2|intcomma }}</strong></div>
+                            <div class="iv-total-row"><span>Descuento</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.descuento_total|floatformat:2|intcomma }}</strong></div>
+                            <div class="iv-total-row"><span>Sub total antes de impuesto</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.subtotal_antes_impuesto|floatformat:2|intcomma }}</strong></div>
+                            <div class="iv-total-row"><span>Base 15%</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_15|floatformat:2|intcomma }}</strong></div>
+                            <div class="iv-total-row"><span>Base 18%</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_18|floatformat:2|intcomma }}</strong></div>
+                            <div class="iv-total-row"><span>Exento</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_exento|floatformat:2|intcomma }}</strong></div>
+                            <div class="iv-total-row"><span>Exonerado</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_exonerado|floatformat:2|intcomma }}</strong></div>
+                            <div class="iv-total-row"><span>ISV 15%</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.isv_15|floatformat:2|intcomma }}</strong></div>
+                            <div class="iv-total-row"><span>ISV 18%</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.isv_18|floatformat:2|intcomma }}</strong></div>
+                            <div class="iv-total-row iv-grand-total"><span>Total</span><strong>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ factura.total|floatformat:2|intcomma }}</strong></div>
+                        </div>
 
-        <div class="erp-document-actions">
-            <div class="erp-document-actions-group">
+                <div class="iv-total-letters">{{ factura.total_en_letras }}</div>
+            </section>
+
+            <section class="iv-panel" aria-labelledby="iv-details-title">
+                <div class="iv-panel-head"><span class="iv-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="receipt" only %}</span><div><h2 class="iv-panel-title" id="iv-details-title">Datos del documento</h2></div></div>
+                <dl class="iv-facts">
+                    <div><dt>Fecha de emisión</dt><dd>{{ factura.fecha_emision|date:"d/m/Y" }}</dd></div>
+                    <div><dt>Vencimiento</dt><dd>{{ factura.fecha_vencimiento|date:"d/m/Y"|default:"—" }}</dd></div>
+                    <div><dt>Moneda</dt><dd>{{ factura.get_moneda_display }}</dd></div>
+                    <div><dt>CAI</dt><dd>{{ factura.cai_numero_historico|default:"Sin CAI asignado" }}</dd></div>
+                    {% if factura.cotizacion_origen %}<div><dt>Cotización de origen</dt><dd><a class="iv-link" href="{% url 'ver_cotizacion' empresa.slug factura.cotizacion_origen.id %}">{{ factura.cotizacion_origen.numero }}</a></dd></div>{% endif %}
+                </dl>
+                <details class="iv-fiscal-details"><summary>Datos fiscales adicionales</summary><dl class="iv-facts"><div><dt>Orden de compra exenta</dt><dd>{{ factura.orden_compra_exenta|default:"—" }}</dd></div><div><dt>Registro exonerado</dt><dd>{{ factura.registro_exonerado|default:"—" }}</dd></div><div><dt>Registro SAG</dt><dd>{{ factura.registro_sag|default:"—" }}</dd></div></dl></details>
+            </section>
+
+            <section class="iv-panel iv-action-panel" aria-labelledby="iv-actions-title">
+                <div class="iv-panel-head"><span class="iv-icon-tile">{% include "contabilidad/partials/dashboard_icon.html" with icon="settings" only %}</span><div><h2 class="iv-panel-title" id="iv-actions-title">Acciones de la factura</h2><p class="iv-panel-hint">Operaciones disponibles para este documento.</p></div></div>
+        <div class="erp-document-actions iv-actions">
+            <div class="erp-document-actions-group iv-action-group">
                 {% if erp_access.editar_facturas and factura.estado != "anulada" and not factura.tiene_notas_credito_activas %}
-                <a class="erp-btn-secondary" href="{% url 'editar_factura' empresa.slug factura.id %}">Editar</a>
+                <a class="erp-btn-secondary iv-btn" href="{% url 'editar_factura' empresa.slug factura.id %}">Editar</a>
                 {% endif %}
                 {% if erp_access.cambiar_fecha_factura and factura.estado != "anulada" %}
-                <a class="erp-btn-secondary" href="{% url 'cambiar_fecha_factura' empresa.slug factura.id %}">Cambiar fecha</a>
+                <a class="erp-btn-secondary iv-btn" href="{% url 'cambiar_fecha_factura' empresa.slug factura.id %}">Cambiar fecha</a>
                 {% endif %}
                 {% if erp_access.correccion_fiscal_facturas and permite_gestion_fiscal_historica and factura.estado == "emitida" %}
-                <a class="erp-btn-secondary" href="{% url 'corregir_numero_factura' empresa.slug factura.id %}">Corregir numero fiscal</a>
+                <a class="erp-btn-secondary iv-btn" href="{% url 'corregir_numero_factura' empresa.slug factura.id %}">Corregir numero fiscal</a>
                 {% endif %}
                 {% if erp_access.editar_facturas and factura.estado == "borrador" %}
                 <form method="post" action="{% url 'validar_factura' empresa.slug factura.id %}" class="erp-inline-form">
                     {% csrf_token %}
-                    <button class="erp-btn" type="submit">Validar factura</button>
+                    <button class="erp-btn iv-btn iv-btn--primary" type="submit">Validar factura</button>
                 </form>
                 {% endif %}
                 {% if erp_access.registrar_pagos_clientes and factura.total > 0 and factura.estado != "anulada" and factura.saldo_pendiente > 0 %}
-                <button class="erp-btn" type="button" data-payment-url="/{{ empresa.slug }}/dashboard/facturacion/{{ factura.id }}/pago/?modal=1">Registrar pago</button>
+                <button class="erp-btn iv-btn iv-btn--primary" type="button" data-payment-url="/{{ empresa.slug }}/dashboard/facturacion/{{ factura.id }}/pago/?modal=1">Registrar pago</button>
                 {% endif %}
             </div>
 
-            <div class="erp-document-actions-group">
-                {% if erp_access.crear_facturas %}<form method="post" action="{% url 'duplicar_factura' empresa.slug factura.id %}" class="erp-inline-form">{% csrf_token %}<button class="erp-btn-secondary" type="submit">Duplicar</button></form>{% endif %}
+            <div class="erp-document-actions-group iv-action-group">
+                {% if erp_access.crear_facturas %}<form method="post" action="{% url 'duplicar_factura' empresa.slug factura.id %}" class="erp-inline-form">{% csrf_token %}<button class="erp-btn-secondary iv-btn" type="submit">Duplicar</button></form>{% endif %}
                 {% if erp_access.crear_notas_credito %}
-                <form method="post" action="{% url 'generar_nota_credito_desde_factura' empresa.slug factura.id %}" class="erp-inline-form">{% csrf_token %}<button class="erp-btn-secondary" type="submit">Generar nota de credito</button></form>
+                <form method="post" action="{% url 'generar_nota_credito_desde_factura' empresa.slug factura.id %}" class="erp-inline-form">{% csrf_token %}<button class="erp-btn-secondary iv-btn" type="submit">Generar nota de credito</button></form>
                 {% endif %}
                 {% if erp_access.eliminar_borradores and factura.estado == "borrador" and not factura.numero_factura %}
-                <form method="post" action="{% url 'eliminar_factura_borrador' empresa.slug factura.id %}" class="erp-inline-form">{% csrf_token %}<button class="erp-btn-danger" type="submit" onclick="return confirm('Seguro que desea eliminar este borrador?');">Eliminar borrador</button></form>
+                <form method="post" action="{% url 'eliminar_factura_borrador' empresa.slug factura.id %}" class="erp-inline-form">{% csrf_token %}<button class="erp-btn-danger iv-btn iv-btn--danger" type="submit" onclick="return confirm('Seguro que desea eliminar este borrador?');">Eliminar borrador</button></form>
                 {% elif erp_access.eliminar_facturas and permite_gestion_fiscal_historica %}
-                <form method="post" action="{% url 'eliminar_factura' empresa.slug factura.id %}" class="erp-inline-form">{% csrf_token %}<button class="erp-btn-danger" type="submit" onclick="return confirm('Seguro que desea eliminar esta factura emitida?');">Eliminar factura</button></form>
+                <form method="post" action="{% url 'eliminar_factura' empresa.slug factura.id %}" class="erp-inline-form">{% csrf_token %}<button class="erp-btn-danger iv-btn iv-btn--danger" type="submit" onclick="return confirm('Seguro que desea eliminar esta factura emitida?');">Eliminar factura</button></form>
                 {% endif %}
                 {% if erp_access.anular_facturas and factura.estado != "anulada" %}
                 <details class="erp-inline-form" style="min-width:min(100%,320px);">
-                    <summary class="erp-btn-danger" style="cursor:pointer;list-style:none;text-align:center;">Anular factura</summary>
+                    <summary class="erp-btn-danger iv-btn iv-btn--danger" style="cursor:pointer;list-style:none;text-align:center;">Anular factura</summary>
                     <form method="post" action="{% url 'anular_factura' empresa.slug factura.id %}" style="display:grid;gap:8px;margin-top:9px;padding:12px;border:1px solid #efc7c4;border-radius:12px;background:#fff7f6;">
                         {% csrf_token %}
                         <label for="motivo-anulacion-{{ factura.id }}" style="font-size:10px;font-weight:900;color:#8f312c;text-transform:uppercase;">Motivo obligatorio</label>
                         <textarea id="motivo-anulacion-{{ factura.id }}" name="motivo" rows="3" minlength="5" maxlength="500" required placeholder="Ej. Tarjeta del cliente denegada" style="width:100%;box-sizing:border-box;border:1px solid #dca9a5;border-radius:9px;padding:10px;resize:vertical;"></textarea>
                         <small style="color:#76524f;">Quedará registrado con usuario, fecha y hora en la bitácora ERP.</small>
-                        <button class="erp-btn-danger" type="submit" onclick="return confirm('Seguro que desea anular esta factura? Esta accion revertira inventario y registros contables.');">Confirmar anulación</button>
+                        <button class="erp-btn-danger iv-btn iv-btn--danger" type="submit" onclick="return confirm('Seguro que desea anular esta factura? Esta accion revertira inventario y registros contables.');">Confirmar anulación</button>
                     </form>
                 </details>
                 {% endif %}
             </div>
         </div>
-    </section>
+
+            </section>
+        </aside>
+    </div>
 </div>
 
 <div class="erp-preview-modal is-nonblocking" id="pdfPreviewModal" aria-hidden="true">
