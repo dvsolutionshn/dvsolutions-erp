@@ -17,6 +17,7 @@ import 'screens/patients_screen.dart';
 import 'screens/functions_screen.dart';
 import 'screens/clinical_workflows_screen.dart';
 import 'screens/clinical_controls_screen.dart';
+import 'screens/clinical_registration_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -164,6 +165,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
   late String _agendaView;
   bool _openingLinkedControl = false;
   bool _openingAppointmentAction = false;
+  bool _openingRegistrationLink = false;
   ClinicalSessionController get _session => widget.session;
 
   @override
@@ -173,7 +175,9 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
     _agendaView = _session.selectedAgendaView;
     _section = _session.selectedSection;
     final capabilities = _session.bootstrap!.capabilities;
-    if ((_section == ClinicSection.patients && !capabilities.patientsList) ||
+    if ((_section == ClinicSection.patients &&
+            !capabilities.patientsList &&
+            !capabilities.allows('patient_registration_link')) ||
         (_section == ClinicSection.agenda && !capabilities.agendaRead)) {
       _section = ClinicSection.home;
     }
@@ -490,6 +494,21 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
     }
   }
 
+  Future<void> _registrationLink() async {
+    if (!mounted ||
+        _openingRegistrationLink ||
+        !_session.ready ||
+        !_session.bootstrap!.capabilities.allows('patient_registration_link')) {
+      return;
+    }
+    _openingRegistrationLink = true;
+    try {
+      await showClinicalRegistrationLink(context, session: _session);
+    } finally {
+      _openingRegistrationLink = false;
+    }
+  }
+
   Future<void> _chooseDocuments(ClinicalDocumentsSection section) async {
     if (!mounted || !_session.ready) return;
     final scope = _session.generation;
@@ -664,6 +683,9 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           onOpen: _open,
           onCompanyTap: _company,
           showPatients: capabilities.patientsList,
+          showRegistrationEntry: capabilities.allows(
+            'patient_registration_link',
+          ),
           showAgenda: capabilities.agendaRead,
         ),
         ClinicSection.patients when capabilities.patientsList => PatientsScreen(
@@ -671,6 +693,10 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           onBack: () => _open(ClinicSection.home),
           readStatus: _status(_patients),
           initialQuery: _patients.query,
+          onGenerateRegistrationLink:
+              capabilities.allows('patient_registration_link')
+              ? () => unawaited(_registrationLink())
+              : null,
           onSearch: _patients.search,
           onOpenPatient: capabilities.patientDetail ? _patient : null,
           onCreatePatient: capabilities.patientCreate
@@ -744,6 +770,13 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                 )
               : null,
         ),
+        ClinicSection.patients
+            when capabilities.allows('patient_registration_link') =>
+          RegistrationOnlyPatients(
+            session: _session,
+            onBack: () => _open(ClinicSection.home),
+            onGenerate: () => unawaited(_registrationLink()),
+          ),
         ClinicSection.agenda when capabilities.agendaRead => AgendaScreen(
           snapshot: snapshot,
           onBack: () => _open(ClinicSection.home),
@@ -858,7 +891,9 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                 ClinicalSaveWarningBanner(
                   session: _session,
                   onReview:
-                      _session.saveWarning!.companySlug !=
+                      _session.saveWarning!.resource ==
+                              ClinicalFormResource.registrationLink ||
+                          _session.saveWarning!.companySlug !=
                               bootstrap.company.slug ||
                           (!{
                                 ClinicalFormResource.appointment,
@@ -897,7 +932,8 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
             child: Row(
               children: [
                 _nav(ClinicSection.home, 'Inicio'),
-                if (capabilities.patientsList)
+                if (capabilities.patientsList ||
+                    capabilities.allows('patient_registration_link'))
                   _nav(ClinicSection.patients, 'Pacientes'),
                 if (capabilities.agendaCreate)
                   Expanded(

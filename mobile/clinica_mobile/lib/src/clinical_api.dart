@@ -13,11 +13,13 @@ import 'clinical_record_models.dart';
 import 'clinical_document_models.dart';
 import 'clinical_workflow_models.dart';
 import 'clinical_files.dart';
+import 'clinical_registration_models.dart';
 
 part 'clinical_documents_api.dart';
 part 'clinical_workflows_api.dart';
 part 'clinical_linked_controls_api.dart';
 part 'clinical_agenda_api.dart';
+part 'clinical_registration_api.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {
@@ -102,6 +104,8 @@ class ClinicalFailure implements Exception {
     'native_session_unavailable' => 'La política de acceso no está disponible. No se cargaron datos clínicos.',
     'configuration_unavailable' =>
       'La conexión clínica no está habilitada en esta instalación.',
+    'clipboard_unavailable' => 'No se pudo copiar el enlace. Podés volver a copiarlo mientras esta pantalla siga abierta.',
+    'save_verification_required' => 'Hay un enlace cuyo resultado quedó sin confirmar. Leé y reconocé el aviso antes de generar otro.',
     'secure_storage_unavailable' => 'No se pudo acceder al almacenamiento protegido del dispositivo. No se abrirá la sesión clínica.',
     'rate_limited' || 'login_throttled' =>
       'Hay demasiados intentos. Esperá antes de volver a intentar.',
@@ -992,7 +996,10 @@ class ClinicalApiClient {
     Map<String, Object?> fields, {
     Map<String, ClinicalPickedFile> files = const {},
   }) async {
-    if (form.resource == ClinicalFormResource.linkedControlSession) {
+    if ({
+      ClinicalFormResource.linkedControlSession,
+      ClinicalFormResource.registrationLink,
+    }.contains(form.resource)) {
       throw const ClinicalFailure('invalid_request');
     }
     final scope = _active();
@@ -1507,7 +1514,14 @@ ClinicalFormDefinition _clinicalForm(
     throw const ClinicalFailure('invalid_response');
   }
   final rawSections = data['sections'];
-  if (rawSections is! List || rawSections.isEmpty || rawSections.length > 20) {
+  if (rawSections is! List ||
+      (rawSections.isEmpty &&
+          resource != ClinicalFormResource.registrationLink) ||
+      rawSections.length > 20) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  if (resource == ClinicalFormResource.registrationLink &&
+      rawSections.isNotEmpty) {
     throw const ClinicalFailure('invalid_response');
   }
   final names = <String>{};
@@ -1686,6 +1700,12 @@ ClinicalFormDefinition _clinicalForm(
     controlScope: controlScope,
     linkedScope: linkedScope,
     appointmentScope: appointmentScope,
+    title: resource == ClinicalFormResource.registrationLink
+        ? _optionalString(data, 'title')
+        : null,
+    helpText: resource == ClinicalFormResource.registrationLink
+        ? _optionalString(data, 'help_text')
+        : null,
     recipe: resource == ClinicalFormResource.recipe
         ? _recipeForm(data['recipe'])
         : null,
@@ -1713,6 +1733,12 @@ String _formResourcePath(
   ClinicalAppointmentActionScope? appointmentScope,
 }) {
   if (id != null) _validateId(id);
+  if (resource == ClinicalFormResource.registrationLink) {
+    if (id != null || patientId != null) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    return 'patients/registration-link/';
+  }
   if (resource == ClinicalFormResource.appointmentAction) {
     if (appointmentScope == null || id != appointmentScope.appointmentId) {
       throw const ClinicalFailure('invalid_request');

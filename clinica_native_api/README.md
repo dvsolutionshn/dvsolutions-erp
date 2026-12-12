@@ -204,6 +204,24 @@ intactos. Sólo la llamada nativa difiere sus avisos originales hasta el commit;
 rollback/recibo repetido no envían de nuevo. No se certifica entrega al paciente.
 Disponibilidad/bloqueos, series y fotos de citas siguen como subbloques pendientes.
 
+## Enlace de registro de paciente nuevo
+
+`patients/registration-link/form/` obtiene el intento autorizado y
+`POST patients/registration-link/` acepta únicamente `fields:{}`, revisión y clave.
+Usa el generador original y la invitación de siete días; no crea el expediente
+ni envía mensajes. Conserva las restricciones actuales de empresa, recepción,
+tarjetas, clínica de consulta y permisos de generar/crear pacientes.
+
+La URL usa sólo el origen HTTPS canónico configurado por el servidor y la ruta
+pública original. No recibe URL, paciente, empresa o vigencia del cliente. El
+token sólo aparece en la primera respuesta: la sesión/recibo guarda ID y digest,
+nunca el enlace. Un recibo repetido confirma la creación con `url:null`, sin
+recuperar el secreto ni generar otro. La app ofrece copiarlo explícitamente;
+no abre la web ni envía WhatsApp. El portapapeles es externo a la app.
+
+No se promete consumo de un solo uso: el formulario público original sigue
+intacto. Preconsultas y control global de invitaciones no se agregan en este bloque.
+
 ## Antes de activar una conexión real
 
 Este commit no despliega el servicio. Deben revisarse el release realmente activo,
@@ -216,6 +234,9 @@ la ubicación de esta API en Nginx/proxy/APM debe omitir o redactar argumentos,
 cuerpos, credenciales y tokens. No usar el log combinado estándar con `$request`
 completo para búsquedas clínicas. Si se desactiva el access log de esta ubicación,
 conservar métricas agregadas de estado/latencia y la auditoría autorizada del ERP.
+También redactar el segmento token de las rutas públicas originales de registro
+(`/formularios/clinica/nuevo/<token>/`), incluyendo proxy/APM, antes de distribuir
+enlaces reales. Esta revisión local no certifica la configuración de logs del servidor.
 No reemplazar el upstream ni el bloque Nginx general copiando un ejemplo.
 
 Publicar código no firma ni instala un IPA: el cliente necesita compilación iOS

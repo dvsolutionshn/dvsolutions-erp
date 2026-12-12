@@ -24,7 +24,8 @@ TTL_SECONDS = 900
 KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
 ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit",
                      "history_note_create", "history_note_edit", "recipe_create", "document_create",
-                     "treatment_create", "plan_create", "control_session_save", "control_slot_add", "linked_control_edit", "agenda_action"})
+                     "treatment_create", "plan_create", "control_session_save", "control_slot_add", "linked_control_edit", "agenda_action",
+                     "registration_link_create"})
 LINKED_OUTCOMES = frozenset({"draft", "finalized", "draft_saved"})
 
 
@@ -60,6 +61,10 @@ def _store(row, data, native):
 def _scope(action, resource_id, scope=None):
     if action not in ACTIONS or (resource_id is not None and (isinstance(resource_id, bool) or not isinstance(resource_id, int) or resource_id <= 0)):
         raise APIError("invalid_request", "La operación no es válida.")
+    if action == "registration_link_create":
+        if resource_id is not None or scope is not None:
+            raise APIError("invalid_request", "El enlace nuevo no admite un paciente o contexto externo.")
+        return None
     if action == "agenda_action":
         if (not isinstance(scope, dict) or set(scope) != {"appointment_id", "action", "source_company_slug"}
                 or not _positive_id(scope.get("appointment_id")) or resource_id != scope["appointment_id"]

@@ -12,6 +12,7 @@ class HomeScreen extends StatelessWidget {
     required this.onCompanyTap,
     this.showPatients = true,
     this.showAgenda = true,
+    this.showRegistrationEntry = false,
   });
 
   final ClinicSnapshot snapshot;
@@ -19,6 +20,7 @@ class HomeScreen extends StatelessWidget {
   final VoidCallback onCompanyTap;
   final bool showPatients;
   final bool showAgenda;
+  final bool showRegistrationEntry;
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +77,14 @@ class HomeScreen extends StatelessWidget {
                         badge: snapshot.patientTotal == null
                             ? 'Ver pacientes'
                             : '${snapshot.patientTotal} pacientes',
+                        colors: const [ClinicColors.teal, ClinicColors.blue],
+                        onOpen: onOpen,
+                      ),
+                    if (!showPatients && showRegistrationEntry)
+                      _HomeAction(
+                        section: ClinicSection.patients,
+                        description: 'Generar un enlace de registro de paciente nuevo con tus permisos actuales.',
+                        badge: 'Generar enlace',
                         colors: const [ClinicColors.teal, ClinicColors.blue],
                         onOpen: onOpen,
                       ),

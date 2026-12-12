@@ -36,6 +36,7 @@ controls = SimpleLazyObject(lambda: import_module("clinica_native_api.controls")
 linked_controls = SimpleLazyObject(lambda: import_module("clinica_native_api.linked_controls"))
 agenda_reads = SimpleLazyObject(lambda: import_module("clinica_native_api.agenda_reads"))
 agenda_actions = SimpleLazyObject(lambda: import_module("clinica_native_api.agenda_actions"))
+registration_links = SimpleLazyObject(lambda: import_module("clinica_native_api.registration_links"))
 
 
 logger = logging.getLogger(__name__)
@@ -251,7 +252,7 @@ def bootstrap(request):
                          **history_reads.capabilities(request), **history_reads.therapy_capabilities(request), **_write_permissions(request),
                          **recipes.permissions(request), **documents.permissions(request),
                          **treatments.permissions(request), **controls.permissions(request), **linked_controls.permissions(request),
-                         **agenda_actions.permissions(request)},
+                         **agenda_actions.permissions(request), **registration_links.permissions(request)},
     }
 
 
@@ -349,6 +350,17 @@ def agenda_action_save(request, appointment_id, action):
 @endpoint("GET", writing=True)
 def patient_form(request, patient_id=None):
     return {"company": _company(request.empresa_erp), "data": patient_writes.prepare(request, patient_id=patient_id)}
+
+
+@endpoint("GET", writing=True)
+def registration_link_form(request):
+    return {"company": _company(request.empresa_erp), "data": registration_links.prepare(request)}
+
+
+@endpoint("POST", writing=True)
+def registration_link_create(request):
+    return {"company": _company(request.empresa_erp),
+            "data": registration_links.submit(request, _write_payload(request))}
 
 
 @endpoint("GET", writing=True)

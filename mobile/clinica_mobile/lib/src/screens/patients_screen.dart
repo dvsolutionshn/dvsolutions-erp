@@ -14,6 +14,7 @@ class PatientsScreen extends StatefulWidget {
     this.onOpenPatient,
     this.initialQuery = '',
     this.onCreatePatient,
+    this.onGenerateRegistrationLink,
     this.onEditPatient,
     this.onOpenRecord,
     this.onOpenRecipes,
@@ -33,6 +34,7 @@ class PatientsScreen extends StatefulWidget {
   final ValueChanged<PatientSummary>? onOpenPatient;
   final String initialQuery;
   final VoidCallback? onCreatePatient;
+  final VoidCallback? onGenerateRegistrationLink;
   final ValueChanged<PatientSummary>? onEditPatient;
   final ValueChanged<PatientSummary>? onOpenRecord;
   final ValueChanged<PatientSummary>? onOpenRecipes, onOpenDocuments;
@@ -127,12 +129,18 @@ class _PatientsScreenState extends State<PatientsScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: () => _notice('Generar link de paciente nuevo'),
-          icon: const Icon(Icons.link),
-          label: const Text('Generar link de paciente nuevo'),
-        ),
-        const SizedBox(height: 12),
+        if (widget.onChoosePatient == null &&
+            (preview || widget.onGenerateRegistrationLink != null)) ...[
+          OutlinedButton.icon(
+            key: const Key('generate-registration-link'),
+            onPressed: preview
+                ? () => _notice('Generar link de paciente nuevo')
+                : widget.onGenerateRegistrationLink,
+            icon: const Icon(Icons.link),
+            label: const Text('Generar y copiar enlace'),
+          ),
+          const SizedBox(height: 12),
+        ],
         TextField(
           key: const Key('patient-search'),
           controller: _searchController,

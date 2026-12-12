@@ -1,0 +1,54 @@
+{
+  "reviewed_at": "2026-12-11",
+  "baseline_commit": "17be9153bcd40b1f7accd724f41d190255360c72",
+  "scope": {
+    "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+    "operation": "Native generation and explicit clipboard copy of the original seven-day new-patient registration invitation; authorized generation-only staff do not gain a patient directory.",
+    "shared_backend_change": "Extract only original token/hash/preview plus InvitacionRegistroPaciente creation into _crear_invitacion_registro_paciente. Original web AJAX/HTML origin, fields, templates, permissions and behavior preserved.",
+    "web_templates_css_js_billing_models_migrations_roles_accounts_dependencies_or_platform_bridges_changed": false,
+    "production_activation_or_deployment": false,
+    "real_patient_account_device_or_message_used": false
+  },
+  "backend_validation": {
+    "native_api_suite": {"executed": 367, "passed": 367, "skipped": 0, "command": "python -m django test clinica_native_api --settings=config.settings_native_api_test --noinput"},
+    "new_cases_in_total": {"registration_permissions_forms_tokens_receipts": 14, "transport_and_scope": 6},
+    "original_web_regression_in_unit_cases": "AJAX and HTML exercised across four companies: eight requests included in the14 cases, not eight additional tests.",
+    "real_policy_synthetic_http": {"executed": 5, "passed": 5, "settings": "config.settings_native_device_qa", "module": "clinica_native_api.registration_integration_cases", "note": "Existing private reviewed device-policy overlay; mechanically synchronized API and the single shared clinica/views.py helper. No private Core/config/models published. Strengthened role test also confirms patients GET403, without counting its rerun twice."},
+    "original_ajax_regression": {"executed": 1, "passed": 1, "case": "clinica.tests.ClinicaPacienteTests.test_generar_enlace_paciente_nuevo_ajax_devuelve_link_para_copiar"},
+    "checks": {"django": "No issues", "makemigrations_check_dry_run": "No changes detected"},
+    "isolation": "Synthetic in-memory SQLite, LocMem mail/cache and outgoing sockets blocked. No production credentials/database, real accounts, public-form GET, patient files, actual clipboard or WhatsApp/email sends."
+  },
+  "flutter_validation": {
+    "suite": {"executed": 283, "passed": 283, "command": "flutter --suppress-analytics test --reporter compact"},
+    "breakdown": {"existing_tests": 255, "new_wire_and_controller_contracts": 16, "new_widgets": 12},
+    "analyze": "No issues found",
+    "fixture": "Four-company actual synthetic HTTP envelopes; URLs contain an inert43-character token and sanitized grants/revisions, never usable secrets or credentials.",
+    "responsive": {"unique_pngs": 48, "matrix": "Six scenes x four companies x320/390 widths, plus separate320px text-scale2 widgets.", "scenes": ["patients-entry", "copied-masked", "replay", "another-confirmation", "generate-only-entry", "unknown-result"], "root_sampled": ["320-medical_spa-copied-synthetic.png", "390-luque_aestetic-replay-synthetic.png", "320-serviciosmedicos-generate-only-entry-synthetic.png", "390-hospital_mia-another-confirmation-synthetic.png"], "note": "Synthetic rendering and mocked clipboard/API, no complete token displayed. Not physical-phone or pixel-identical PWA certification."}
+  },
+  "verified_behaviors": [
+    "Existing granular generate/create alternatives, legacy patient permission, strict card-only generation, active company/license/module/readonly and device restrictions; no new directory/account/global-dashboard/source-Hospital grant",
+    "Generation-only entry exposes no names, search, counters or patients GET; ordinary doctor directory and navigation unchanged",
+    "Original random token/hash/preview, seven-day expiry and masked audit fields; generation creates neither patient nor preconsultation",
+    "Only fields{} plus original revision/grant accepted; no client URL, patient, company, lifetime, callback or token. Configured canonical HTTPS origin validated before generation, untrusted Host ignored",
+    "Native accepts only authenticated configured HTTPS origin and exact original route/token, rejecting userinfo/query/fragment/encoded/opaque URI tricks; no browser/WebView",
+    "Atomic original invitation and receipt; fresh authorization before replay. Receipt stores only keyed digest and ID, never the URL. Initial URL exists in response/controller RAM; replay confirms ID with URLnull and no duplicate",
+    "Revocation, another actor/company, tampering and construction/storage failures cannot generate or leak a link; rollback preserved",
+    "One-tap generation/copy, double-touch guard, clipboard failure retries only copy, expired links cannot be copied",
+    "Unknown outcome freezes exact intent for explicit verification. Another invitation requires confirmation; no automatic retry, revocation or message",
+    "Close/background/logout/company or authorization changes remove in-app URL and ignore late responses; unrelated Hospital-source revocation does not block own-company generation",
+    "Acknowledging an old warning cannot remove a newer unrelated unknown-save warning"
+  ],
+  "platforms": {
+    "android_debug": {"compiled": true, "variant": "debug/default-live-disabled", "sha256": "513d91c7aa56e4d1114e6438f4a24baac020219ba0a33922f6fcca74277cdb72", "bytes": 185618313, "apk_entries_checked": ["AndroidManifest.xml", "assets/flutter_assets/kernel_blob.bin", "lib/armeabi-v7a/libflutter.so", "lib/arm64-v8a/libflutter.so", "lib/x86_64/libflutter.so"], "artifact_committed_or_distributed": false, "physical_device_tested": false, "build": "gradlew app:assembleDebug --no-daemon with separate temporary C project cache, original Flutter debug target platforms; no source/SDK cleanup or dependency/platform changes."},
+    "ios": "Mac/Xcode, signing, distribution and physical iPhone testing remain deferred. No installed native iPhone update or App Store completion claim."
+  },
+  "recovery_environment": "After successful tests/build the local F volume repeatedly disappeared. All26 changed/untracked source files had been copied to a separate C recovery directory and individually SHA256-verified while F was accessible. Publication uses an independent C Git worktree based on the exact verified GitHub17be9153 commit, overlaid only with those verified files and this report. Tests/build ran before recovery over the same source; no implementation changes during recovery. No disk repair/remount, settings change, deletion, force push, overwrite of the original F checkout or remote deployment.",
+  "limitations_and_remaining": [
+    "Original public form does not guarantee single-use consumption; another link does not revoke earlier invitations. UI explains both facts.",
+    "Explicit OS clipboard and recipient copies are outside app control. No silent clipboard clearing or patient-delivery guarantee.",
+    "Canonical public HTTPS origin must match native configured API origin. Separate hosts need an explicitly reviewed trust contract; public token paths and API bodies need proxy/APM redaction before activation.",
+    "Receipts remain bounded to16 grants/15min per session. Secrets are not persisted just to offer recovery after expiry/new login.",
+    "Preconsultation links, specialized evaluation/tricopigmentation, remaining availability/series/photos, native inventory/products, purchases/providers and authorized configuration still need their own verified blocks.",
+    "Invoicing remains excluded and unchanged. API/writes/native live flags remain disabled by default; feature-branch publication neither deploys nor completes the entire native app."
+  ]
+}

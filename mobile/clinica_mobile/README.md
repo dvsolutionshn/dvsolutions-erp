@@ -18,11 +18,13 @@ ni una versión apta para uso con pacientes.**
   acotados y páginas; búsqueda por nombre en fechas anteriores/futuras. Incluye
   Reagendar (inicio y fin), Estado, Cancelar y Pagada/Cortesía bajo permisos
   independientes, sin convertir esas marcas en operaciones de facturación.
+  Pacientes incorpora generar/copiar el enlace original de registro, sólo con
+  su permiso actual y sin envíos automáticos ni datos del paciente en la app.
 - Se conserva la paleta y el orden de accesos de la PWA como referencia. No se ha
   certificado paridad visual exacta: faltan pantallas, variantes, tipografía,
   logos y revisión comparativa con la doctora.
-- Los demás módulos muestran su estado pendiente. No emiten facturas, generan
-  enlaces de pacientes ni alteran existencias. La compartición documental de este
+- Los demás módulos muestran su estado pendiente. No emiten facturas ni alteran
+  existencias. La compartición documental de este
   bloque es una acción explícita del sistema operativo, no un envío automático.
 - El modo offline usa exclusivamente datos ficticios. El modo conectado nunca
   los usa como sustituto de una respuesta real o de un error del servidor.
@@ -209,6 +211,25 @@ Al revocarse el acceso a la agenda central se descartan datos y texto de búsque
 del origen, conservando fecha/vista y el acceso propio autorizado a pacientes.
 No se reenvían guardados automáticamente. Disponibilidad/bloqueos, series y fotos
 de citas todavía son subbloques pendientes, al igual que otros módulos no clínicos.
+
+## Enlace de registro en Pacientes
+
+«Generar y copiar enlace» reutiliza la invitación original de siete días. El toque
+autoriza la generación y la copia al portapapeles; no envía mensajes, no abre una
+WebView y no crea el expediente hasta que el paciente complete el formulario público.
+Los usuarios autorizados a generar pero no a listar pacientes reciben sólo una
+tarjeta de registro, sin búsquedas, fichas, contadores o consulta al directorio.
+
+La dirección se valida contra el origen HTTPS del servidor y queda sólo en RAM;
+en pantalla se muestra enmascarada. Cerrar, suspender o cambiar autorización/empresa
+la descarta. La copia explícita pertenece al portapapeles del SO y puede permanecer
+fuera de la app; no se limpia el portapapeles automáticamente.
+
+Si se pierde la respuesta, «Verificar el mismo intento» usa el mismo recibo: puede
+confirmar que se generó, pero no recuperar la URL ni generar otra por sí solo.
+«Generar otro» requiere confirmación y no revoca el enlace previo. El formulario
+público conserva su comportamiento original: no se promete consumo de un solo uso.
+Preconsultas y control global de invitaciones siguen siendo recorridos separados.
 
 ## Despliegue
 

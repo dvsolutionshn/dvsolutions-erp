@@ -26,7 +26,7 @@ from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 from django.utils.text import slugify
 from django.views.decorators.cache import never_cache
-from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_http_methods, require_POST, require_safe
 from weasyprint import HTML
 
@@ -4969,6 +4969,20 @@ def enviar_preconsulta_whatsapp(request, empresa_slug, paciente_id, preconsulta_
     )
 
 
+@sensitive_variables("token_raw", "token_hash", "token_preview")
+def _crear_invitacion_registro_paciente(empresa, usuario):
+    """The original invitation creation, with no transport or alternate token."""
+    token_raw, token_hash, token_preview = generar_token_preconsulta()
+    invitacion = InvitacionRegistroPaciente.objects.create(
+        empresa=empresa,
+        token_hash=token_hash,
+        token_preview=token_preview,
+        fecha_expiracion=timezone.now() + timezone.timedelta(days=7),
+        creada_por=usuario,
+    )
+    return invitacion, token_raw
+
+
 @login_required
 @never_cache
 @require_POST
@@ -4983,14 +4997,7 @@ def generar_enlace_registro_paciente(request, empresa_slug):
         request.user.tiene_permiso_erp(permiso, empresa) for permiso in permisos
     ):
         raise PermissionDenied("No tiene permiso para generar enlaces de pacientes nuevos.")
-    token_raw, token_hash, token_preview = generar_token_preconsulta()
-    invitacion = InvitacionRegistroPaciente.objects.create(
-        empresa=empresa,
-        token_hash=token_hash,
-        token_preview=token_preview,
-        fecha_expiracion=timezone.now() + timezone.timedelta(days=7),
-        creada_por=request.user,
-    )
+    invitacion, token_raw = _crear_invitacion_registro_paciente(empresa, request.user)
     enlace_publico = request.build_absolute_uri(
         reverse("clinica_registro_paciente_publico", args=[token_raw])
     )

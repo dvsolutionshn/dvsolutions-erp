@@ -1,5 +1,6 @@
 enum ClinicalFormResource {
   patient('patients', 'paciente'),
+  registrationLink('patients', 'enlace de registro'),
   appointment('agenda', 'cita'),
   appointmentAction('agenda', 'acción de cita'),
   note('notes', 'nota clínica'),
@@ -198,6 +199,8 @@ class ClinicalFormDefinition {
     this.controlScope,
     this.linkedScope,
     this.appointmentScope,
+    this.title,
+    this.helpText,
   });
   final ClinicalFormResource resource;
   final String? id;
@@ -215,6 +218,7 @@ class ClinicalFormDefinition {
   final ClinicalControlScope? controlScope;
   final ClinicalLinkedControlScope? linkedScope;
   final ClinicalAppointmentActionScope? appointmentScope;
+  final String? title, helpText;
   Iterable<ClinicalFormField> get fields =>
       sections.expand((section) => section.fields);
 }

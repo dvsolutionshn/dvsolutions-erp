@@ -22,6 +22,7 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
     );
     final section = switch (warning.resource) {
       ClinicalFormResource.patient => 'Pacientes',
+      ClinicalFormResource.registrationLink => 'Enlaces de registro',
       ClinicalFormResource.appointment ||
       ClinicalFormResource.appointmentAction => 'Citas',
       ClinicalFormResource.note => 'Expediente y notas',
@@ -33,6 +34,8 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
       ClinicalFormResource.controlSession ||
       ClinicalFormResource.controlCapacity => 'Controles clínicos',
     };
+    final registration =
+        warning.resource == ClinicalFormResource.registrationLink;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxHeight: 210),
       child: SingleChildScrollView(
@@ -45,7 +48,9 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Un guardado quedó sin confirmar en ${company.name}. Revisá $section antes de crear otro registro.',
+                registration
+                    ? 'Un enlace de registro pudo haberse generado en ${company.name}, pero no se confirmó. No puede recuperarse desde este aviso; el enlace anterior podría seguir vigente.'
+                    : 'Un guardado quedó sin confirmar en ${company.name}. Revisá $section antes de crear otro registro.',
                 style: const TextStyle(
                   color: ClinicColors.navy,
                   fontSize: 12,
@@ -65,9 +70,15 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
                       final confirmed = await showDialog<bool>(
                         context: context,
                         builder: (context) => AlertDialog(
-                          title: const Text('¿Revisaste el registro?'),
-                          content: const Text(
-                            'Confirmá que verificaste si el guardado anterior existe antes de quitar este aviso. Este botón no guarda ni repite operaciones.',
+                          title: Text(
+                            registration
+                                ? 'Enlace sin confirmar'
+                                : '¿Revisaste el registro?',
+                          ),
+                          content: Text(
+                            registration
+                                ? 'El enlace anterior podría estar vigente aunque no se haya recuperado. Quitar este aviso no genera otro enlace. Si después generás otro, podrías tener varios enlaces vigentes.'
+                                : 'Confirmá que verificaste si el guardado anterior existe antes de quitar este aviso. Este botón no guarda ni repite operaciones.',
                           ),
                           actions: [
                             TextButton(
@@ -76,14 +87,21 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
                             ),
                             FilledButton(
                               onPressed: () => Navigator.pop(context, true),
-                              child: const Text('Sí, ya revisé'),
+                              child: Text(
+                                registration ? 'Entendido' : 'Sí, ya revisé',
+                              ),
                             ),
                           ],
                         ),
                       );
-                      if (confirmed == true) session.acknowledgeSaveWarning();
+                      if (confirmed == true &&
+                          identical(session.saveWarning, warning)) {
+                        session.acknowledgeSaveWarning();
+                      }
                     },
-                    child: const Text('Ya revisé'),
+                    child: Text(
+                      registration ? 'Entiendo el estado' : 'Ya revisé',
+                    ),
                   ),
                 ],
               ),

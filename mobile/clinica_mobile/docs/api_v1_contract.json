@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.6.0-native-calendar-ranges-and-dedicated-actions",
+  "contract_version": "1.7.0-native-new-patient-registration-link",
   "reviewed_at": "2026-12-11",
   "implementation": "clinica_native_api",
   "status": "implemented_default_disabled_pending_controlled_activation",
@@ -50,6 +50,8 @@
     "error_note": "The error envelope is FLAT. Never display arbitrary server exception text, redirects, SQL errors or HTML. All responses no-store."
   },
   "routes": [
+    {"method": "GET", "path": "patients/registration-link/form/", "response": ["ok", "company", "data{schema_version,resource_id:null,sections:[],revision,submission_key,title,help_text}"]},
+    {"method": "POST", "path": "patients/registration-link/", "body": ["fields:{}", "revision", "submission_key"], "response": ["ok", "company", "data{id,generated:true,token_available,url:string|null,expires_at}"]},
     {"method": "GET", "path": "agenda/<appointment_id>/actions/<reschedule|state|cancel|marks>/form/", "response": ["ok", "company", "data{scope,sections,resource_id,revision,submission_key,optional:submit_confirmation}"]},
     {"method": "POST", "path": "agenda/<appointment_id>/actions/<reschedule|state|cancel|marks>/", "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id,saved:true}"]},
     {"method": "GET", "path": "patients/<source_patient_id>/controls/<kind>/sessions/<session_id>/linked/form/", "response": ["ok", "company:selected", "data{scope,patient,resource_id,sections,revision,submission_key,submit_confirmation}"]},
@@ -170,7 +172,7 @@
     "sharing": "Explicit system share sheet only, never a claim of actual patient delivery; no WhatsApp Cloud/email send, public link or automatic recipient. Tests never invoke real transports.",
     "excluded_operations": "No deletion/replacement of historical documents/notes, editing historical prescriptions, new signing operation, manual admin or generated incapacity-print PDF in this block. An incapacity without an attached file preserves and displays its original recorded fields."
   },
-  "not_in_this_block": ["Patient profile photos", "Appointment photos or recurring-series editor", "Dedicated reschedule/cancel/delete flows beyond authorized edit fields", "Invoice PDFs/sends", "Inventory writes", "User/role management", "General anamnestic questionnaire editing", "Specialized evaluation/tricopigmentation board capture", "Note deletion or new signature flow", "App Store/TestFlight publishing", "Automatic real-device approval", "Unattended production activation"],
+  "not_in_this_block": ["Patient profile photos", "Appointment availability/blocks, photos or recurring-series editor", "Physical appointment deletion", "Preconsultation link generation", "Invoice PDFs/sends", "Inventory writes", "User/role management", "General anamnestic questionnaire editing", "Specialized evaluation/tricopigmentation board capture", "Note deletion or new signature flow", "App Store/TestFlight publishing", "Automatic real-device approval", "Unattended production activation"],
   "direct_workflow_contract": {
     "capabilities": ["treatments_read", "treatment_create", "plans_read", "plan_create", "therapies_read", "therapy_note_create", "controls_read", "control_write", "controls_read_camara_hiperbarica", "control_write_camara_hiperbarica", "controls_read_terapias_postquirurgicas", "control_write_terapias_postquirurgicas"],
     "therapy": "Reuse existing typed therapies note routes/forms and read/write permissions, not a new model. An initialArea filter never grants other history areas or general answers.",
@@ -215,9 +217,20 @@
     "lifecycle": "Selected view/date persist in RAM across normal revalidation, with old day one-tap behavior retained. Source revocation clears source-bound records AND patient search text/period, preserving view/date and own patient directory; stale range and POST results ignored. No automatic POST retry.",
     "remaining": "Availability/busy blocks, recurring-series capture and appointment photos are separate pending native subflows; no destructive deletion, new permissions or fiscal expansion introduced by these four actions."
   },
+  "registration_link_contract": {
+    "capability": "patient_registration_link, exactly the existing generation/create-patient permission alternative and original granular/card-only/readonly/company restrictions; no account or global invitation-control grant",
+    "generation": "Original random token/hash/preview and InvitacionRegistroPaciente, original seven-day expiry and existing audit. The shared helper preserves web behavior. No patient/record is created by generation; the original public form handles registration later.",
+    "intent": "registration_link_create with resource_id=null and no extra scope; existing native Session/user/company binding and fresh authorization before save or receipt replay. POST fields must be exactly empty; no client URL, patient, company, lifetime, callback or raw token.",
+    "url": "Server-owned canonical HTTPS origin plus original reverse path /formularios/clinica/nuevo/<token>/. Ignore inbound Host/query/body URLs. Native client validates current configured backend HTTPS origin, exact route and safe token before offering copy; no navigation or WebView.",
+    "privacy": "Only the initial successful response exposes the raw link. URL stays in RAM until explicit OS clipboard copy and is cleared on close/background/company/auth invalidation; never placed in Session, preferences, receipts, audit reasons or logs. The OS clipboard and recipient copies are outside app control.",
+    "receipt": "Original transaction stores only keyed intent digest and invitation ID. Initial save captures URL ephemerally after commit. Replay confirms generated=true/token_available=false/url=null without regenerating or recovering the secret; another link requires explicit new action, never an automatic retry.",
+    "public_form_limit": "Seven-day invitation, not a claim of single-use consumption: the existing public form behavior is unchanged. No revocation, public-form edits, messages or patient delivery guarantee introduced.",
+    "remaining": "Preconsultation links, questionnaires and the ERP owner's global invitation dashboard are separate flows; generating a registration link does not grant their permissions."
+  },
   "activation_requirements": [
     "Controlled review of actual active release and approved policy/schema, preserving all unpublished changes.",
     "Explicit activation plan, rollback and HTTPS/proxy configuration; no broad git pull/restart against an unrelated checkout.",
+    "Verify registration public canonical HTTPS origin matches the native configured API origin before activating generation; separate API/public hosts require an explicitly reviewed trusted-origin contract, not accepting arbitrary response domains.",
     "Suppress/redact native API query strings, credentials, tokens and bodies in Nginx/proxy/APM logs before real patient searches. Standard combined access logs expose q names.",
     "Native signing/build and physical iPhone/Android validation. Windows widget tests do not verify Keychain, UIKit cover or real device authorization UX."
   ]
