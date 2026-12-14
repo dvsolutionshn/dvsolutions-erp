@@ -124,8 +124,16 @@ def _origen_publico():
     return ""
 
 
-def _enviar_plantilla(config, numero, plantilla, enlace):
+def _enviar_plantilla(config, numero, plantilla, recordatorio, enlace):
     nombre, idioma = plantilla
+    paciente = recordatorio.paciente
+    nombre_paciente = (paciente.primer_nombre or paciente.nombre or "").split()
+    parametros = (
+        nombre_paciente[0] if nombre_paciente else "paciente",
+        " ".join(recordatorio.tratamiento.split()),
+        recordatorio.fecha_recomendada.strftime("%d/%m/%Y"),
+        enlace,
+    )
     return _post_whatsapp(config, {
         "messaging_product": "whatsapp",
         "recipient_type": "individual",
@@ -134,7 +142,9 @@ def _enviar_plantilla(config, numero, plantilla, enlace):
         "template": {
             "name": nombre,
             "language": {"code": idioma},
-            "components": [{"type": "body", "parameters": [{"type": "text", "text": enlace}]}],
+            "components": [{
+                "type": "body", "parameters": [{"type": "text", "text": valor} for valor in parametros],
+            }],
         },
     })
 
@@ -178,7 +188,7 @@ def _procesar_recordatorio(empresa, recordatorio_id, ahora, origen, config, plan
     if recordatorio is None:
         return estado
     try:
-        respuesta = _enviar_plantilla(config, destino[0], plantilla, destino[1])
+        respuesta = _enviar_plantilla(config, destino[0], plantilla, recordatorio, destino[1])
     except WhatsAppAPIError as error:
         causa = error.__cause__
         if isinstance(causa, HTTPError) and 400 <= causa.code < 500 and causa.code != 408:

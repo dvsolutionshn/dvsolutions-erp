@@ -120,7 +120,7 @@
 .patient-reminder-field label{display:block;margin-bottom:6px;color:#60768b;font-size:9px;font-weight:900;letter-spacing:.1em;text-transform:uppercase}
 .patient-reminder-field input,.patient-reminder-field select{width:100%;min-height:42px;border:1px solid #bfd2e5;border-radius:12px;background:#fff;padding:0 11px;color:#102338;font:inherit}
 .patient-reminder-field input:focus,.patient-reminder-field select:focus{outline:0;border-color:#7c3aed;box-shadow:0 0 0 3px rgba(124,58,237,.11)}
-.patient-reminder-service{grid-column:1/-1;max-width:420px}
+.patient-reminder-booking{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px;max-width:680px}
 .patient-reminder-optin{display:flex;align-items:flex-start;gap:10px;margin-top:14px;color:#344b60;font-size:14px;line-height:1.45}
 .patient-reminder-optin input{margin:3px 0 0;inline-size:17px;block-size:17px;flex:none;accent-color:#08776e}
 .patient-reminder-history-title{margin:18px 0 0;color:#102338;font-size:1rem}
@@ -457,7 +457,7 @@ document.addEventListener("DOMContentLoaded",function(){
         </label>
     </div>
     <div class="patient-reminder-preset-actions">
-        <span>{% if recordatorios_whatsapp_activos %}Ajuste la fecha y hora de envío. Si el nombre del tratamiento difiere del catálogo de citas, seleccione el servicio correspondiente.{% else %}Al seleccionar un seguimiento aparecera inmediatamente con su fecha sugerida. Puede ajustarla antes de enviarlo al calendario.{% endif %}</span>
+        <span>{% if recordatorios_whatsapp_activos %}La fecha de envío indica cuándo llegará el recordatorio. La fecha recomendada para el tratamiento aparecerá en el mensaje. Si el nombre del tratamiento difiere del catálogo de citas, seleccione el servicio correspondiente.{% else %}Al seleccionar un seguimiento aparecera inmediatamente con su fecha sugerida. Puede ajustarla antes de enviarlo al calendario.{% endif %}</span>
     </div>
     {% if recordatorios_whatsapp_activos and recordatorios_whatsapp_configurados is False %}
     <p class="patient-reminder-config" role="status">El envío por WhatsApp se habilitará cuando la plantilla esté configurada.</p>
@@ -508,15 +508,21 @@ document.addEventListener("DOMContentLoaded",function(){
                 </div>
                 <button type="button" class="patient-reminder-remove" data-remove-reminder aria-label="Quitar seguimiento">×</button>
                 {% if recordatorios_whatsapp_activos %}
-                <div class="patient-reminder-field patient-reminder-service">
-                    <label>Servicio para la cita</label>
-                    {% include "clinica/partials/servicio_recordatorio_whatsapp.html" %}
+                <div class="patient-reminder-booking">
+                    <div class="patient-reminder-field">
+                        <label>Fecha recomendada para el tratamiento</label>
+                        <input type="date" name="fecha_recomendada[]" aria-label="Fecha recomendada para el tratamiento">
+                    </div>
+                    <div class="patient-reminder-field">
+                        <label>Servicio para la cita</label>
+                        {% include "clinica/partials/servicio_recordatorio_whatsapp.html" %}
+                    </div>
                 </div>
                 {% endif %}
             </div>
         </div>
         {% if recordatorios_whatsapp_activos %}
-        <label class="patient-reminder-optin"><input type="checkbox" name="whatsapp_autorizado" value="1" required><span>El paciente autorizó recibir este recordatorio por WhatsApp.</span></label>
+        <label class="patient-reminder-optin"><input type="checkbox" name="whatsapp_autorizado" value="1" required><span>El paciente autorizó recibir recordatorios por WhatsApp que incluyan el nombre de su tratamiento.</span></label>
         {% endif %}
         <div class="patient-reminder-actions">
             <button type="button" class="erp-btn-secondary" id="addTreatmentReminder">+ Agregar otro seguimiento</button>
@@ -529,7 +535,8 @@ document.addEventListener("DOMContentLoaded",function(){
         {% for recordatorio in recordatorios_whatsapp %}
         <div class="patient-reminder-chip">
             <strong>{{ recordatorio.tratamiento }}</strong>
-            <span><time datetime="{{ recordatorio.programada_para|date:'c' }}">{{ recordatorio.programada_para|date:"d/m/Y h:i A" }}</time> · {{ recordatorio.get_estado_display }}{% if recordatorio.profesional %} · {{ recordatorio.profesional.nombre }}{% endif %}</span>
+            <span>Envío <time datetime="{{ recordatorio.programada_para|date:'c' }}">{{ recordatorio.programada_para|date:"d/m/Y h:i A" }}</time> · {{ recordatorio.get_estado_display }}{% if recordatorio.profesional %} · {{ recordatorio.profesional.nombre }}{% endif %}</span>
+            {% if recordatorio.fecha_recomendada %}<span>Fecha recomendada <time datetime="{{ recordatorio.fecha_recomendada|date:'Y-m-d' }}">{{ recordatorio.fecha_recomendada|date:'d/m/Y' }}</time></span>{% endif %}
         </div>
         {% endfor %}
     </div>
@@ -641,11 +648,19 @@ document.addEventListener("DOMContentLoaded",function(){
         const hora = row.querySelector('select[name="hora[]"]');
         if(hora){ hora.value = programarWhatsApp ? "" : "09:00"; }
     }
+    function filaVacia(row){
+        return !row.querySelector('input[name="tratamiento[]"]').value.trim()
+            && !row.querySelector('input[name="fecha[]"]').value
+            && (!programarWhatsApp || (!row.querySelector('input[name="fecha_recomendada[]"]').value
+                && !row.querySelector('select[name="hora[]"]').value
+                && !row.querySelector('select[name="profesional[]"]').value
+                && !row.querySelector('select[name="servicio[]"]').value));
+    }
     function createRow(){
         const base = rows.querySelector(".patient-reminder-row");
         if(!base){ return null; }
         const allRows = rows.querySelectorAll(".patient-reminder-row");
-        const firstEmpty = allRows.length === 1 && !base.querySelector('input[name="tratamiento[]"]')?.value && !base.querySelector('input[name="fecha[]"]')?.value;
+        const firstEmpty = allRows.length === 1 && filaVacia(base);
         const row = firstEmpty ? base : base.cloneNode(true);
         resetRow(row);
         if(!firstEmpty){
@@ -679,12 +694,13 @@ document.addEventListener("DOMContentLoaded",function(){
             const tratamiento = row.querySelector('input[name="tratamiento[]"]');
             const fecha = row.querySelector('input[name="fecha[]"]');
             if(!programarWhatsApp){ return Boolean(tratamiento.value.trim() && fecha.value); }
+            const recomendada = row.querySelector('input[name="fecha_recomendada[]"]');
             const hora = row.querySelector('select[name="hora[]"]');
             const profesional = row.querySelector('select[name="profesional[]"]');
-            const servicio = row.querySelector('select[name="servicio[]"]');
-            const iniciada = Boolean(tratamiento.value.trim() || fecha.value || hora.value || profesional.value || servicio.value);
-            [tratamiento, fecha, hora, profesional].forEach(campo => campo.required = iniciada);
-            return Boolean(tratamiento.value.trim() && fecha.value && hora.value && profesional.value);
+            const obligatorios = [tratamiento, fecha, recomendada, hora, profesional];
+            const iniciada = !filaVacia(row);
+            obligatorios.forEach(campo => campo.required = iniciada);
+            return obligatorios.every(campo => campo.value.trim());
         });
         submitButton.disabled = !completas.some(Boolean);
     }
@@ -710,16 +726,19 @@ document.addEventListener("DOMContentLoaded",function(){
             }
             const reusable = Array.from(rows.querySelectorAll(".patient-reminder-row")).find(function(candidate){
                 return candidate.dataset.presetKey === undefined
-                    && !candidate.querySelector('input[name="tratamiento[]"]')?.value.trim()
-                    && !candidate.querySelector('input[name="fecha[]"]')?.value;
+                    && filaVacia(candidate);
             });
             const row = existing || reusable || createRow();
             if(!row){ return; }
             row.dataset.presetKey = presetKey;
             row.querySelector('input[name="tratamiento[]"]').value = preset.dataset.treatment || "";
-            row.querySelector('input[name="fecha[]"]').value = toDateInputValue(calculatePresetDate(preset));
-            const hora = row.querySelector('select[name="hora[]"]');
-            if(programarWhatsApp && !hora.value){ hora.value = "09:00"; }
+            const fechaSugerida = toDateInputValue(calculatePresetDate(preset));
+            row.querySelector('input[name="fecha[]"]').value = fechaSugerida;
+            if(programarWhatsApp){
+                row.querySelector('input[name="fecha_recomendada[]"]').value = fechaSugerida;
+                const hora = row.querySelector('select[name="hora[]"]');
+                if(!hora.value){ hora.value = "09:00"; }
+            }
             const note = row.querySelector('input[name="nota[]"]');
             if(note){ note.value = `Retoque automatico sugerido a ${presetIntervalLabel(preset)}.`; }
             updateSubmitState();

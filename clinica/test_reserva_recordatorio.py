@@ -66,7 +66,7 @@ class ReservaRecordatorioWhatsAppTests(TestCase):
         cls.recordatorio = RecordatorioTratamientoWhatsApp.objects.create(
             empresa=cls.empresa, paciente=cls.paciente, servicio=cls.servicio, profesional=cls.profesional,
             tratamiento="Tratamiento confidencial QA", nota="Nota confidencial QA",
-            programada_para=ahora, whatsapp_autorizado_en=ahora,
+            programada_para=ahora, fecha_recomendada=timezone.localdate(ahora), whatsapp_autorizado_en=ahora,
             destino_huella=huella_contacto_recordatorio("50499991062"), estado="enviado",
             enviada_en=ahora, vencimiento_enlace=ahora + timedelta(days=14),
         )

@@ -23,6 +23,7 @@ class Migration(migrations.Migration):
                 ('tratamiento', models.CharField(max_length=180)),
                 ('nota', models.TextField(blank=True)),
                 ('programada_para', models.DateTimeField()),
+                ('fecha_recomendada', models.DateField()),
                 ('whatsapp_autorizado_en', models.DateTimeField()),
                 ('destino_huella', models.CharField(editable=False, max_length=64)),
                 ('estado', models.CharField(choices=[('pendiente', 'Pendiente'), ('en_proceso', 'En proceso'), ('enviado', 'Enviado'), ('error', 'No enviado'), ('incierto', 'Envío sin confirmar'), ('omitido', 'Omitido'), ('cancelado', 'Cancelado')], default='pendiente', max_length=16)),

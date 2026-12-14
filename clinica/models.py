@@ -583,6 +583,7 @@ class RecordatorioTratamientoWhatsApp(models.Model):
     tratamiento = models.CharField(max_length=180)
     nota = models.TextField(blank=True)
     programada_para = models.DateTimeField()
+    fecha_recomendada = models.DateField()
     whatsapp_autorizado_en = models.DateTimeField()
     destino_huella = models.CharField(max_length=64, editable=False)
     creada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)

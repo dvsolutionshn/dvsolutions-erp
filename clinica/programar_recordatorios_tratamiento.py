@@ -5,6 +5,7 @@ import unicodedata
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 
 from core.access import interfaz_clinica_activa
 from core.clinical_permissions import rol_clinico_granular
@@ -18,7 +19,7 @@ from .restricciones_citas import validar_paciente_para_cita
 
 EMPRESA_RECORDATORIOS_TRATAMIENTO = "hospital_mia"
 CATEGORIAS_RESERVABLES = ("consulta", "control", "procedimiento", "tratamiento", "spa")
-CAMPOS_FILA = ("tratamiento", "fecha", "hora", "periodo", "profesional", "servicio", "nota")
+CAMPOS_FILA = ("tratamiento", "fecha", "hora", "periodo", "fecha_recomendada", "profesional", "servicio", "nota")
 
 
 def puede_programar_recordatorios_tratamiento(usuario, empresa):
@@ -99,6 +100,15 @@ def _filas_solicitadas(empresa, datos, armar_fecha_hora):
                 raise ValidationError("Seleccione una fecha, hora y AM o PM para el envío.") from None
             if programada < ahora.replace(second=0, microsecond=0):
                 raise ValidationError("La hora de envío ya pasó.")
+            try:
+                recomendada = parse_date(fila["fecha_recomendada"])
+            except ValueError:
+                recomendada = None
+            if (
+                recomendada is None or recomendada < timezone.localdate(programada)
+                or recomendada.year > ahora.year + 10
+            ):
+                raise ValidationError("Indique una fecha recomendada igual o posterior a la fecha de envío.")
             profesional = profesionales.get(_seleccion_id(fila["profesional"]))
             if not profesional:
                 raise ValidationError("Seleccione un profesional activo de Hospital Mía.")
@@ -114,7 +124,7 @@ def _filas_solicitadas(empresa, datos, armar_fecha_hora):
             continue
         recordatorios.append({
             "tratamiento": tratamiento, "programada_para": programada,
-            "profesional": profesional, "servicio": servicio, "nota": fila["nota"],
+            "profesional": profesional, "servicio": servicio, "nota": fila["nota"], "fecha_recomendada": recomendada,
         })
     if errores:
         raise ValidationError(errores)
@@ -145,6 +155,7 @@ def programar_recordatorios_whatsapp(*, usuario, empresa, paciente_id, datos, ar
                 defaults={
                     "profesional": fila["profesional"], "servicio": fila["servicio"], "nota": fila["nota"],
                     "creada_por": usuario, "whatsapp_autorizado_en": timezone.now(), "destino_huella": huella,
+                    "fecha_recomendada": fila["fecha_recomendada"],
                 },
             )
             creados += creado

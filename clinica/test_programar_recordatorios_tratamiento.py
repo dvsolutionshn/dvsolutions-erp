@@ -38,6 +38,7 @@ class ProgramarRecordatoriosTratamientoTests(TestCase):
     def datos(self):
         return {
             "tratamiento[]": "Control de seguimiento", "fecha[]": self.fecha.isoformat(),
+            "fecha_recomendada[]": (self.fecha + timedelta(days=3)).isoformat(),
             "hora[]": "02:30", "periodo[]": "PM", "profesional[]": str(self.profesional.pk),
             "servicio[]": "", "nota[]": "Nota interna QA", "whatsapp_autorizado": "1", "next": "seguimientos",
         }
@@ -49,6 +50,7 @@ class ProgramarRecordatoriosTratamientoTests(TestCase):
         recordatorio = RecordatorioTratamientoWhatsApp.objects.get()
         self.assertEqual(recordatorio.estado, "pendiente")
         self.assertEqual(recordatorio.servicio, self.servicio)
+        self.assertEqual(recordatorio.fecha_recomendada, self.fecha + timedelta(days=3))
         local = timezone.localtime(recordatorio.programada_para)
         self.assertEqual((local.date(), local.hour, local.minute), (self.fecha, 14, 30))
         self.assertFalse(CitaClinica.objects.exists())

@@ -48,6 +48,7 @@ class RecordatoriosTratamientoWorkerTests(TestCase):
         return Paciente.objects.create(
             empresa=empresa, expediente_codigo=codigo, nombre="Nombre clínico de prueba",
             whatsapp=numero, tipo_id="rtn", identidad=f"050120060001{codigo[-1]}",
+            primer_nombre="Elena", primer_apellido="Apellido QA",
         )
 
     def setUp(self):
@@ -60,12 +61,13 @@ class RecordatoriosTratamientoWorkerTests(TestCase):
         return RecordatorioTratamientoWhatsApp.objects.create(
             empresa=paciente.empresa, paciente=paciente, tratamiento="Tratamiento privado QA", nota="Nota privada QA",
             programada_para=fecha or self.ahora - timedelta(minutes=1),
+            fecha_recomendada=timezone.localdate(self.ahora) + timedelta(days=20),
             whatsapp_autorizado_en=self.ahora - timedelta(days=1),
             destino_huella=huella_contacto_recordatorio(telefono), **campos,
         )
 
     @patch("clinica.recordatorios_tratamiento._post_whatsapp")
-    def test_envia_una_vez_sin_citas_ni_datos_clinicos_y_guarda_recibo(self, enviar):
+    def test_envia_una_vez_sin_citas_con_cuatro_variables_y_guarda_recibo(self, enviar):
         recordatorio = self.crear_recordatorio()
         enviar.return_value = {
             "contacts": [{"input": "no-guardar"}],
@@ -84,10 +86,16 @@ class RecordatoriosTratamientoWorkerTests(TestCase):
         self.assertEqual(payload["template"]["name"], "seguimiento_aprobado")
         self.assertEqual(
             payload["template"]["components"],
-            [{"type": "body", "parameters": [{"type": "text", "text": "https://clinica.example/formularios/clinica/reservar/token/"}]}],
+            [{"type": "body", "parameters": [
+                {"type": "text", "text": "Elena"},
+                {"type": "text", "text": recordatorio.tratamiento},
+                {"type": "text", "text": recordatorio.fecha_recomendada.strftime("%d/%m/%Y")},
+                {"type": "text", "text": "https://clinica.example/formularios/clinica/reservar/token/"},
+            ]}],
         )
         self.assertNotIn(self.paciente.nombre, str(payload))
-        self.assertNotIn(recordatorio.tratamiento, str(payload))
+        self.assertNotIn(recordatorio.nota, str(payload))
+        self.assertNotIn(self.paciente.identidad, str(payload))
         recordatorio.refresh_from_db()
         self.assertEqual(recordatorio.intentos, 1)
         self.assertEqual(recordatorio.estado, recordatorio.Estado.ENVIADO)
