@@ -1,6 +1,7 @@
 from datetime import timedelta
 from unittest.mock import Mock, patch
 
+from django.apps import apps
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -201,7 +202,14 @@ class SeguimientoWhatsAppCategoriasTests(TestCase):
         salientes = webhooks.objects.filter.return_value.annotate.return_value.filter.return_value
         salientes.values_list.return_value = [evento_propio, *eventos_conocidos]
         lotes = [{"registros": [{"id_whatsapp": "wamid.QA.Expediente"}]}]
-        with patch("clinica.seguimiento_whatsapp.apps.get_model", return_value=webhooks), patch(
+        obtener_modelo = apps.get_model
+
+        def resolver_modelo(app_label, model_name=None, **kwargs):
+            if app_label == "crm" and model_name == "MensajeWhatsAppWebhook":
+                return webhooks
+            return obtener_modelo(app_label, model_name, **kwargs)
+
+        with patch("clinica.seguimiento_whatsapp.apps.get_model", side_effect=resolver_modelo), patch(
             "clinica.seguimiento_whatsapp._leer_lotes", return_value=lotes,
         ):
             respuesta = self.client.get(self.url(), {"categoria": "otros"})
