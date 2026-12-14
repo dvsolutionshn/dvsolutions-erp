@@ -1131,6 +1131,7 @@ def configuracion_producto_clinico(request, empresa_slug):
 def pacientes(request, empresa_slug):
     empresa = _empresa_desde_slug(empresa_slug)
     autorizar_pacientes_app(request, empresa, "puede_ver_pacientes", "puede_pacientes")
+    puede_previsualizar_lote = _puede_previsualizar_enlaces_historia_lote(request.user, empresa)
     q = (request.GET.get("q") or "").strip()
     if pacientes_solo_tarjetas(request.user, empresa):
         pacientes_qs = _buscar_tarjetas_pacientes(empresa, q).only(
@@ -1142,6 +1143,7 @@ def pacientes(request, empresa_slug):
             "pacientes": Paginator(pacientes_qs, 25).get_page(request.GET.get("page")),
             "q": q,
             "vista_pacientes_solo_tarjetas": True,
+            "puede_previsualizar_enlaces_historia_lote": puede_previsualizar_lote,
         }
         anotar_estados_historia(empresa, contexto["pacientes"])
         template = "clinica/pacientes.html"
@@ -1185,6 +1187,7 @@ def pacientes(request, empresa_slug):
             "puede_buscar_identidad": puede_buscar_identidad,
             "vista_pacientes_limitada": True,
             "puede_abrir_expediente_limitado": puede_abrir_expediente_limitado(request.user, empresa),
+            "puede_previsualizar_enlaces_historia_lote": puede_previsualizar_lote,
             **contexto_selector_recetas_app(request, empresa),
         })
         respuesta["Cache-Control"] = "private, no-store"
@@ -1231,6 +1234,7 @@ def pacientes(request, empresa_slug):
         "cumpleaneros_mes": cumpleaneros_mes,
         "vista_premium_pacientes": vista_premium_pacientes,
         "puede_eliminar_pacientes": _puede_eliminar_pacientes(request.user, empresa),
+        "puede_previsualizar_enlaces_historia_lote": puede_previsualizar_lote,
         **contexto_selector_recetas_app(request, empresa),
     })
 
@@ -4671,6 +4675,40 @@ def _puede_enviar_preconsulta_heredada(usuario, empresa):
             and any(usuario.tiene_permiso_erp(permiso, empresa) for permiso in PERMISOS_ACCESO_HISTORIAL)
         )
     )
+
+
+def _puede_previsualizar_enlaces_historia_lote(usuario, empresa):
+    return (
+        empresa.slug == "hospital_mia"
+        and interfaz_clinica_activa(empresa)
+        and empresa.tiene_modulo_activo("clinica_medica")
+        and usuario.puede_acceder_empresa(empresa)
+        and (
+            _puede_enviar_enlace_delegado(usuario, empresa)
+            or _puede_enviar_preconsulta_heredada(usuario, empresa)
+        )
+    )
+
+
+@login_required
+@never_cache
+@require_GET
+def previsualizar_enlaces_historia_lote(request, empresa_slug):
+    from .previsualizacion_enlaces_historia import (
+        previsualizar_enlaces_historia_lote as resumir_destinatarios,
+        whatsapp_configurado_para_enlaces,
+    )
+
+    if empresa_slug != "hospital_mia":
+        raise Http404("La vista previa no está disponible para esta empresa.")
+    empresa = _empresa_desde_slug(empresa_slug)
+    if not _puede_previsualizar_enlaces_historia_lote(request.user, empresa):
+        raise PermissionDenied("No tiene permiso para revisar este envío.")
+    return render(request, "clinica/previsualizar_enlaces_historia_lote.html", {
+        "empresa": empresa,
+        "resumen": resumir_destinatarios(empresa),
+        "whatsapp_configurado": whatsapp_configurado_para_enlaces(empresa),
+    })
 
 
 def _volver_desde_enlace(request, empresa, paciente=None):

@@ -23,6 +23,7 @@ urlpatterns = [
     path("manuales-pdf/enviar/app/", views.manuales_pdf_app_enviar, name="clinica_manuales_pdf_app_enviar"),
     path("pacientes/", views.pacientes, name="clinica_pacientes"),
     path("pacientes/sugerencias/", views.pacientes_sugerencias, name="clinica_pacientes_sugerencias"),
+    path("pacientes/expedientes-pendientes/whatsapp/", views.previsualizar_enlaces_historia_lote, name="clinica_previsualizar_enlaces_historia_lote"),
     path("pacientes/crear/", views.crear_paciente, name="clinica_crear_paciente"),
     path("pacientes/enlace-registro/generar/", views.generar_enlace_registro_paciente, name="clinica_generar_enlace_registro_paciente"),
     path("pacientes/enlaces-registro/", views.control_enlaces_registro_paciente, name="clinica_control_enlaces_registro_paciente"),

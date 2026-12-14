@@ -51,6 +51,14 @@ def contexto_estado_historia(empresa, paciente):
     }
 
 
+def pacientes_con_historia_general_completa(empresa, paciente_ids):
+    completados = set()
+    for registro in _historias_completadas(empresa, paciente_ids).iterator():
+        if registro.paciente_id not in completados and _es_respuesta_completa(registro):
+            completados.add(registro.paciente_id)
+    return completados
+
+
 def anotar_estados_historia(empresa, pacientes):
     """Una consulta por listado; sólo se agregan el estado y su etiqueta al contexto."""
     objetos = list(pacientes)
@@ -58,10 +66,7 @@ def anotar_estados_historia(empresa, pacientes):
         return
     if any(paciente.empresa_id != empresa.pk for paciente in objetos):
         raise PermissionDenied("El listado contiene pacientes de otra empresa.")
-    completados = set()
-    for registro in _historias_completadas(empresa, [p.pk for p in objetos]).iterator():
-        if registro.paciente_id not in completados and _es_respuesta_completa(registro):
-            completados.add(registro.paciente_id)
+    completados = pacientes_con_historia_general_completa(empresa, [p.pk for p in objetos])
     for paciente in objetos:
         paciente.expediente_historia_completo = paciente.pk in completados
         paciente.expediente_historia_estado = (

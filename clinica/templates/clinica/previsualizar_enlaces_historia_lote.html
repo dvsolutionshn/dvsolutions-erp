@@ -1,0 +1,41 @@
+{% extends "core/erp_base.html" %}
+
+{% block title %}Enlaces a expedientes pendientes - {{ empresa.nombre }}{% endblock %}
+{% block header_kicker %}Vista previa de WhatsApp{% endblock %}
+{% block header_title %}Enlaces a expedientes pendientes{% endblock %}
+{% block header_description %}Revisa cuántos pacientes activos de {{ empresa.nombre }} podrían recibir su enlace por WhatsApp.{% endblock %}
+
+{% block topbar_actions %}
+<a class="erp-btn-secondary" href="{% url 'clinica_pacientes' empresa.slug %}">Volver a Pacientes</a>
+{% endblock %}
+
+{% block content %}
+<section class="erp-card" aria-labelledby="destinatarios-enlaces">
+    <h3 class="erp-card-title" id="destinatarios-enlaces">Pacientes que recibirían su enlace</h3>
+    <p class="erp-stat-value">{{ resumen.elegibles }}</p>
+    <p class="erp-card-muted">Cada destinatario recibiría un enlace personal para completar su expediente.</p>
+</section>
+
+<section class="erp-grid" aria-label="Desglose de expedientes pendientes">
+    <article class="erp-card">
+        <h3 class="erp-kpi-label">Expedientes pendientes</h3>
+        <p class="erp-stat-value">{{ resumen.pendientes }}</p>
+    </article>
+    <article class="erp-card">
+        <h3 class="erp-kpi-label">Sin número válido</h3>
+        <p class="erp-stat-value">{{ resumen.sin_numero_valido }}</p>
+    </article>
+    <article class="erp-card">
+        <h3 class="erp-kpi-label">Con número compartido</h3>
+        <p class="erp-stat-value">{{ resumen.numero_compartido }}</p>
+    </article>
+    <article class="erp-card">
+        <h3 class="erp-kpi-label">Ya tienen un enlace vigente</h3>
+        <p class="erp-stat-value">{{ resumen.enlace_vigente }}</p>
+    </article>
+</section>
+
+{% if whatsapp_configurado is False %}
+<p class="erp-message">Configura WhatsApp y su plantilla de preconsulta para poder enviar los enlaces.</p>
+{% endif %}
+{% endblock %}
