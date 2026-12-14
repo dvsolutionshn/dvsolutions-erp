@@ -33,7 +33,7 @@ def validar_seguimiento_control(request, empresa, paciente, tipo):
     if programa_id:
         get_object_or_404(CONTROLES_APP[tipo][2], pk=programa_id, empresa=empresa, paciente=paciente)
     if request.method == "POST":
-        permitidos = {"csrfmiddlewaretoken", "app", "fecha_atencion", "historia_enfermedad_actual", "plan_tratamiento", "estado"}
+        permitidos = {"csrfmiddlewaretoken", "app", "fecha_atencion", "historia_enfermedad_actual", "diagnostico", "plan_tratamiento", "estado"}
         if set(request.POST) - permitidos or any(len(request.POST.getlist(name)) != 1 for name in request.POST):
             raise PermissionDenied("El seguimiento no modifica programas ni sesiones.")
         if es_pacientes_app(request, empresa) and request.POST.getlist("app") != ["1"]:

@@ -15,13 +15,14 @@ from .models import BorradorFormularioClinico, HistoriaClinicaEspecialidad, Paci
 
 
 class OrdenSeguimientoMovilTests(SimpleTestCase):
-    def test_capilar_muestra_clasificacion_y_los_dos_textos_juntos(self):
+    def test_capilar_muestra_clasificacion_y_los_tres_textos_juntos(self):
         from .mobile_histories import _secciones_historia_app
 
         form = HistoriaClinicaEspecialidadForm(tipo="capilar", paciente=Paciente(sexo="femenino"))
         fields = [field.name for section in _secciones_historia_app(form) for field in section["campos"]]
         self.assertLess(fields.index("alopecia_grado"), fields.index("historia_enfermedad_actual"))
-        self.assertEqual(fields.index("plan_tratamiento"), fields.index("historia_enfermedad_actual") + 1)
+        self.assertEqual(fields.index("diagnostico"), fields.index("historia_enfermedad_actual") + 1)
+        self.assertEqual(fields.index("plan_tratamiento"), fields.index("diagnostico") + 1)
 
     def test_enfermeria_conserva_sus_secciones_originales(self):
         from .mobile_histories import _secciones_historia_app
@@ -100,7 +101,7 @@ class SeguimientoEspecialidadTests(TestCase):
         self.assertEqual(response.status_code, 200)
         return endpoint
 
-    def test_campos_nuevos_separan_historia_y_diagnostico_plan_sin_cambiar_enfermeria(self):
+    def test_campos_nuevos_separan_historia_diagnostico_y_plan_sin_cambiar_enfermeria(self):
         for paciente in self.pacientes:
             for tipo in ("capilar", "medicina_estetica", "cirugia_plastica"):
                 with self.subTest(empresa=paciente.empresa.slug, tipo=tipo):
@@ -108,7 +109,9 @@ class SeguimientoEspecialidadTests(TestCase):
                     self.assertIn("historia_enfermedad_actual", form.fields)
                     self.assertIn("plan_tratamiento", form.fields)
                     self.assertEqual(form.fields["plan_tratamiento"].label, "Plan y tratamiento")
-                    self.assertNotIn("diagnostico", form.fields)
+                    self.assertIn("diagnostico", form.fields)
+                    self.assertEqual(form.fields["diagnostico"].label, "Diagnóstico")
+                    self.assertFalse(form.fields["diagnostico"].required)
             nursing = HistoriaClinicaEspecialidadForm(empresa=paciente.empresa, usuario=self.autora, paciente=paciente, tipo="enfermeria")
             self.assertEqual(set(nursing.fields), {"fecha_atencion", "observaciones", "estado"})
             self.assertFalse(nursing.campos_estructurados)

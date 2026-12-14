@@ -2,7 +2,7 @@
 {% if followup_tipo != "enfermeria" and followup_can_create or followup_tipo != "enfermeria" and followup_can_read %}
 {% include "clinica/includes/specialty_baseline_assets.html" %}
 <section class="specialty-followup" id="seguimiento-clinico-{{ followup_tipo }}">
-  <header class="specialty-followup-heading"><h3>Historia de la enfermedad actual y plan de tratamiento</h3><p>Registre cada atención en sus dos cuadros. Las anotaciones anteriores se conservan juntas, con fecha, hora y responsable.</p></header>
+  <header class="specialty-followup-heading"><h3>Historia de la enfermedad actual, diagnóstico y plan de tratamiento</h3><p>Registre cada atención en sus tres cuadros. Las anotaciones anteriores se conservan juntas, con fecha, hora y responsable.</p></header>
   {% if followup_can_create and followup_form %}
   <form method="post" action="{{ followup_post_url }}" class="specialty-followup-form" data-submit-once>
     {% csrf_token %}
@@ -12,6 +12,7 @@
     <div class="specialty-followup-meta"><div>{% include "clinica/includes/profesional_autenticado.html" %}</div><div><label for="{{ followup_form.fecha_atencion.id_for_label }}">{{ followup_form.fecha_atencion.label }}</label>{{ followup_form.fecha_atencion }}{% for error in followup_form.fecha_atencion.errors %}<span class="specialty-baseline-error" role="alert">{{ error }}</span>{% endfor %}</div></div>
     <div class="specialty-followup-fields">
       <div><label for="{{ followup_form.historia_enfermedad_actual.id_for_label }}">Historia de la enfermedad actual</label>{{ followup_form.historia_enfermedad_actual }}{% for error in followup_form.historia_enfermedad_actual.errors %}<span class="specialty-baseline-error" role="alert">{{ error }}</span>{% endfor %}</div>
+      <div><label for="{{ followup_form.diagnostico.id_for_label }}">Diagnóstico</label>{{ followup_form.diagnostico }}{% if followup_form.diagnostico.help_text %}<small>{{ followup_form.diagnostico.help_text }}</small>{% endif %}{% for error in followup_form.diagnostico.errors %}<span class="specialty-baseline-error" role="alert">{{ error }}</span>{% endfor %}</div>
       <div><label for="{{ followup_form.plan_tratamiento.id_for_label }}">Plan y tratamiento</label>{{ followup_form.plan_tratamiento }}{% if followup_form.plan_tratamiento.help_text %}<small>{{ followup_form.plan_tratamiento.help_text }}</small>{% endif %}{% for error in followup_form.plan_tratamiento.errors %}<span class="specialty-baseline-error" role="alert">{{ error }}</span>{% endfor %}</div>
     </div>
     <div class="specialty-followup-actions"><div><label for="{{ followup_form.estado.id_for_label }}">{{ followup_form.estado.label }}</label>{{ followup_form.estado }}{% for error in followup_form.estado.errors %}<span class="specialty-baseline-error" role="alert">{{ error }}</span>{% endfor %}</div><button type="submit">Guardar atención</button></div>

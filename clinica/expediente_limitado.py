@@ -125,7 +125,7 @@ def consultar_seccion(request, empresa_slug, paciente_id, tipo):
             plan_visible = puede_planes and isinstance(historia.datos_especialidad, dict) and historia.datos_especialidad.get("_plan_compartido") is True
             nota["campos"] = [
                 campo for campo in nota["campos"]
-                if campo["label"] != "Enfermedad actual"
+                if campo["label"] not in {"Enfermedad actual", "Diagnóstico"}
                 and (campo["label"] != "Plan de tratamiento" or plan_visible)
             ]
         contexto["notas"] = notas

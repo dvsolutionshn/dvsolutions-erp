@@ -1020,6 +1020,11 @@ class EvaluacionClinicaIntegralForm(forms.Form):
         label="Historia de la enfermedad actual",
         widget=forms.Textarea(attrs={"rows": 6}),
     )
+    diagnostico = forms.CharField(
+        required=False,
+        label="Diagnóstico",
+        widget=forms.Textarea(attrs={"rows": 6}),
+    )
     plan_tratamiento = forms.CharField(
         required=False,
         label="Plan y tratamiento",
@@ -1054,6 +1059,7 @@ class EvaluacionClinicaIntegralForm(forms.Form):
             campos["examen_fisico"] = self.fields["examen_fisico"]
         if self.seccion not in {"funciones_organicas", "examen_fisico"}:
             campos["historia_enfermedad_actual"] = self.fields["historia_enfermedad_actual"]
+            campos["diagnostico"] = self.fields["diagnostico"]
             campos["plan_tratamiento"] = self.fields["plan_tratamiento"]
         campos["estado"] = self.fields["estado"]
         self.fields = campos
@@ -1065,6 +1071,7 @@ class EvaluacionClinicaIntegralForm(forms.Form):
                 "funciones_generales": datos.get("funciones_generales", ""),
                 "examen_fisico": instance.examen_fisico,
                 "historia_enfermedad_actual": instance.historia_enfermedad_actual,
+                "diagnostico": instance.diagnostico,
                 "plan_tratamiento": instance.plan_tratamiento,
                 "estado": instance.estado,
             })
@@ -1113,6 +1120,11 @@ class TricopigmentacionForm(forms.Form):
     historia_enfermedad_actual = forms.CharField(
         required=False,
         label="Historia de la enfermedad actual",
+        widget=forms.Textarea(attrs={"rows": 6}),
+    )
+    diagnostico = forms.CharField(
+        required=False,
+        label="Diagnóstico",
         widget=forms.Textarea(attrs={"rows": 6}),
     )
     plan_tratamiento = forms.CharField(
@@ -1439,7 +1451,7 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
             campos_texto_a_ocultar = [
                 "motivo_consulta", "antecedentes",
                 "signos_vitales", "examen_fisico", "evaluacion_clinica",
-                "diagnostico", "analisis_clinico", "procedimiento", "conducta",
+                "analisis_clinico", "procedimiento", "conducta",
                 "indicaciones", "observaciones", "notas_privadas_doctor",
             ]
             for campo in campos_texto_a_ocultar:
@@ -1453,7 +1465,7 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
                 self.fields["plan_tratamiento"].label = "Plan y tratamiento"
                 self.fields["plan_tratamiento"].widget.attrs.update({
                     "rows": 6,
-                    "placeholder": "Escriba el diagnóstico, la conducta médica, el tratamiento, las indicaciones y el seguimiento de esta atención.",
+                    "placeholder": "Escriba el tratamiento, las indicaciones y el seguimiento de esta atención.",
                 })
             orden = ["fecha_atencion", "editar_respuestas_base", "version_respuestas_base"]
             if self.muestra_clasificacion_alopecia:
@@ -1462,7 +1474,7 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
                 orden.extend(["alopecia_escala", "alopecia_grado"])
             for nombre, *_resto in self.campos_estructurados:
                 orden.extend([nombre, f"{nombre}_otros"])
-            orden.extend(["historia_enfermedad_actual", "plan_tratamiento", "estado"])
+            orden.extend(["historia_enfermedad_actual", "diagnostico", "plan_tratamiento", "estado"])
             self.fields = OrderedDict(
                 (nombre, self.fields[nombre])
                 for nombre in orden
@@ -1519,9 +1531,12 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
         elif self.tipo in {"terapias", "camara_hiperbarica", "terapias_postquirurgicas"} and not self.es_bitacora:
             self.fields = OrderedDict(
                 (nombre, self.fields[nombre])
-                for nombre in ("fecha_atencion", "historia_enfermedad_actual", "plan_tratamiento", "estado")
+                for nombre in ("fecha_atencion", "historia_enfermedad_actual", "diagnostico", "plan_tratamiento", "estado")
             )
         if self.tipo != "enfermeria":
+            if "diagnostico" in self.fields:
+                self.fields["diagnostico"].label = "Diagnóstico"
+                self.fields["diagnostico"].widget.attrs.update({"rows": 4})
             if "historia_enfermedad_actual" in self.fields:
                 self.fields["historia_enfermedad_actual"].label = "Historia de la enfermedad actual"
                 self.fields["historia_enfermedad_actual"].widget.attrs.update({"rows": 6})
@@ -1538,6 +1553,13 @@ class HistoriaClinicaEspecialidadForm(BaseClinicaForm):
                         "al actualizar el texto del plan se mostrará en Plan y tratamiento al personal autorizado."
                     )
                 self.fields["plan_tratamiento"].widget.attrs.update({"rows": 6})
+        if self.instance.pk and self.is_bound and "diagnostico" in self.fields:
+            nombre_diagnostico = self.add_prefix("diagnostico")
+            if nombre_diagnostico not in self.data:
+                # Una pantalla abierta antes de incorporar el cuadro no debe
+                # borrar un diagnóstico anterior al guardar otros cambios.
+                self.data = self.data.copy()
+                self.data[nombre_diagnostico] = self.instance.diagnostico
 
     def clean(self):
         cleaned_data = super().clean()

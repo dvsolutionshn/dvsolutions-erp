@@ -497,7 +497,7 @@
                                 </div>
                             </section>
                             {% endif %}
-                            <div class="inline-field {% if field.name == 'plan_tratamiento' or field.name == 'historia_enfermedad_actual' or field.name == 'observaciones' or field.name|slice:'-6:' == '_otros' %}is-wide{% endif %}{% if field.name|slice:'-6:' == '_otros' %} is-conditional-detail{% endif %}" data-field-name="{{ field.html_name }}" data-base-name="{% if field.name|slice:'-6:' == '_otros' %}{{ field.html_name|slice:':-6' }}{% else %}{{ field.html_name }}{% endif %}">
+                            <div class="inline-field {% if field.name == 'plan_tratamiento' or field.name == 'historia_enfermedad_actual' or field.name == 'diagnostico' or field.name == 'observaciones' or field.name|slice:'-6:' == '_otros' %}is-wide{% endif %}{% if field.name|slice:'-6:' == '_otros' %} is-conditional-detail{% endif %}" data-field-name="{{ field.html_name }}" data-base-name="{% if field.name|slice:'-6:' == '_otros' %}{{ field.html_name|slice:':-6' }}{% else %}{{ field.html_name }}{% endif %}">
                                 <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                                 {% if field.name|slice:'-6:' == '_otros' %}
                                 <span class="inline-detail-hint">Detalle opcional de la pregunta</span>

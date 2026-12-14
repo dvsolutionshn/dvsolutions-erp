@@ -123,7 +123,7 @@ def _authorize(request, scope, *, receipt=False):
         from core.clinical_permissions import historial_paciente_limitado
 
         if historial_paciente_limitado(user, empresa):
-            privados = {"historia_enfermedad_actual", "plan_tratamiento"}
+            privados = {"historia_enfermedad_actual", "diagnostico", "plan_tratamiento"}
             if tipo in {"camara_hiperbarica", "terapias_postquirurgicas"} or (
                 tipo == "terapias" and any(spec.get("canonical") in privados for spec in scope.get("fields", {}).values())
             ):

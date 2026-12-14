@@ -9,25 +9,30 @@ bitácora y su bloqueo de notas finalizadas.
 - Completar las preguntas en la primera atención que tenga respuestas.
 - En atenciones posteriores se muestra «Ver respuestas guardadas» y, con permiso
   de edición, «Editar respuestas guardadas».
-- Escribir cada atención en dos campos: «Historia de la enfermedad actual» y
-  «Plan y tratamiento». Los textos anteriores no se copian como una nueva nota.
+- Escribir cada atención en tres campos: «Historia de la enfermedad actual»,
+  «Diagnóstico» y «Plan y tratamiento». Los textos anteriores no se copian como una nueva nota.
 - Las atenciones se leen juntas con fecha, hora y autor en web y app. Los textos
   combinados históricos se conservan sin intentar dividirlos automáticamente.
-- En Capilar, ambos cuadros quedan juntos después de la clasificación de alopecia,
+- En Capilar, los tres cuadros quedan juntos después de la clasificación de alopecia,
   que continúa registrándose por evaluación.
 - Evaluación Integral y Tricopigmentación conservan sus datos clínicos y técnicos
-  e incorporan los mismos dos textos. Cámara y Postquirúrgicas muestran el
+  e incorporan los mismos tres textos. Cámara y Postquirúrgicas muestran el
   seguimiento médico junto a sus controles, sin modificar programas ni sesiones.
-- Terapias muestra los dos textos al profesional clínico; el personal con
+- Terapias muestra los tres textos al profesional clínico; el personal con
   expediente limitado conserva su bitácora operativa y no accede a la historia privada.
 
 ## Plan compartido con enfermería
 
-El segundo cuadro guarda en `HistoriaClinicaEspecialidad.plan_tratamiento`. El
+El cuadro «Plan y tratamiento» guarda en `HistoriaClinicaEspecialidad.plan_tratamiento`. El
 apartado existente «Plan y tratamiento» consulta ese mismo contenido junto con
 los planes manuales, sin crear registros duplicados. Su lectura sigue requiriendo
 el permiso de planes y queda limitada a paciente y empresa actuales. La proyección
-solo consulta el plan y su autoría; no carga historia privada ni el JSON clínico.
+solo consulta el plan y su autoría; no carga historia privada, diagnóstico ni el JSON clínico.
+
+El diagnóstico usa la columna existente `HistoriaClinicaEspecialidad.diagnostico`,
+es opcional y se conserva por atención. No se copia al plan compartido. Las pantallas
+antiguas que omitan ese campo al editar conservan el diagnóstico guardado; el nuevo
+formulario permite borrarlo expresamente enviando su valor vacío.
 
 Los nuevos planes separados se identifican internamente mediante
 `_plan_compartido`. Los textos históricos que mezclaban historia y plan no se

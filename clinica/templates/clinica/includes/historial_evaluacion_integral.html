@@ -1,6 +1,6 @@
 {% load clinical_workflow clinical_authorship %}
 <section class="sheet-panel clinical-form-panel" id="evaluacion-integral">
-    <div class="panel-head"><div><div class="erp-kpi-label">Especialidad</div><h3>Evaluación médica integral</h3><p>Evaluación, historia de la enfermedad actual y plan de esta atención.</p></div></div>
+    <div class="panel-head"><div><div class="erp-kpi-label">Especialidad</div><h3>Evaluación médica integral</h3><p>Evaluación, historia de la enfermedad actual, diagnóstico y plan de esta atención.</p></div></div>
     <div class="panel-body">
         {% if puede_editar_evaluacion %}
         <form method="post" action="?seccion=especialidad&amp;tipo=evaluacion_integral#evaluacion-integral" class="integral-form">
@@ -10,7 +10,7 @@
             <div class="inline-field">{% include "clinica/includes/profesional_autenticado.html" %}</div>
             <div class="tricopig-grid">
                 {% for field in evaluacion_form %}
-                <div class="inline-field{% if field.name == 'historia_enfermedad_actual' or field.name == 'plan_tratamiento' or field.name == 'funciones_generales' or field.name == 'examen_fisico' %} is-wide{% endif %}">
+                <div class="inline-field{% if field.name == 'historia_enfermedad_actual' or field.name == 'diagnostico' or field.name == 'plan_tratamiento' or field.name == 'funciones_generales' or field.name == 'examen_fisico' %} is-wide{% endif %}">
                     <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
                     {% if field.help_text %}<small class="erp-card-muted">{{ field.help_text }}</small>{% endif %}
                     {% for error in field.errors %}<span class="inline-error">{{ error }}</span>{% endfor %}

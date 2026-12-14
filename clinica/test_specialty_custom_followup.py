@@ -1,4 +1,4 @@
-"""Two clinical texts for the integral and tricopigmentation specialty paths."""
+"""Clinical texts for the integral and tricopigmentation specialty paths."""
 
 from copy import deepcopy
 import json
@@ -23,12 +23,12 @@ class CustomFollowupFieldTests(SimpleTestCase):
             self.assertNotIn("historia_enfermedad_actual", form.fields)
             self.assertNotIn("plan_tratamiento", form.fields)
 
-    def test_mobile_groups_keep_both_texts_adjacent(self):
+    def test_mobile_groups_keep_clinical_texts_adjacent(self):
         from .mobile_special_histories import _secciones_formulario
         for form in (EvaluacionClinicaIntegralForm(), TricopigmentacionForm()):
             sections = _secciones_formulario(form)
             followup = next(section for section in sections if section["key"] == "seguimiento")
-            self.assertEqual([field.name for field in followup["campos"]], ["historia_enfermedad_actual", "plan_tratamiento"])
+            self.assertEqual([field.name for field in followup["campos"]], ["historia_enfermedad_actual", "diagnostico", "plan_tratamiento"])
 
 
 class CustomSpecialtyFollowupTests(TestCase):

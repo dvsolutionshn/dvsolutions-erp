@@ -97,9 +97,9 @@ def _secciones_formulario(form):
         agregar(f"funcion_{codigo}", etiqueta, (f"funcion_{codigo}", f"funcion_{codigo}_detalle"))
     agregar("mediciones", "Mediciones registradas", tuple(nombre for nombre in visibles if nombre.startswith("examen_") and nombre != "examen_fisico"))
     agregar("sesion", "Datos de la sesión", ("numero_sesion", "zona_tratada", "pigmento", "marca_lote", "tecnica", "aguja_cartucho", "proxima_sesion"))
-    narrativos = {"historia_enfermedad_actual", "plan_tratamiento"}
+    narrativos = {"historia_enfermedad_actual", "diagnostico", "plan_tratamiento"}
     agregar("contenido", "Evaluación y notas", tuple(nombre for nombre in visibles if nombre not in usados and nombre != "estado" and nombre not in narrativos))
-    agregar("seguimiento", "Historia y plan de esta atención", ("historia_enfermedad_actual", "plan_tratamiento"))
+    agregar("seguimiento", "Historia, diagnóstico y plan de esta atención", ("historia_enfermedad_actual", "diagnostico", "plan_tratamiento"))
     agregar("estado", "Estado del registro", ("estado",))
     return secciones
 

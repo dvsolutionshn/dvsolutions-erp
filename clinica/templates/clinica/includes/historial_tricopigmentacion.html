@@ -15,7 +15,7 @@
             <div class="inline-field">{% include "clinica/includes/profesional_autenticado.html" %}</div>
             <div class="tricopig-grid">
                 {% for field in tricopigmentacion_form %}
-                <div class="inline-field {% if field.name == 'evaluacion' or field.name == 'procedimiento' or field.name == 'indicaciones' or field.name == 'observaciones' or field.name == 'historia_enfermedad_actual' or field.name == 'plan_tratamiento' %}is-wide{% endif %}">
+                <div class="inline-field {% if field.name == 'evaluacion' or field.name == 'procedimiento' or field.name == 'indicaciones' or field.name == 'observaciones' or field.name == 'historia_enfermedad_actual' or field.name == 'diagnostico' or field.name == 'plan_tratamiento' %}is-wide{% endif %}">
                     <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
                     {% if field.help_text %}<small class="erp-card-muted">{{ field.help_text }}</small>{% endif %}
                     {% for error in field.errors %}<span class="inline-error">{{ error }}</span>{% endfor %}
@@ -32,6 +32,7 @@
                 <div class="integral-record-body">
                     <div class="erp-card-muted">Registrado {{ historia.fecha_creacion|date:"d/m/Y H:i" }}</div>
                     {% if historia.historia_enfermedad_actual %}<div class="record-wide"><span>Historia de la enfermedad actual</span><strong>{{ historia.historia_enfermedad_actual|linebreaksbr }}</strong></div>{% endif %}
+                    {% if historia.diagnostico %}<div class="record-wide"><span>Diagnóstico</span><strong>{{ historia.diagnostico|linebreaksbr }}</strong></div>{% endif %}
                     {% if historia.plan_tratamiento %}<div class="record-wide"><span>Plan y tratamiento</span><strong>{{ historia.plan_tratamiento|linebreaksbr }}</strong></div>{% endif %}
                     <div class="record-grid">{% for campo in historia.datos_tricopigmentacion %}<div><span>{{ campo.label }}</span><strong>{{ campo.value }}</strong></div>{% endfor %}</div>
                     {% if historia.evaluacion_clinica %}<div class="record-wide"><span>Evaluación y evolución</span><strong>{{ historia.evaluacion_clinica|linebreaksbr }}</strong></div>{% endif %}

@@ -3546,6 +3546,7 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
                 profesional=profesional_usuario,
                 fecha_atencion=evaluacion_form.cleaned_data["fecha_atencion"],
                 historia_enfermedad_actual=evaluacion_form.cleaned_data.get("historia_enfermedad_actual", ""),
+                diagnostico=evaluacion_form.cleaned_data.get("diagnostico", ""),
                 plan_tratamiento=evaluacion_form.cleaned_data.get("plan_tratamiento", ""),
                 signos_vitales="\n".join(examen_resumen),
                 examen_fisico=evaluacion_form.cleaned_data.get("examen_fisico", ""),
@@ -3591,6 +3592,7 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
                 profesional=profesional_usuario,
                 fecha_atencion=tricopigmentacion_form.cleaned_data["fecha_atencion"],
                 historia_enfermedad_actual=tricopigmentacion_form.cleaned_data.get("historia_enfermedad_actual", ""),
+                diagnostico=tricopigmentacion_form.cleaned_data.get("diagnostico", ""),
                 plan_tratamiento=tricopigmentacion_form.cleaned_data.get("plan_tratamiento", ""),
                 evaluacion_clinica=tricopigmentacion_form.cleaned_data.get("evaluacion", ""),
                 procedimiento=tricopigmentacion_form.cleaned_data.get("procedimiento", ""),
@@ -4572,7 +4574,7 @@ def editar_historia_especialidad(request, empresa_slug, paciente_id, historia_id
     if historial_limitado and historia.tipo in {"camara_hiperbarica", "terapias_postquirurgicas"}:
         raise PermissionDenied("No tiene acceso al seguimiento médico privado.")
     if historial_limitado and historia.tipo == "terapias" and (
-        historia.historia_enfermedad_actual or (
+        historia.historia_enfermedad_actual or historia.diagnostico or (
             isinstance(historia.datos_especialidad, dict) and historia.datos_especialidad.get("_plan_compartido")
         )
     ):
