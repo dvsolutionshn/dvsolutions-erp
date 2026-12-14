@@ -188,6 +188,7 @@ def render_configuracion_hub_app(request, empresa):
     from .mobile_recipe_templates import permiso_plantillas_app
     from .mobile_registration_control import control_enlaces_disponible_app
     from .mobile_treatments import tratamientos_disponibles_app
+    from .panel_envios_expedientes import puede_ver_panel_envios_expedientes
     from .views import _puede_administrar_manuales_receta, _recetas_avanzadas_activas
 
     contexto = _contexto_configuracion_app(request, empresa)
@@ -217,6 +218,7 @@ def render_configuracion_hub_app(request, empresa):
     agregar("plantillas_recetas", "Plantillas de recetas", "Administrar medicamentos e indicaciones reutilizables.", acceso["configuracion_clinica"] and recetas and permiso_plantillas_app(request, empresa), "clinica_plantillas_recetas")
     agregar("manuales_pdf", "Manuales PDF", "Cargar, editar y activar los documentos existentes.", recetas and acceso["administrar_manuales_pdf"] and _puede_administrar_manuales_receta(request.user, empresa), "clinica_manuales_recetas")
     agregar("enlaces_registro", "Control de enlaces de registro", "Consultar estados, avance y actividad de los enlaces sin generar ni modificar registros.", control_enlaces_disponible_app(request, empresa), "clinica_control_enlaces_registro_paciente")
+    agregar("envios_expedientes", "Seguimiento de expedientes por WhatsApp", "Consultar entregas, aperturas y expedientes completados.", puede_ver_panel_envios_expedientes(request.user, empresa), "clinica_panel_envios_expedientes")
     agregar("usuarios_roles", "Usuarios y permisos", "Consultar usuarios y permisos del rol; asignarlo sólo en esta empresa.", usuarios_disponibles_app(request, empresa), "usuarios_clinicos")
     agregar("roles_clinicos", "Roles clínicos", "Consultar los roles clínicos compartidos y sus permisos. El catálogo global es sólo de consulta.", usuarios_disponibles_app(request, empresa), "roles_clinicos")
     agregar("bitacora_clinica", "Bitácora clínica", "Consultar acciones resumidas de clínica, administración e inventario, sin datos privados ni documentos monetarios.", auditoria_disponible_app(request, empresa), "auditoria_empresa")

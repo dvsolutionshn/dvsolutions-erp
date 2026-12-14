@@ -18,6 +18,7 @@ urlpatterns = [
     path("gastos-adicionales/<int:gasto_id>/convertir/", views_gastos_adicionales.convertir, name="clinica_gasto_adicional_convertir"),
     path("", views.clinica_dashboard, name="clinica_dashboard"),
     path("configuracion/", views.configuracion_producto_clinico, name="clinica_configuracion"),
+    path("configuracion/envios-expedientes/", views.panel_envios_expedientes, name="clinica_panel_envios_expedientes"),
     path("manuales-pdf/", views.manuales_pdf, name="clinica_manuales_pdf"),
     path("manuales-pdf/enviar/", views.enviar_manuales_pdf, name="clinica_enviar_manuales_pdf"),
     path("manuales-pdf/enviar/app/", views.manuales_pdf_app_enviar, name="clinica_manuales_pdf_app_enviar"),

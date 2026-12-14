@@ -1113,6 +1113,7 @@ def configuracion_producto_clinico(request, empresa_slug):
     empresa = _empresa_desde_slug(empresa_slug)
     _requiere_interfaz_clinica(empresa)
     from .mobile_configuration import autorizar_configuracion_app, es_configuracion_app, render_configuracion_hub_app
+    from .panel_envios_expedientes import puede_ver_panel_envios_expedientes
 
     if es_configuracion_app(request, empresa):
         autorizar_configuracion_app(request, empresa)
@@ -1123,8 +1124,29 @@ def configuracion_producto_clinico(request, empresa_slug):
         {
             "empresa": empresa,
             "recetas_avanzadas": _recetas_avanzadas_activas(empresa),
+            "puede_ver_panel_envios_expedientes": puede_ver_panel_envios_expedientes(request.user, empresa),
         },
     )
+
+
+@login_required
+@never_cache
+@require_safe
+def panel_envios_expedientes(request, empresa_slug):
+    from .panel_envios_expedientes import contexto_panel_envios, puede_ver_panel_envios_expedientes
+
+    if empresa_slug != "hospital_mia":
+        raise Http404("El panel no está disponible para esta empresa.")
+    empresa = _empresa_desde_slug(empresa_slug)
+    if not puede_ver_panel_envios_expedientes(request.user, empresa):
+        raise PermissionDenied("No tiene permiso para consultar los envíos de expedientes.")
+    contexto = contexto_panel_envios(empresa, request.GET)
+    contexto["volver_configuracion_url"] = reverse("clinica_configuracion", args=[empresa.slug])
+    if contexto["modo_app"]:
+        contexto["volver_configuracion_url"] += "?app=1"
+    respuesta = render(request, "clinica/panel_envios_expedientes.html", contexto)
+    respuesta["Cache-Control"] = "private, no-store"
+    return respuesta
 
 
 @login_required
