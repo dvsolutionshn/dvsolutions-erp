@@ -11,6 +11,7 @@ from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
@@ -147,10 +148,12 @@ def _recibo(request, recordatorio, recepcion_url):
     )
 
 
-def _confirmar(agenda, empresa_id, token, inicio, ahora):
+def _confirmar(agenda, empresa_id, token, inicio):
     from crm.appointment_notifications import programar_notificaciones_cita
     from crm.views import _sincronizar_cita_clinica
-    from .recordatorios_tratamiento import recordatorio_desde_token
+    from .recordatorios_tratamiento import (
+        contacto_recordatorio_paciente, huella_contacto_recordatorio, recordatorio_desde_token,
+    )
 
     with agenda.booking_lock(empresa_id):
         recordatorio = recordatorio_desde_token(token, bloquear=True)
@@ -160,7 +163,11 @@ def _confirmar(agenda, empresa_id, token, inicio, ahora):
             return True
         paciente = Paciente.objects.select_for_update().get(pk=recordatorio.paciente_id, empresa_id=empresa_id)
         recordatorio.paciente = paciente
+        numero = contacto_recordatorio_paciente(paciente)
+        if not numero or not constant_time_compare(recordatorio.destino_huella, huella_contacto_recordatorio(numero)):
+            return False
         validar_paciente_para_cita(recordatorio.paciente_id, empresa_id, bloquear=True)
+        ahora = timezone.now()
         candidata = _candidata(recordatorio, ahora)
         if candidata is None:
             raise agenda.PublicBookingUnavailable
@@ -208,7 +215,7 @@ def agendar_recordatorio_tratamiento(request, token):
             inicio = _hora_elegida(request, recordatorio)
             if inicio is not None:
                 try:
-                    if not _confirmar(agenda, recordatorio.empresa_id, token, inicio, ahora):
+                    if not _confirmar(agenda, recordatorio.empresa_id, token, inicio):
                         return _respuesta(request, "enlace_invalido", status=410)
                     respuesta = redirect(reverse(RUTA, args=[token]))
                     respuesta.status_code = 303
