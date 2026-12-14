@@ -2093,7 +2093,7 @@ def seguimientos_paciente(request, empresa_slug, paciente_id):
 def crear_recordatorios_tratamiento(request, empresa_slug, paciente_id):
     empresa = _empresa_desde_slug(empresa_slug)
     from .programar_recordatorios_tratamiento import (
-        EMPRESA_RECORDATORIOS_TRATAMIENTO, programar_recordatorios_whatsapp,
+        EMPRESA_RECORDATORIOS_TRATAMIENTO, gestionar_planificacion_cirugia, programar_recordatorios_whatsapp,
     )
     if empresa.slug == EMPRESA_RECORDATORIOS_TRATAMIENTO:
         desde_seguimientos = request.POST.get("next") == "seguimientos"
@@ -2101,16 +2101,25 @@ def crear_recordatorios_tratamiento(request, empresa_slug, paciente_id):
         respuesta = redirect(destino, empresa_slug=empresa.slug, paciente_id=paciente_id)
         if request.POST.get("app") == "1":
             raise PermissionDenied("Los seguimientos de la app permiten consultar los recordatorios.")
+        accion = request.POST.get("accion")
         try:
-            cantidad = programar_recordatorios_whatsapp(
-                usuario=request.user, empresa=empresa, paciente_id=paciente_id, datos=request.POST,
-                armar_fecha_hora=_fecha_hora_recordatorio_desde_post,
-            )
+            if accion in {"planificacion_cirugia", "cancelar_planificacion_cirugia"}:
+                cantidad = gestionar_planificacion_cirugia(
+                    usuario=request.user, empresa=empresa, paciente_id=paciente_id, datos=request.POST,
+                    cancelar=accion == "cancelar_planificacion_cirugia",
+                )
+            else:
+                cantidad = programar_recordatorios_whatsapp(
+                    usuario=request.user, empresa=empresa, paciente_id=paciente_id, datos=request.POST,
+                    armar_fecha_hora=_fecha_hora_recordatorio_desde_post,
+                )
         except ValidationError as error:
             for detalle in error.messages:
                 messages.error(request, detalle)
         else:
-            if cantidad:
+            if accion == "cancelar_planificacion_cirugia":
+                messages.success(request, f"Recordatorios de planificación cancelados: {cantidad}.")
+            elif cantidad:
                 messages.success(request, f"Recordatorios programados por WhatsApp: {cantidad}.")
             else:
                 messages.info(request, "Los recordatorios ya estaban programados.")

@@ -529,6 +529,7 @@ document.addEventListener("DOMContentLoaded",function(){
             <button type="submit" class="erp-btn" id="treatmentReminderSubmit" disabled>{% if recordatorios_whatsapp_activos %}Programar WhatsApp{% else %}Enviar al calendario{% endif %}</button>
         </div>
     </form>
+    {% include "clinica/partials/planificacion_cirugia_whatsapp.html" %}
     {% if recordatorios_whatsapp_activos and recordatorios_whatsapp %}
     <h4 class="patient-reminder-history-title">Recordatorios por WhatsApp</h4>
     <div class="patient-reminder-upcoming">

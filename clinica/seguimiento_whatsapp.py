@@ -22,6 +22,7 @@ from .models import RecordatorioTratamientoWhatsApp
 CATEGORIAS_WHATSAPP = (
     ("expedientes", "Expedientes"),
     ("recordatorios", "Recordatorios"),
+    ("planificacion_cirugia", "Planificación de cirugía"),
     ("citas", "Avisos de citas"),
     ("promociones", "Promociones"),
     ("cumpleanos", "Cumpleaños"),
@@ -130,14 +131,18 @@ def _filas_registradas(empresa, categoria, inicio, limite):
             "cita__paciente__nombre", "cita__cliente__nombre", "tipo", "estado", "respuesta", "fecha", "enviada_en",
         ).iterator():
             yield paciente or cliente or "Destinatario no vinculado", tipos.get(tipo, "Aviso de cita"), estado, respuesta, fecha, enviada
-        if categoria == "recordatorios":
-            tratamientos = _recordatorios_tratamiento(empresa).annotate(
-                fecha=Coalesce("enviada_en", "programada_para"),
-            ).filter(**entre).order_by("pk")
-            for paciente, estado, respuesta, fecha, enviada in tratamientos.values_list(
-                "paciente__nombre", "estado", "respuesta", "fecha", "enviada_en",
-            ).iterator():
-                yield paciente, "Seguimiento para agendar", estado, respuesta, fecha, enviada
+    if categoria in {"recordatorios", "planificacion_cirugia"}:
+        planificacion = categoria == "planificacion_cirugia"
+        tipo = (RecordatorioTratamientoWhatsApp.Tipo.PLANIFICACION_CIRUGIA if planificacion
+                else RecordatorioTratamientoWhatsApp.Tipo.TRATAMIENTO)
+        tratamiento = _recordatorios_tratamiento(empresa).filter(tipo=tipo).annotate(
+            fecha=Coalesce("enviada_en", "programada_para"),
+        ).filter(**entre).order_by("pk")
+        for paciente, estado, respuesta, fecha, enviada in tratamiento.values_list(
+            "paciente__nombre", "estado", "respuesta", "fecha", "enviada_en",
+        ).iterator():
+            etiqueta = "Planificación de cirugía" if planificacion else "Seguimiento para agendar"
+            yield paciente, etiqueta, estado, respuesta, fecha, enviada
     elif categoria == "promociones":
         promociones = _promociones(empresa).annotate(
             fecha=Coalesce("fecha_envio", "campania__fecha_programada", "campania__fecha_creacion"),

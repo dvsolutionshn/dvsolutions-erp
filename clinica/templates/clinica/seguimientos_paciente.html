@@ -152,6 +152,8 @@
         </div>
     </section>
 
+    {% include "clinica/partials/planificacion_cirugia_whatsapp.html" with volver_seguimientos=True %}
+
     {% if recordatorios_whatsapp_activos %}
     <section class="follow-card">
         <div class="follow-card-head"><div><h3>Recordatorios por WhatsApp</h3></div></div>

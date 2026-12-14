@@ -1,6 +1,7 @@
 """Alta y consulta interna de los recordatorios de tratamiento por WhatsApp."""
 
 import unicodedata
+from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -12,6 +13,7 @@ from core.clinical_permissions import rol_clinico_granular
 
 from .models import Paciente, ProfesionalSalud, RecordatorioTratamientoWhatsApp, ServicioClinico
 from .recordatorios_tratamiento import (
+    cirugia_programada_paciente, configuracion_planificacion_cirugia_empresa,
     configuracion_recordatorio_empresa, contacto_recordatorio_paciente, huella_contacto_recordatorio,
 )
 from .restricciones_citas import validar_paciente_para_cita
@@ -20,6 +22,8 @@ from .restricciones_citas import validar_paciente_para_cita
 EMPRESA_RECORDATORIOS_TRATAMIENTO = "hospital_mia"
 CATEGORIAS_RESERVABLES = ("consulta", "control", "procedimiento", "tratamiento", "spa")
 CAMPOS_FILA = ("tratamiento", "fecha", "hora", "periodo", "fecha_recomendada", "profesional", "servicio", "nota")
+DIAS_PLANIFICACION_CIRUGIA = (5, 10)
+TITULO_PLANIFICACION_CIRUGIA = "Planificación de cirugía"
 
 
 def puede_programar_recordatorios_tratamiento(usuario, empresa):
@@ -44,15 +48,22 @@ def contexto_recordatorios_tratamiento(usuario, empresa, paciente):
         return {}
     from .reserva_recordatorio import disponibilidad_reserva_configurada
 
+    recordatorios = RecordatorioTratamientoWhatsApp.objects.filter(empresa=empresa, paciente=paciente)
+    cirugias = recordatorios.filter(tipo=RecordatorioTratamientoWhatsApp.Tipo.PLANIFICACION_CIRUGIA)
     return {
         "recordatorios_whatsapp_activos": True,
         "recordatorios_whatsapp_configurados": bool(
             configuracion_recordatorio_empresa(empresa) and disponibilidad_reserva_configurada(empresa)
         ),
-        "recordatorios_whatsapp": RecordatorioTratamientoWhatsApp.objects.filter(
-            empresa=empresa, paciente=paciente,
+        "recordatorios_whatsapp": recordatorios.filter(
+            tipo=RecordatorioTratamientoWhatsApp.Tipo.TRATAMIENTO,
         ).select_related("profesional", "servicio").order_by("-programada_para", "-pk")[:30],
         "servicios_recordatorios": _servicios(empresa).order_by("nombre", "pk"),
+        "recordatorios_planificacion_cirugia": cirugias.order_by("-fecha_creacion", "programada_para", "pk")[:12],
+        "planificacion_cirugia_whatsapp_configurada": bool(configuracion_planificacion_cirugia_empresa(empresa)),
+        "puede_cancelar_planificacion_cirugia": cirugias.filter(
+            estado=RecordatorioTratamientoWhatsApp.Estado.PENDIENTE,
+        ).exists(),
     }
 
 
@@ -152,6 +163,7 @@ def programar_recordatorios_whatsapp(*, usuario, empresa, paciente_id, datos, ar
         for fila in filas:
             _, creado = RecordatorioTratamientoWhatsApp.objects.get_or_create(
                 empresa=empresa, paciente=paciente, tratamiento=fila["tratamiento"], programada_para=fila["programada_para"],
+                tipo=RecordatorioTratamientoWhatsApp.Tipo.TRATAMIENTO,
                 defaults={
                     "profesional": fila["profesional"], "servicio": fila["servicio"], "nota": fila["nota"],
                     "creada_por": usuario, "whatsapp_autorizado_en": timezone.now(), "destino_huella": huella,
@@ -159,4 +171,46 @@ def programar_recordatorios_whatsapp(*, usuario, empresa, paciente_id, datos, ar
                 },
             )
             creados += creado
+    return creados
+
+
+@transaction.atomic
+def gestionar_planificacion_cirugia(*, usuario, empresa, paciente_id, datos, cancelar=False):
+    if not puede_programar_recordatorios_tratamiento(usuario, empresa):
+        raise PermissionDenied("No tiene permiso para gestionar la planificación de cirugía.")
+    paciente = Paciente.objects.select_for_update().filter(pk=paciente_id, empresa=empresa).first()
+    if paciente is None:
+        raise ValidationError("Seleccione un paciente de Hospital Mía.")
+    seguimiento = RecordatorioTratamientoWhatsApp.objects.filter(
+        empresa=empresa, paciente=paciente, tipo=RecordatorioTratamientoWhatsApp.Tipo.PLANIFICACION_CIRUGIA,
+    )
+    pendiente = seguimiento.filter(estado=RecordatorioTratamientoWhatsApp.Estado.PENDIENTE)
+    ahora = timezone.now()
+    if cancelar:
+        return pendiente.update(estado=RecordatorioTratamientoWhatsApp.Estado.CANCELADO, fecha_actualizacion=ahora)
+    if not paciente.activo:
+        raise ValidationError("Seleccione un paciente activo de Hospital Mía.")
+    validar_paciente_para_cita(paciente.pk, empresa.pk, usuario=usuario)
+    if datos.getlist("whatsapp_planificacion_autorizado") != ["1"]:
+        raise ValidationError("Confirme que el paciente aceptó los mensajes de planificación de cirugía por WhatsApp.")
+    if cirugia_programada_paciente(paciente, ahora):
+        raise ValidationError("El paciente ya tiene una cirugía agendada.")
+    if seguimiento.filter(estado__in=(
+        RecordatorioTratamientoWhatsApp.Estado.PENDIENTE, RecordatorioTratamientoWhatsApp.Estado.EN_PROCESO,
+    )).exists():
+        return 0
+    numero = contacto_recordatorio_paciente(paciente)
+    if not numero:
+        raise ValidationError("El paciente necesita un número de WhatsApp válido que no esté compartido.")
+    inicio = timezone.localtime(ahora).replace(second=0, microsecond=0)
+    huella = huella_contacto_recordatorio(numero)
+    creados = 0
+    for dias in DIAS_PLANIFICACION_CIRUGIA:
+        _, creado = seguimiento.get_or_create(
+            empresa=empresa, paciente=paciente, tipo=RecordatorioTratamientoWhatsApp.Tipo.PLANIFICACION_CIRUGIA,
+            tratamiento=TITULO_PLANIFICACION_CIRUGIA, programada_para=inicio + timedelta(days=dias),
+            defaults={"creada_por": usuario, "whatsapp_autorizado_en": ahora,
+                      "destino_huella": huella, "fecha_recomendada": inicio.date()},
+        )
+        creados += creado
     return creados

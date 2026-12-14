@@ -563,6 +563,10 @@ class CitaClinica(models.Model):
 
 
 class RecordatorioTratamientoWhatsApp(models.Model):
+    class Tipo(models.TextChoices):
+        TRATAMIENTO = "tratamiento", "Seguimiento de tratamiento"
+        PLANIFICACION_CIRUGIA = "planificacion_cirugia", "Planificación de cirugía"
+
     class Estado(models.TextChoices):
         PENDIENTE = "pendiente", "Pendiente"
         EN_PROCESO = "en_proceso", "En proceso"
@@ -580,6 +584,9 @@ class RecordatorioTratamientoWhatsApp(models.Model):
         CitaClinica, on_delete=models.SET_NULL, null=True, blank=True, related_name="recordatorio_tratamiento_origen",
     )
     fecha_agendada = models.DateTimeField(null=True, blank=True)
+    tipo = models.CharField(
+        max_length=24, choices=Tipo.choices, default=Tipo.TRATAMIENTO, db_default="tratamiento",
+    )
     tratamiento = models.CharField(max_length=180)
     nota = models.TextField(blank=True)
     programada_para = models.DateTimeField()
@@ -604,7 +611,7 @@ class RecordatorioTratamientoWhatsApp(models.Model):
         verbose_name_plural = "Recordatorios de tratamiento por WhatsApp"
         indexes = [models.Index(fields=["empresa", "estado", "programada_para"], name="clin_trat_reminder_queue_idx")]
         constraints = [models.UniqueConstraint(
-            fields=["empresa", "paciente", "tratamiento", "programada_para"],
+            fields=["empresa", "paciente", "tipo", "tratamiento", "programada_para"],
             name="clin_trat_reminder_unique_slot",
         )]
 
