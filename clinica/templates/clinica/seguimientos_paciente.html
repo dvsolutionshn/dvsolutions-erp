@@ -3,7 +3,7 @@
 {% block title %}Seguimientos - {{ paciente.nombre }}{% endblock %}
 {% block header_kicker %}Expediente {{ paciente.expediente_codigo }}{% endblock %}
 {% block header_title %}Seguimiento estético / clínico{% endblock %}
-{% block header_description %}Recordatorios de retoques, controles y próximas aplicaciones conectados al calendario del paciente.{% endblock %}
+{% block header_description %}{% if recordatorios_whatsapp_activos %}Programe recordatorios por WhatsApp para invitar al paciente a agendar su siguiente cita.{% else %}Recordatorios de retoques, controles y próximas aplicaciones conectados al calendario del paciente.{% endif %}{% endblock %}
 {% block topbar_actions %}
 <a class="erp-btn-secondary" href="{% url 'clinica_paciente_detalle' empresa.slug paciente.id %}">Volver al expediente</a>
 <a class="erp-btn-secondary" href="{% url 'clinica_crear_cita' empresa.slug %}?paciente={{ paciente.id }}">Agendar cita</a>
@@ -32,6 +32,11 @@
 .preset-actions,.follow-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;color:#64758a;font-size:12px}
 .reminder-list{display:grid;gap:10px;margin-top:18px}
 .reminder-row{display:grid;grid-template-columns:minmax(220px,1.35fr) 150px 110px 82px minmax(200px,1fr) 42px;gap:10px;align-items:end;padding:12px;border:1px solid #dfe8f2;border-radius:16px;background:#fff;box-shadow:0 10px 24px rgba(17,35,54,.04)}
+.follow-reminder-service{grid-column:1/-1;max-width:420px}
+.follow-optin{display:flex;align-items:flex-start;gap:10px;margin-top:14px;color:#344b60;font-size:14px;line-height:1.45}
+.follow-optin input{margin:3px 0 0;inline-size:17px;block-size:17px;flex:none;accent-color:#08776e}
+.follow-config{margin:0 0 12px;color:#795423;font-size:13px;line-height:1.45}
+.saved-follow--whatsapp .saved-follow-head{margin-bottom:0}
 .follow-field label{display:block;margin-bottom:6px;color:#60768b;font-size:9px;font-weight:950;letter-spacing:.1em;text-transform:uppercase}
 .follow-field input,.follow-field select,.follow-field textarea{width:100%;min-height:42px;border:1px solid #bfd2e5;border-radius:12px;background:#fff;padding:0 11px;color:#102338;font:inherit}
 .follow-field textarea{padding:10px 11px;min-height:70px;resize:vertical}
@@ -58,8 +63,8 @@
                 <h3>{{ paciente.nombre }}</h3>
                 <p>{{ paciente.identidad|default:"Sin documento" }} · {{ paciente.edad|default:"-" }} años · {{ paciente.whatsapp|default:paciente.telefono|default:"Sin teléfono" }}</p>
             </div>
-            <div class="follow-stat"><strong>{{ recordatorios_tratamiento|length }}</strong><span>seguimiento(s)</span></div>
-            <div class="follow-stat"><strong>Calendario</strong><span>citas destacadas</span></div>
+            <div class="follow-stat"><strong>{% if recordatorios_whatsapp_activos %}{{ recordatorios_whatsapp|length }}{% else %}{{ recordatorios_tratamiento|length }}{% endif %}</strong><span>{% if recordatorios_whatsapp_activos %}Recordatorios por WhatsApp{% else %}seguimiento(s){% endif %}</span></div>
+            <div class="follow-stat"><strong>{% if recordatorios_whatsapp_activos %}WhatsApp{% else %}Calendario{% endif %}</strong><span>{% if recordatorios_whatsapp_activos %}Canal de envío{% else %}citas destacadas{% endif %}</span></div>
             <div class="follow-stat"><strong>Control</strong><span>retoques y revisiones</span></div>
         </div>
     </div>
@@ -68,10 +73,15 @@
         <div class="follow-card-head">
             <div>
                 <div class="erp-kpi-label">Agregar seguimiento</div>
+                {% if recordatorios_whatsapp_activos %}
+                <h3>Programar recordatorios por WhatsApp</h3>
+                <p>El paciente recibirá un enlace con las próximas tres fechas que tengan horarios disponibles. La cita se crea cuando el paciente confirma un horario. Si prefiere otra fecha, podrá escribirle a recepción.</p>
+                {% else %}
                 <h3>Programar próximos controles</h3>
                 <p>Seleccione uno o varios tratamientos sugeridos, ajuste la fecha si lo necesita y envíelos al calendario.</p>
+                {% endif %}
             </div>
-            <span class="follow-badge">Calendario + seguimiento</span>
+            <span class="follow-badge">{% if recordatorios_whatsapp_activos %}WhatsApp{% else %}Calendario + seguimiento{% endif %}</span>
         </div>
         <div class="follow-body">
             <div class="preset-grid" aria-label="Retoques sugeridos">
@@ -101,34 +111,70 @@
                 <label class="preset"><input type="checkbox" data-reminder-preset data-treatment="Paciente que no ha venido" data-months="7"><span><strong>Paciente que no ha venido</strong><span>7 meses</span></span></label>
             </div>
             <div class="preset-actions">
-                <span>Al seleccionar un seguimiento aparecera inmediatamente con su fecha sugerida. Puede modificarla antes de guardar.</span>
+                <span>{% if recordatorios_whatsapp_activos %}Ajuste la fecha y hora de envío. Si el nombre del tratamiento difiere del catálogo de citas, seleccione el servicio correspondiente.{% else %}Al seleccionar un seguimiento aparecera inmediatamente con su fecha sugerida. Puede modificarla antes de guardar.{% endif %}</span>
             </div>
-            <form method="post" action="{% url 'clinica_crear_recordatorios_tratamiento' empresa.slug paciente.id %}" id="treatmentReminderForm">
+            {% if recordatorios_whatsapp_activos and recordatorios_whatsapp_configurados is False %}
+            <p class="follow-config" role="status">El envío por WhatsApp se habilitará cuando la plantilla esté configurada.</p>
+            {% endif %}
+            <form method="post" action="{% url 'clinica_crear_recordatorios_tratamiento' empresa.slug paciente.id %}" id="treatmentReminderForm"{% if recordatorios_whatsapp_activos %} data-whatsapp-reminder{% endif %}>
                 {% csrf_token %}
                 <input type="hidden" name="next" value="seguimientos">
                 <div class="reminder-list" id="treatmentReminderRows">
                     <div class="reminder-row">
-                        <div class="follow-field"><label>Tratamiento / seguimiento</label><input type="text" name="tratamiento[]" placeholder="Ej. Relleno de botox, revisión de botox"></div>
-                        <div class="follow-field"><label>Fecha</label><input type="date" name="fecha[]"></div>
-                        <div class="follow-field"><label>Hora</label><select name="hora[]"><option value="">Hora</option>{% include "clinica/partials/opciones_hora_12.html" %}</select></div>
-                        <div class="follow-field"><label>AM/PM</label><select name="periodo[]"><option value="AM">AM</option><option value="PM" selected>PM</option></select></div>
-                        <div class="follow-field"><label>Doctor / profesional</label><select name="profesional[]"><option value="">Sin asignar</option>{% for profesional in profesionales %}<option value="{{ profesional.id }}">{{ profesional.nombre }}{% if profesional.especialidad %} · {{ profesional.especialidad }}{% endif %}</option>{% endfor %}</select><input type="hidden" name="nota[]" value=""></div>
-                        <button type="button" class="remove-row" data-remove-reminder>×</button>
+                        <div class="follow-field"><label>Tratamiento / seguimiento</label><input type="text" name="tratamiento[]" aria-label="Tratamiento o seguimiento" placeholder="Ej. Relleno de botox, revisión de botox"></div>
+                        <div class="follow-field"><label>{% if recordatorios_whatsapp_activos %}Fecha de envío{% else %}Fecha{% endif %}</label><input type="date" name="fecha[]"{% if recordatorios_whatsapp_activos %} aria-label="Fecha de envío"{% endif %}></div>
+                        <div class="follow-field"><label>{% if recordatorios_whatsapp_activos %}Hora de envío{% else %}Hora{% endif %}</label><select name="hora[]"{% if recordatorios_whatsapp_activos %} aria-label="Hora de envío"{% endif %}><option value="">Hora</option>{% include "clinica/partials/opciones_hora_12.html" %}</select></div>
+                        <div class="follow-field"><label>AM/PM</label><select name="periodo[]" aria-label="AM o PM"><option value="AM"{% if recordatorios_whatsapp_activos %} selected{% endif %}>AM</option><option value="PM"{% if not recordatorios_whatsapp_activos %} selected{% endif %}>PM</option></select></div>
+                        <div class="follow-field"><label>{% if recordatorios_whatsapp_activos %}Profesional para la cita{% else %}Doctor / profesional{% endif %}</label><select name="profesional[]" aria-label="Doctor o profesional"><option value="">{% if recordatorios_whatsapp_activos %}Seleccione profesional{% else %}Sin asignar{% endif %}</option>{% for profesional in profesionales %}<option value="{{ profesional.id }}">{{ profesional.nombre }}{% if profesional.especialidad %} · {{ profesional.especialidad }}{% endif %}</option>{% endfor %}</select><input type="hidden" name="nota[]" value=""></div>
+                        <button type="button" class="remove-row" data-remove-reminder aria-label="Quitar seguimiento">×</button>
+                        {% if recordatorios_whatsapp_activos %}
+                        <div class="follow-field follow-reminder-service">
+                            <label>Servicio para la cita</label>
+                            {% include "clinica/partials/servicio_recordatorio_whatsapp.html" %}
+                        </div>
+                        {% endif %}
                     </div>
                 </div>
+                {% if recordatorios_whatsapp_activos %}
+                <label class="follow-optin"><input type="checkbox" name="whatsapp_autorizado" value="1" required><span>El paciente autorizó recibir este recordatorio por WhatsApp.</span></label>
+                {% endif %}
                 <div class="follow-actions">
                     <button type="button" class="erp-btn-secondary" id="addTreatmentReminder">+ Agregar otro seguimiento</button>
-                    <button type="submit" class="erp-btn" id="treatmentReminderSubmit" disabled>Enviar al calendario</button>
+                    <button type="submit" class="erp-btn" id="treatmentReminderSubmit" disabled>{% if recordatorios_whatsapp_activos %}Programar WhatsApp{% else %}Enviar al calendario{% endif %}</button>
                 </div>
             </form>
         </div>
     </section>
 
+    {% if recordatorios_whatsapp_activos %}
+    <section class="follow-card">
+        <div class="follow-card-head"><div><h3>Recordatorios por WhatsApp</h3></div></div>
+        <div class="follow-body">
+            <div class="follow-table">
+                {% for recordatorio in recordatorios_whatsapp %}
+                <article class="saved-follow saved-follow--whatsapp">
+                    <div class="saved-follow-head">
+                        <div>
+                            <h4>{{ recordatorio.tratamiento }}</h4>
+                            <small><time datetime="{{ recordatorio.programada_para|date:'c' }}">{{ recordatorio.programada_para|date:"d/m/Y h:i A" }}</time>{% if recordatorio.profesional %} · {{ recordatorio.profesional.nombre }}{% endif %}</small>
+                        </div>
+                        <span class="follow-badge">{{ recordatorio.get_estado_display }}</span>
+                    </div>
+                </article>
+                {% empty %}
+                <div class="empty-follow">Todavía no hay recordatorios por WhatsApp para este paciente.</div>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    {% if not recordatorios_whatsapp_activos or recordatorios_tratamiento %}
     <section class="follow-card">
         <div class="follow-card-head">
             <div>
                 <div class="erp-kpi-label">Seguimientos existentes</div>
-                <h3>Recordatorios del paciente</h3>
+                <h3>{% if recordatorios_whatsapp_activos %}Seguimientos anteriores del calendario{% else %}Recordatorios del paciente{% endif %}</h3>
                 <p>Edite tratamiento, fecha, hora y profesional sin salir de esta pantalla.</p>
             </div>
         </div>
@@ -164,6 +210,7 @@
             </div>
         </div>
     </section>
+    {% endif %}
 </section>
 
 <script>
@@ -173,6 +220,7 @@
     const submitButton = document.getElementById("treatmentReminderSubmit");
     const presets = Array.from(document.querySelectorAll("[data-reminder-preset]"));
     if(!rows || !addButton){ return; }
+    const programarWhatsApp = rows.closest("form").hasAttribute("data-whatsapp-reminder");
     function calculatePresetDate(preset){
         const date = new Date();
         const months = parseInt(preset.dataset.months || "0", 10);
@@ -189,9 +237,9 @@
         row.querySelectorAll("input").forEach(input => input.value = "");
         row.querySelectorAll("select").forEach(select => select.selectedIndex = 0);
         const periodo = row.querySelector('select[name="periodo[]"]');
-        if(periodo){ periodo.value = "PM"; }
+        if(periodo){ periodo.value = programarWhatsApp ? "AM" : "PM"; }
         const hora = row.querySelector('select[name="hora[]"]');
-        if(hora){ hora.value = "09:00"; }
+        if(hora){ hora.value = programarWhatsApp ? "" : "09:00"; }
     }
     function wireRow(row){
         const remove = row.querySelector("[data-remove-reminder]");
@@ -210,12 +258,18 @@
     }
     function updateSubmitState(){
         if(!submitButton){ return; }
-        submitButton.disabled = !Array.from(rows.querySelectorAll(".reminder-row")).some(function(row){
-            return Boolean(
-                row.querySelector('input[name="tratamiento[]"]')?.value.trim()
-                && row.querySelector('input[name="fecha[]"]')?.value
-            );
+        const completas = Array.from(rows.querySelectorAll(".reminder-row")).map(function(row){
+            const tratamiento = row.querySelector('input[name="tratamiento[]"]');
+            const fecha = row.querySelector('input[name="fecha[]"]');
+            if(!programarWhatsApp){ return Boolean(tratamiento.value.trim() && fecha.value); }
+            const hora = row.querySelector('select[name="hora[]"]');
+            const profesional = row.querySelector('select[name="profesional[]"]');
+            const servicio = row.querySelector('select[name="servicio[]"]');
+            const iniciada = Boolean(tratamiento.value.trim() || fecha.value || hora.value || profesional.value || servicio.value);
+            [tratamiento, fecha, hora, profesional].forEach(campo => campo.required = iniciada);
+            return Boolean(tratamiento.value.trim() && fecha.value && hora.value && profesional.value);
         });
+        submitButton.disabled = !completas.some(Boolean);
     }
     function createRow(){
         const base = rows.querySelector(".reminder-row");
@@ -254,6 +308,8 @@
             row.dataset.presetKey = presetKey;
             row.querySelector('input[name="tratamiento[]"]').value = preset.dataset.treatment || "";
             row.querySelector('input[name="fecha[]"]').value = toDateInputValue(calculatePresetDate(preset));
+            const hora = row.querySelector('select[name="hora[]"]');
+            if(programarWhatsApp && !hora.value){ hora.value = "09:00"; }
             const note = row.querySelector('input[name="nota[]"]');
             if(note){ note.value = "Seguimiento sugerido automaticamente desde expediente."; }
             updateSubmitState();

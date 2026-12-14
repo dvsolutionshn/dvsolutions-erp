@@ -16,6 +16,7 @@ from django.utils.dateparse import parse_date
 from crm.models import EnvioCampania, NotificacionCitaWhatsApp, NotificacionCumpleanosWhatsApp
 
 from .panel_envios_expedientes import _estados_whatsapp, _leer_lotes, _texto_busqueda
+from .models import RecordatorioTratamientoWhatsApp
 
 
 CATEGORIAS_WHATSAPP = (
@@ -111,6 +112,10 @@ def _cumpleanos(empresa):
     return NotificacionCumpleanosWhatsApp.objects.filter(empresa=empresa, cliente__empresa=empresa)
 
 
+def _recordatorios_tratamiento(empresa):
+    return RecordatorioTratamientoWhatsApp.objects.filter(empresa=empresa, paciente__empresa=empresa)
+
+
 def _filas_registradas(empresa, categoria, inicio, limite):
     entre = {"fecha__gte": inicio, "fecha__lt": limite}
     if categoria in {"recordatorios", "citas"}:
@@ -125,6 +130,14 @@ def _filas_registradas(empresa, categoria, inicio, limite):
             "cita__paciente__nombre", "cita__cliente__nombre", "tipo", "estado", "respuesta", "fecha", "enviada_en",
         ).iterator():
             yield paciente or cliente or "Destinatario no vinculado", tipos.get(tipo, "Aviso de cita"), estado, respuesta, fecha, enviada
+        if categoria == "recordatorios":
+            tratamientos = _recordatorios_tratamiento(empresa).annotate(
+                fecha=Coalesce("enviada_en", "programada_para"),
+            ).filter(**entre).order_by("pk")
+            for paciente, estado, respuesta, fecha, enviada in tratamientos.values_list(
+                "paciente__nombre", "estado", "respuesta", "fecha", "enviada_en",
+            ).iterator():
+                yield paciente, "Seguimiento para agendar", estado, respuesta, fecha, enviada
     elif categoria == "promociones":
         promociones = _promociones(empresa).annotate(
             fecha=Coalesce("fecha_envio", "campania__fecha_programada", "campania__fecha_creacion"),
@@ -148,7 +161,7 @@ def _ids_clasificados(empresa, ids):
         fila["id_whatsapp"] for lote in _leer_lotes(empresa) for fila in lote["registros"]
         if isinstance(fila, dict) and isinstance(fila.get("id_whatsapp"), str)
     }
-    for notificaciones in (_avisos_cita(empresa), _cumpleanos(empresa)):
+    for notificaciones in (_avisos_cita(empresa), _cumpleanos(empresa), _recordatorios_tratamiento(empresa)):
         clasificados.update(notificaciones.filter(respuesta__messages__0__id__in=ids).values_list(
             "respuesta__messages__0__id", flat=True,
         ))
@@ -191,7 +204,7 @@ def _estado_envio(local, respuesta, proveedor, identificador):
         return "enviado"
     if local in {"pendiente", "preparado"}:
         return "pendiente"
-    if local == "omitido":
+    if local in {"omitido", "cancelado"}:
         return "omitido"
     if local == "enviado" and identificador and _respuesta_mensaje(respuesta).get("message_status") != "held_for_quality_assessment":
         return "enviado"

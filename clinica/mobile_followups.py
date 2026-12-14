@@ -98,6 +98,7 @@ def url_seguimientos_app(empresa, paciente, **parametros):
 
 def render_seguimientos_app(request, empresa, paciente, recordatorios):
     from .mobile_patients import contexto_pacientes_app
+    from .programar_recordatorios_tratamiento import contexto_recordatorios_tratamiento
 
     validar_relaciones_seguimientos_app(empresa, paciente, recordatorios)
     consulta = request.GET.get("q", "").strip()
@@ -125,6 +126,7 @@ def render_seguimientos_app(request, empresa, paciente, recordatorios):
         "app_hide_patient_navigation": not contexto["can_view_patients"],
         "app_modules_url": modulos, "can_view_app_modules": True,
         "can_view_followups": True, "can_manage_followups": False,
+        **contexto_recordatorios_tratamiento(request.user, empresa, paciente),
         "app_followups_url": url_seguimientos_app(empresa, paciente),
         "app_followups_search_url": url_seguimientos_app(empresa, paciente),
         "app_followups_back_url": regreso,

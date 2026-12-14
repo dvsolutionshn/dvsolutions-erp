@@ -1,0 +1,100 @@
+{% load i18n tz %}
+{% language "es" %}
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <meta name="referrer" content="no-referrer">
+    <title>Agendar cita · Hospital Mía</title>
+    <style>
+        :root{color-scheme:light;--ink:#183b42;--muted:#526b71;--border:#d4e6e3;--teal:#0b695d;--light:#edf8f4;--warning:#77491b}
+        *{box-sizing:border-box}
+        body{margin:0;min-height:100vh;padding:clamp(14px,4vw,34px);background:radial-gradient(ellipse at top left,#d7eee7 0,transparent 64%),#f4f8f7;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+        main{max-width:690px;margin:0 auto;background:#fff;border:1px solid var(--border);border-radius:22px;overflow:hidden;box-shadow:0 14px 48px #234c4012}
+        header{padding:clamp(20px,5vw,32px);border-bottom:1px solid var(--border);background:linear-gradient(125deg,#f8fcfb,#eaf7f2)}
+        header small{color:var(--teal);font-weight:750;letter-spacing:.07em}
+        h1{margin:6px 0 0;font-size:clamp(1.6rem,5vw,2.1rem);line-height:1.25}
+        h2{margin:0;font-size:1.05rem}
+        p{margin:7px 0 0;color:var(--muted)}
+        .contenido{display:grid;gap:22px;padding:clamp(18px,4vw,30px)}
+        .dias{display:grid;gap:12px;margin:16px 0}
+        fieldset{min-width:0;margin:0;padding:10px 13px 14px;border:1px solid var(--border);border-radius:14px}
+        legend{padding:0 7px;font-weight:750}
+        .horas{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+        .horas label{min-width:0;min-height:44px;display:flex;align-items:center;justify-content:center;gap:7px;padding:8px;border:1px solid var(--border);border-radius:10px;cursor:pointer;font-size:.9rem}
+        .horas label:has(input:checked){background:var(--light);border-color:var(--teal);color:var(--teal);font-weight:750}
+        .horas label:focus-within{outline:2px solid var(--teal);outline-offset:1px}
+        input{margin:0;accent-color:var(--teal)}
+        .boton{display:flex;align-items:center;justify-content:center;min-height:46px;max-width:100%;padding:10px 16px;margin-top:12px;border:1px solid var(--teal);border-radius:11px;background:var(--teal);color:#fff;font:inherit;font-weight:750;text-align:center;text-decoration:none;cursor:pointer}
+        button.boton{width:100%}
+        .boton:focus-visible{outline:3px solid #168377;outline-offset:3px}
+        .boton.secundario{width:fit-content;background:#fff;color:var(--teal)}
+        .recepcion{padding-top:18px;border-top:1px solid var(--border)}
+        .aviso,.confirmacion{padding:14px 16px;border-radius:13px}
+        .aviso{background:#fff3e2;color:var(--warning)}
+        .confirmacion{background:var(--light)}
+        .confirmacion time{display:block;margin-top:8px;font-weight:750}
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <small>Hospital Mía</small>
+        {% if estado == "confirmada" %}
+        <h1>Su cita está agendada</h1>
+        {% elif estado == "enlace_invalido" %}
+        <h1>Enlace no disponible</h1>
+        {% elif estado == "no_disponible" %}
+        <h1>Consulte otros horarios</h1>
+        {% else %}
+        <h1>Agende su cita</h1>
+        <p>Seleccione un horario. Se muestran hasta las tres fechas más próximas con espacios disponibles, en hora de Honduras.</p>
+        {% endif %}
+    </header>
+    <div class="contenido">
+        {% if estado != "confirmada" and mensaje %}
+        <div class="aviso"{% if estado == "horario_ocupado" %} role="alert"{% endif %}>{{ mensaje }}</div>
+        {% endif %}
+
+        {% if estado == "confirmada" %}
+        <section class="confirmacion" aria-label="Confirmación de su cita">
+            <h2>Horario confirmado</h2>
+            {% if fecha_cita %}<time datetime="{{ fecha_cita|localtime|date:'c' }}">{{ fecha_cita|localtime|date:"l d/m/Y" }} · {{ fecha_cita|localtime|date:"g:i A" }}</time>{% endif %}
+            <p>Gracias. Le esperamos en Hospital Mía.</p>
+        </section>
+        {% elif dias and estado != "enlace_invalido" and estado != "no_disponible" %}
+        <form method="post">
+            {% csrf_token %}
+            <h2>Horarios disponibles</h2>
+            <div class="dias">
+                {% for dia in dias %}
+                <fieldset>
+                    <legend>{% if dia.etiqueta %}{{ dia.etiqueta }}{% else %}{{ dia.fecha|date:"l d/m/Y" }}{% endif %}</legend>
+                    <div class="horas">
+                        {% for horario in dia.horarios %}
+                        <label><input type="radio" name="horario" value="{{ horario.valor }}" required><span>{{ horario.etiqueta }}</span></label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                {% endfor %}
+            </div>
+            <button type="submit" class="boton">Confirmar cita</button>
+        </form>
+        {% elif not mensaje %}
+        <p>{% if estado == "enlace_invalido" %}Recepción puede ayudarle a solicitar otro enlace.{% else %}No hay horarios para reservar desde este enlace en este momento.{% endif %}</p>
+        {% endif %}
+
+        {% if recepcion_url %}
+        <section class="recepcion" aria-labelledby="recepcion-titulo">
+            <h2 id="recepcion-titulo">{% if estado == "confirmada" %}¿Necesita ayuda con su cita?{% else %}¿Prefiere otra fecha u otro horario?{% endif %}</h2>
+            <p>Escríbale a recepción y cuéntenos qué día y hora le convienen.</p>
+            <a class="boton secundario" href="{{ recepcion_url }}" rel="noreferrer">Escribir a recepción por WhatsApp</a>
+        </section>
+        {% endif %}
+    </div>
+</main>
+</body>
+</html>
+{% endlanguage %}

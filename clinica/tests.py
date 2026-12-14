@@ -1271,7 +1271,7 @@ class ClinicaPacienteTests(TestCase):
         self.assertContains(response, "Cuadro por fases con 30 sesiones ampliables")
         self.assertNotContains(response, 'class="clinical-side-actions"')
         self.assertNotContains(response, "Nueva nota clínica")
-        self.assertContains(response, "Recordatorios de tratamiento al calendario")
+        self.assertContains(response, "Recordatorios de tratamiento por WhatsApp")
         self.assertNotContains(response, "Evaluacion medica integral")
         self.assertNotContains(response, "Documentos clinicos")
         self.assertNotContains(response, "Biblioteca documental")

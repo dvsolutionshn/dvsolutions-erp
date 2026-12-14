@@ -1764,6 +1764,7 @@ def eliminar_paciente(request, empresa_slug, paciente_id):
 @login_required
 def paciente_detalle(request, empresa_slug, paciente_id):
     from .preconsulta_alertas import alerta_condiciones_paciente
+    from .programar_recordatorios_tratamiento import contexto_recordatorios_tratamiento
 
     empresa = _empresa_desde_slug(empresa_slug)
     if datos_paciente_limitados(request.user, empresa):
@@ -1823,6 +1824,7 @@ def paciente_detalle(request, empresa_slug, paciente_id):
             "eventos": eventos,
             "citas": citas,
             "recordatorios_tratamiento": recordatorios_tratamiento,
+            **contexto_recordatorios_tratamiento(request.user, empresa, paciente),
             "tratamientos": tratamientos,
             "profesionales": profesionales,
             "fotos_evolucion": fotos_evolucion,
@@ -2008,6 +2010,7 @@ def _fecha_hora_recordatorio_desde_post(fecha_texto, hora_texto, periodo):
 @login_required
 def seguimientos_paciente(request, empresa_slug, paciente_id):
     from .mobile_followups import autorizar_seguimientos_app, es_seguimientos_app, render_seguimientos_app
+    from .programar_recordatorios_tratamiento import contexto_recordatorios_tratamiento
 
     empresa = _empresa_desde_slug(empresa_slug)
     modo_app = es_seguimientos_app(request, empresa)
@@ -2080,6 +2083,7 @@ def seguimientos_paciente(request, empresa_slug, paciente_id):
             "paciente": paciente,
             "profesionales": profesionales,
             "recordatorios_tratamiento": recordatorios,
+            **contexto_recordatorios_tratamiento(request.user, empresa, paciente),
         },
     )
 
@@ -2088,6 +2092,29 @@ def seguimientos_paciente(request, empresa_slug, paciente_id):
 @require_POST
 def crear_recordatorios_tratamiento(request, empresa_slug, paciente_id):
     empresa = _empresa_desde_slug(empresa_slug)
+    from .programar_recordatorios_tratamiento import (
+        EMPRESA_RECORDATORIOS_TRATAMIENTO, programar_recordatorios_whatsapp,
+    )
+    if empresa.slug == EMPRESA_RECORDATORIOS_TRATAMIENTO:
+        desde_seguimientos = request.POST.get("next") == "seguimientos"
+        destino = "clinica_seguimientos_paciente" if desde_seguimientos else "clinica_paciente_detalle"
+        respuesta = redirect(destino, empresa_slug=empresa.slug, paciente_id=paciente_id)
+        if request.POST.get("app") == "1":
+            raise PermissionDenied("Los seguimientos de la app permiten consultar los recordatorios.")
+        try:
+            cantidad = programar_recordatorios_whatsapp(
+                usuario=request.user, empresa=empresa, paciente_id=paciente_id, datos=request.POST,
+                armar_fecha_hora=_fecha_hora_recordatorio_desde_post,
+            )
+        except ValidationError as error:
+            for detalle in error.messages:
+                messages.error(request, detalle)
+        else:
+            if cantidad:
+                messages.success(request, f"Recordatorios programados por WhatsApp: {cantidad}.")
+            else:
+                messages.info(request, "Los recordatorios ya estaban programados.")
+        return respuesta
     paciente = get_object_or_404(Paciente, id=paciente_id, empresa=empresa)
     from .restricciones_citas import validar_paciente_para_cita
     try:

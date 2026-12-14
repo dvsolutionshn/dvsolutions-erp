@@ -120,6 +120,11 @@
 .patient-reminder-field label{display:block;margin-bottom:6px;color:#60768b;font-size:9px;font-weight:900;letter-spacing:.1em;text-transform:uppercase}
 .patient-reminder-field input,.patient-reminder-field select{width:100%;min-height:42px;border:1px solid #bfd2e5;border-radius:12px;background:#fff;padding:0 11px;color:#102338;font:inherit}
 .patient-reminder-field input:focus,.patient-reminder-field select:focus{outline:0;border-color:#7c3aed;box-shadow:0 0 0 3px rgba(124,58,237,.11)}
+.patient-reminder-service{grid-column:1/-1;max-width:420px}
+.patient-reminder-optin{display:flex;align-items:flex-start;gap:10px;margin-top:14px;color:#344b60;font-size:14px;line-height:1.45}
+.patient-reminder-optin input{margin:3px 0 0;inline-size:17px;block-size:17px;flex:none;accent-color:#08776e}
+.patient-reminder-history-title{margin:18px 0 0;color:#102338;font-size:1rem}
+.patient-reminder-config{margin:0 0 12px;color:#795423;font-size:13px;line-height:1.45}
 .patient-reminder-remove{min-height:42px;border:1px solid #ffc7c2;border-radius:12px;background:#fff5f4;color:#b42318;font-weight:900;cursor:pointer}
 .patient-reminder-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px}
 .patient-reminder-upcoming{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:16px}
@@ -326,7 +331,7 @@ document.addEventListener("DOMContentLoaded",function(){
                 {% endif %}{% if erp_access.escribir_terapias %}
                 <a class="clinical-quick-card" href="{% url 'clinica_crear_historia_especialidad' empresa.slug paciente.id 'terapias' %}"><strong>Terapias</strong><span>Registrar una nueva terapia clínica.</span></a>
                 {% endif %}{% if erp_access.crear_recordatorios_paciente %}
-                <a class="clinical-quick-card" href="#recordatorios-tratamiento"><strong>Citas / Recordatorios</strong><span>Agenda y seguimiento estético o clínico conectado al calendario.</span></a>
+                <a class="clinical-quick-card" href="#recordatorios-tratamiento"><strong>{% if recordatorios_whatsapp_activos %}Recordatorios por WhatsApp{% else %}Citas / Recordatorios{% endif %}</strong><span>{% if recordatorios_whatsapp_activos %}Programe un mensaje con un enlace para agendar.{% else %}Agenda y seguimiento estético o clínico conectado al calendario.{% endif %}</span></a>
                 {% endif %}{% if erp_access.ver_camara_hiperbarica %}
                 <a class="clinical-quick-card" href="{% url 'clinica_crear_historia_especialidad' empresa.slug paciente.id 'camara_hiperbarica' %}"><strong>Cámara Hiperbárica</strong><span>Cuadro longitudinal completo de 22 sesiones.</span></a>
                 {% endif %}{% if erp_access.ver_postquirurgicas %}
@@ -343,10 +348,15 @@ document.addEventListener("DOMContentLoaded",function(){
     <div class="patient-reminder-head">
         <div>
             <div class="erp-kpi-label">Seguimiento estetico / clinico</div>
+            {% if recordatorios_whatsapp_activos %}
+            <h3>Recordatorios de tratamiento por WhatsApp</h3>
+            <p>El paciente recibirá un enlace con las próximas tres fechas que tengan horarios disponibles. La cita se crea cuando el paciente confirma un horario. Si prefiere otra fecha, podrá escribirle a recepción.</p>
+            {% else %}
             <h3>Recordatorios de tratamiento al calendario</h3>
             <p>Agende controles o siguientes aplicaciones desde este expediente. Cada linea se envia al calendario como recordatorio destacado, con color propio y franja visible para diferenciarlo de una cita normal.</p>
+            {% endif %}
         </div>
-        <span class="patient-reminder-badge">◆ Calendario + seguimiento</span>
+        <span class="patient-reminder-badge">{% if recordatorios_whatsapp_activos %}WhatsApp{% else %}◆ Calendario + seguimiento{% endif %}</span>
     </div>
     <div class="patient-reminder-presets" aria-label="Retoques sugeridos">
         <label class="patient-reminder-preset">
@@ -447,23 +457,26 @@ document.addEventListener("DOMContentLoaded",function(){
         </label>
     </div>
     <div class="patient-reminder-preset-actions">
-        <span>Al seleccionar un seguimiento aparecera inmediatamente con su fecha sugerida. Puede ajustarla antes de enviarlo al calendario.</span>
+        <span>{% if recordatorios_whatsapp_activos %}Ajuste la fecha y hora de envío. Si el nombre del tratamiento difiere del catálogo de citas, seleccione el servicio correspondiente.{% else %}Al seleccionar un seguimiento aparecera inmediatamente con su fecha sugerida. Puede ajustarla antes de enviarlo al calendario.{% endif %}</span>
     </div>
-    <form method="post" action="{% url 'clinica_crear_recordatorios_tratamiento' empresa.slug paciente.id %}" id="treatmentReminderForm">
+    {% if recordatorios_whatsapp_activos and recordatorios_whatsapp_configurados is False %}
+    <p class="patient-reminder-config" role="status">El envío por WhatsApp se habilitará cuando la plantilla esté configurada.</p>
+    {% endif %}
+    <form method="post" action="{% url 'clinica_crear_recordatorios_tratamiento' empresa.slug paciente.id %}" id="treatmentReminderForm"{% if recordatorios_whatsapp_activos %} data-whatsapp-reminder{% endif %}>
         {% csrf_token %}
         <div class="patient-reminder-list" id="treatmentReminderRows">
             <div class="patient-reminder-row">
                 <div class="patient-reminder-field">
                     <label>Tratamiento / seguimiento</label>
-                    <input type="text" name="tratamiento[]" placeholder="Ej. Relleno de botox, revision de botox">
+                    <input type="text" name="tratamiento[]" aria-label="Tratamiento o seguimiento" placeholder="Ej. Relleno de botox, revision de botox">
                 </div>
                 <div class="patient-reminder-field">
-                    <label>Fecha</label>
-                    <input type="date" name="fecha[]">
+                    <label>{% if recordatorios_whatsapp_activos %}Fecha de envío{% else %}Fecha{% endif %}</label>
+                    <input type="date" name="fecha[]"{% if recordatorios_whatsapp_activos %} aria-label="Fecha de envío"{% endif %}>
                 </div>
                 <div class="patient-reminder-field">
-                    <label>Hora</label>
-                    <select name="hora[]">
+                    <label>{% if recordatorios_whatsapp_activos %}Hora de envío{% else %}Hora{% endif %}</label>
+                    <select name="hora[]"{% if recordatorios_whatsapp_activos %} aria-label="Hora de envío"{% endif %}>
                         <option value="">Hora</option>
                         <option value="08:00">08:00</option><option value="08:15">08:15</option><option value="08:30">08:30</option><option value="08:45">08:45</option>
                         <option value="09:00">09:00</option><option value="09:15">09:15</option><option value="09:30">09:30</option><option value="09:45">09:45</option>
@@ -481,27 +494,48 @@ document.addEventListener("DOMContentLoaded",function(){
                 </div>
                 <div class="patient-reminder-field">
                     <label>AM/PM</label>
-                    <select name="periodo[]"><option value="AM">AM</option><option value="PM" selected>PM</option></select>
+                    <select name="periodo[]" aria-label="AM o PM"><option value="AM"{% if recordatorios_whatsapp_activos %} selected{% endif %}>AM</option><option value="PM"{% if not recordatorios_whatsapp_activos %} selected{% endif %}>PM</option></select>
                 </div>
                 <div class="patient-reminder-field">
-                    <label>Doctor / profesional</label>
-                    <select name="profesional[]">
-                        <option value="">Sin asignar</option>
+                    <label>{% if recordatorios_whatsapp_activos %}Profesional para la cita{% else %}Doctor / profesional{% endif %}</label>
+                    <select name="profesional[]" aria-label="Doctor o profesional">
+                        <option value="">{% if recordatorios_whatsapp_activos %}Seleccione profesional{% else %}Sin asignar{% endif %}</option>
                         {% for profesional in profesionales %}
                         <option value="{{ profesional.id }}">{{ profesional.nombre }}{% if profesional.especialidad %} · {{ profesional.especialidad }}{% endif %}</option>
                         {% endfor %}
                     </select>
                     <input type="hidden" name="nota[]" value="">
                 </div>
-                <button type="button" class="patient-reminder-remove" data-remove-reminder>×</button>
+                <button type="button" class="patient-reminder-remove" data-remove-reminder aria-label="Quitar seguimiento">×</button>
+                {% if recordatorios_whatsapp_activos %}
+                <div class="patient-reminder-field patient-reminder-service">
+                    <label>Servicio para la cita</label>
+                    {% include "clinica/partials/servicio_recordatorio_whatsapp.html" %}
+                </div>
+                {% endif %}
             </div>
         </div>
+        {% if recordatorios_whatsapp_activos %}
+        <label class="patient-reminder-optin"><input type="checkbox" name="whatsapp_autorizado" value="1" required><span>El paciente autorizó recibir este recordatorio por WhatsApp.</span></label>
+        {% endif %}
         <div class="patient-reminder-actions">
             <button type="button" class="erp-btn-secondary" id="addTreatmentReminder">+ Agregar otro seguimiento</button>
-            <button type="submit" class="erp-btn" id="treatmentReminderSubmit" disabled>Enviar al calendario</button>
+            <button type="submit" class="erp-btn" id="treatmentReminderSubmit" disabled>{% if recordatorios_whatsapp_activos %}Programar WhatsApp{% else %}Enviar al calendario{% endif %}</button>
         </div>
     </form>
+    {% if recordatorios_whatsapp_activos and recordatorios_whatsapp %}
+    <h4 class="patient-reminder-history-title">Recordatorios por WhatsApp</h4>
+    <div class="patient-reminder-upcoming">
+        {% for recordatorio in recordatorios_whatsapp %}
+        <div class="patient-reminder-chip">
+            <strong>{{ recordatorio.tratamiento }}</strong>
+            <span><time datetime="{{ recordatorio.programada_para|date:'c' }}">{{ recordatorio.programada_para|date:"d/m/Y h:i A" }}</time> · {{ recordatorio.get_estado_display }}{% if recordatorio.profesional %} · {{ recordatorio.profesional.nombre }}{% endif %}</span>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
     {% if recordatorios_tratamiento %}
+    {% if recordatorios_whatsapp_activos %}<h4 class="patient-reminder-history-title">Seguimientos anteriores del calendario</h4>{% endif %}
     <div class="patient-reminder-upcoming">
         {% for recordatorio in recordatorios_tratamiento %}
         <div class="patient-reminder-chip">
@@ -558,6 +592,7 @@ document.addEventListener("DOMContentLoaded",function(){
     const submitButton = document.getElementById("treatmentReminderSubmit");
     const presets = Array.from(document.querySelectorAll("[data-reminder-preset]"));
     if(!rows || !addButton){ return; }
+    const programarWhatsApp = rows.closest("form").hasAttribute("data-whatsapp-reminder");
     function addMonths(date, months){
         const target = new Date(date.getTime());
         const day = target.getDate();
@@ -602,9 +637,9 @@ document.addEventListener("DOMContentLoaded",function(){
         row.querySelectorAll("input").forEach(input => input.value = "");
         row.querySelectorAll("select").forEach(select => select.selectedIndex = 0);
         const periodo = row.querySelector('select[name="periodo[]"]');
-        if(periodo){ periodo.value = "PM"; }
+        if(periodo){ periodo.value = programarWhatsApp ? "AM" : "PM"; }
         const hora = row.querySelector('select[name="hora[]"]');
-        if(hora){ hora.value = "09:00"; }
+        if(hora){ hora.value = programarWhatsApp ? "" : "09:00"; }
     }
     function createRow(){
         const base = rows.querySelector(".patient-reminder-row");
@@ -640,12 +675,18 @@ document.addEventListener("DOMContentLoaded",function(){
     }
     function updateSubmitState(){
         if(!submitButton){ return; }
-        submitButton.disabled = !Array.from(rows.querySelectorAll(".patient-reminder-row")).some(function(row){
-            return Boolean(
-                row.querySelector('input[name="tratamiento[]"]')?.value.trim()
-                && row.querySelector('input[name="fecha[]"]')?.value
-            );
+        const completas = Array.from(rows.querySelectorAll(".patient-reminder-row")).map(function(row){
+            const tratamiento = row.querySelector('input[name="tratamiento[]"]');
+            const fecha = row.querySelector('input[name="fecha[]"]');
+            if(!programarWhatsApp){ return Boolean(tratamiento.value.trim() && fecha.value); }
+            const hora = row.querySelector('select[name="hora[]"]');
+            const profesional = row.querySelector('select[name="profesional[]"]');
+            const servicio = row.querySelector('select[name="servicio[]"]');
+            const iniciada = Boolean(tratamiento.value.trim() || fecha.value || hora.value || profesional.value || servicio.value);
+            [tratamiento, fecha, hora, profesional].forEach(campo => campo.required = iniciada);
+            return Boolean(tratamiento.value.trim() && fecha.value && hora.value && profesional.value);
         });
+        submitButton.disabled = !completas.some(Boolean);
     }
     rows.querySelectorAll(".patient-reminder-row").forEach(wireRow);
     addButton.addEventListener("click", function(){
@@ -677,6 +718,8 @@ document.addEventListener("DOMContentLoaded",function(){
             row.dataset.presetKey = presetKey;
             row.querySelector('input[name="tratamiento[]"]').value = preset.dataset.treatment || "";
             row.querySelector('input[name="fecha[]"]').value = toDateInputValue(calculatePresetDate(preset));
+            const hora = row.querySelector('select[name="hora[]"]');
+            if(programarWhatsApp && !hora.value){ hora.value = "09:00"; }
             const note = row.querySelector('input[name="nota[]"]');
             if(note){ note.value = `Retoque automatico sugerido a ${presetIntervalLabel(preset)}.`; }
             updateSubmitState();

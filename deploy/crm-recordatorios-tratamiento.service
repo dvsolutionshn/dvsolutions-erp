@@ -1,0 +1,13 @@
+[Unit]
+Description=DV Solutions - recordatorios de tratamiento por WhatsApp
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__APP_USER__
+Group=__APP_GROUP__
+WorkingDirectory=__RELEASE_DIR__
+EnvironmentFile=__ENV_FILE__
+EnvironmentFile=-__BOOKING_ENV_FILE__
+ExecStart=__PYTHON_BIN__ manage.py procesar_recordatorios_tratamiento

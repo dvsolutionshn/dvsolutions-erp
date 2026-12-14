@@ -562,6 +562,61 @@ class CitaClinica(models.Model):
         return etiquetas.get(self.agenda_profesional_color, "Profesional")
 
 
+class RecordatorioTratamientoWhatsApp(models.Model):
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        EN_PROCESO = "en_proceso", "En proceso"
+        ENVIADO = "enviado", "Enviado"
+        ERROR = "error", "No enviado"
+        INCIERTO = "incierto", "Envío sin confirmar"
+        OMITIDO = "omitido", "Omitido"
+        CANCELADO = "cancelado", "Cancelado"
+
+    empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name="recordatorios_tratamiento_whatsapp")
+    paciente = models.ForeignKey(Paciente, on_delete=models.CASCADE, related_name="recordatorios_tratamiento_whatsapp")
+    profesional = models.ForeignKey(ProfesionalSalud, on_delete=models.SET_NULL, null=True, blank=True)
+    servicio = models.ForeignKey(ServicioClinico, on_delete=models.SET_NULL, null=True, blank=True)
+    cita_clinica_agendada = models.OneToOneField(
+        CitaClinica, on_delete=models.SET_NULL, null=True, blank=True, related_name="recordatorio_tratamiento_origen",
+    )
+    fecha_agendada = models.DateTimeField(null=True, blank=True)
+    tratamiento = models.CharField(max_length=180)
+    nota = models.TextField(blank=True)
+    programada_para = models.DateTimeField()
+    whatsapp_autorizado_en = models.DateTimeField()
+    destino_huella = models.CharField(max_length=64, editable=False)
+    creada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    estado = models.CharField(max_length=16, choices=Estado.choices, default=Estado.PENDIENTE)
+    intentos = models.PositiveSmallIntegerField(default=0)
+    ultimo_intento_en = models.DateTimeField(null=True, blank=True)
+    ultimo_error = models.CharField(max_length=240, blank=True)
+    respuesta = models.JSONField(default=dict, blank=True)
+    enviada_en = models.DateTimeField(null=True, blank=True)
+    enlace_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    vencimiento_enlace = models.DateTimeField(null=True, blank=True)
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["programada_para", "pk"]
+        verbose_name = "Recordatorio de tratamiento por WhatsApp"
+        verbose_name_plural = "Recordatorios de tratamiento por WhatsApp"
+        indexes = [models.Index(fields=["empresa", "estado", "programada_para"], name="clin_trat_reminder_queue_idx")]
+        constraints = [models.UniqueConstraint(
+            fields=["empresa", "paciente", "tratamiento", "programada_para"],
+            name="clin_trat_reminder_unique_slot",
+        )]
+
+    def clean(self):
+        super().clean()
+        for campo in ("paciente", "profesional", "servicio", "cita_clinica_agendada"):
+            relacionado = getattr(self, campo, None)
+            if relacionado and relacionado.empresa_id != self.empresa_id:
+                raise ValidationError({campo: "El registro no pertenece a esta empresa."})
+        if self.cita_clinica_agendada_id and self.cita_clinica_agendada.paciente_id != self.paciente_id:
+            raise ValidationError({"cita_clinica_agendada": "La cita no pertenece a este paciente."})
+
+
 class TratamientoPaciente(models.Model):
     ESTADO_CHOICES = [
         ("planificado", "Planificado"),

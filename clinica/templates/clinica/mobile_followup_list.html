@@ -21,8 +21,31 @@
   <p>Registros del paciente en <strong>{{ empresa.nombre }}</strong>.</p>
   <p class="mfu-caption">Esta pantalla no programa, modifica ni elimina seguimientos. Tampoco envía mensajes.</p>
 </section>
+{% if recordatorios_whatsapp_activos %}
+<section class="mfu-followup-list" aria-labelledby="mobileWhatsappReminderTitle">
+  <article class="mi-card mfu-intro">
+    <h2 id="mobileWhatsappReminderTitle">Recordatorios por WhatsApp</h2>
+    <p>Fecha de envío del mensaje que invita al paciente a agendar su cita.</p>
+  </article>
+  {% for recordatorio in recordatorios_whatsapp %}
+  <article class="mi-card mfu-card">
+    <div class="mfu-card-head">
+      <h2>{{ recordatorio.tratamiento }}</h2>
+      <span class="mfu-state">{{ recordatorio.get_estado_display }}</span>
+    </div>
+    <div class="mfu-date">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4M16 3v4M4 11h16"/></svg>
+      <time datetime="{{ recordatorio.programada_para|date:'c' }}"><strong>{{ recordatorio.programada_para|date:"d/m/Y" }}</strong><span>{{ recordatorio.programada_para|date:"h:i A" }}</span></time>
+    </div>
+    {% if recordatorio.profesional %}<div class="mfu-professional"><span>Profesional</span><strong>{{ recordatorio.profesional.nombre }}</strong></div>{% endif %}
+  </article>
+  {% empty %}
+  <article class="mi-card mfu-empty"><p>Todavía no hay recordatorios por WhatsApp para este paciente.</p></article>
+  {% endfor %}
+</section>
+{% endif %}
 <section class="mi-card mfu-search-card" aria-labelledby="followupSearchTitle">
-  <h2 id="followupSearchTitle">Buscar seguimiento</h2>
+  <h2 id="followupSearchTitle">{% if recordatorios_whatsapp_activos %}Buscar seguimientos anteriores del calendario{% else %}Buscar seguimiento{% endif %}</h2>
   <form method="get" action="{{ app_followups_search_url }}" id="mobileFollowupSearchForm">
     <input type="hidden" name="app" value="1">
     <div class="mi-field"><label for="mobileFollowupSearch">Buscar en los registros</label><input id="mobileFollowupSearch" type="search" name="q" value="{{ mobile_followup_query }}" placeholder="Buscar seguimiento..." autocomplete="off"></div>

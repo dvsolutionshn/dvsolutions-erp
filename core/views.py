@@ -726,6 +726,10 @@ def _flash_session_expired_message(request):
 
 @never_cache
 def csrf_failure(request, reason=""):
+    if (request.path or "").startswith("/formularios/clinica/seguimiento/"):
+        from clinica.reserva_recordatorio import error_csrf_recordatorio
+
+        return error_csrf_recordatorio(request)
     request.session[SESSION_EXPIRED_MESSAGE_KEY] = SESSION_EXPIRED_MESSAGE
     path = request.path or ""
     if path.startswith("/control/"):

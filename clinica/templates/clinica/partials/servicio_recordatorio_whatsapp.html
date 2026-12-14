@@ -1,0 +1,6 @@
+<select name="servicio[]" aria-label="Servicio para la cita">
+    <option value="">Según el tratamiento</option>
+    {% for servicio in servicios_recordatorios %}
+    <option value="{{ servicio.id }}">{{ servicio.nombre }}</option>
+    {% endfor %}
+</select>
