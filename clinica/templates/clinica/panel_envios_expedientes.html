@@ -4,7 +4,7 @@
 {% block title %}Seguimiento de WhatsApp · {{ empresa.nombre }}{% endblock %}
 {% block header_kicker %}Configuración clínica{% endblock %}
 {% block header_title %}Seguimiento de WhatsApp{% endblock %}
-{% block header_description %}Mensajes con enlaces para completar el expediente en {{ empresa.nombre }}.{% endblock %}
+{% block header_description %}Consulta los mensajes de {{ empresa.nombre }} por categoría y estado.{% endblock %}
 {% block body_class %}{{ block.super }}{% if modo_app %} expediente-panel-app{% endif %}{% endblock %}
 {% block topbar_actions %}
 <a class="erp-btn-secondary" href="{{ volver_configuracion_url }}">Volver a Configuración</a>
@@ -53,12 +53,40 @@
     .expediente-overview h2 { font-size: clamp(1.25rem, 2.4vw, 1.6rem); line-height: 1.2; }
     .expediente-overview p { color: var(--panel-muted); margin-top: 6px; }
     .expediente-overview .expediente-amount { color: var(--panel-teal); font-weight: 750; }
+    .whatsapp-categorias {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 9px;
+    }
+    .whatsapp-categorias a {
+        align-items: center;
+        border: 1px solid transparent;
+        border-radius: 12px;
+        color: #385466;
+        display: inline-flex;
+        flex: 1 0 auto;
+        font-size: .84rem;
+        font-weight: 750;
+        justify-content: center;
+        min-height: 42px;
+        padding: 8px 13px;
+        text-align: center;
+        text-decoration: none;
+    }
+    .whatsapp-categorias a:hover { background: #f1f7f9; }
+    .whatsapp-categorias a[aria-current="page"] {
+        background: #e7f6f2;
+        border-color: #bdded7;
+        color: #065d55;
+    }
     .expediente-stats { display: grid; gap: 16px; grid-template-columns: 1.15fr 1fr; }
     .expediente-stat-group { padding: clamp(16px, 2.5vw, 24px); }
     .expediente-stat-group h2, .expediente-results h2 { font-size: 1.05rem; line-height: 1.3; }
     .expediente-stat-group dl { display: grid; gap: 12px; margin-top: 15px; }
     .expediente-stat-group .expediente-wa-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .expediente-stat-group .expediente-form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .expediente-stat-group .whatsapp-kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr)); }
     .expediente-stat {
         background: #f5f8fa;
         border: 1px solid #e4edf1;
@@ -120,6 +148,7 @@
         padding: 8px 10px;
         width: 100%;
     }
+    .whatsapp-filtros { grid-template-columns: minmax(10rem, 1.35fr) minmax(8rem, 1fr) repeat(2, minmax(8rem, .85fr)) auto; }
     .expediente-filter-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; }
     .expediente-filter-actions .erp-btn { min-height: 42px; }
     .expediente-filter-actions a, .expediente-pages a { color: #08776e; font-size: .83rem; font-weight: 750; text-underline-offset: .17em; }
@@ -130,7 +159,8 @@
     .expediente-table thead { background: #f1f7f9; color: #385466; font-size: .77rem; }
     .expediente-table tbody tr { border-top: 1px solid #e6eef2; }
     .expediente-table tbody tr:hover { background: #f8fbfc; }
-    .expediente-table tbody th { font-weight: 750; overflow-wrap: anywhere; }
+    .expediente-table tbody :is(th, td) { overflow-wrap: anywhere; }
+    .expediente-table tbody th { font-weight: 750; }
     .expediente-table tbody td time { color: var(--panel-muted); display: inline-block; line-height: 1.4; }
     .expediente-cell-label { display: none; }
     .expediente-badge {
@@ -151,7 +181,7 @@
         background: #e5f0fc; color: #235183;
     }
     .expediente-badge:is([data-status="fallido"], [data-status="failed"]) { background: #f9e8e8; color: #8b3333; }
-    .expediente-badge:is([data-status="sin_confirmacion"], [data-status="vencido"]) { background: #faf1dd; color: #78510c; }
+    .expediente-badge:is([data-status="sin_confirmacion"], [data-status="pendiente"], [data-status="vencido"]) { background: #faf1dd; color: #78510c; }
     .expediente-empty { color: var(--panel-muted); padding: 23px; }
     .expediente-pages {
         align-items: center;
@@ -189,13 +219,17 @@
         .expediente-filters { grid-template-columns: 1fr; }
         .expediente-stat-group dl { gap: 6px; }
         .expediente-stat { padding: 9px; }
+        .whatsapp-categorias a { flex-basis: calc(50% - 6px); }
     }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="expediente-panel">
-    {% if lote %}
+    {% include "clinica/_panel_whatsapp_navegacion.html" %}
+    {% if categoria_whatsapp.codigo and categoria_whatsapp.codigo != "expedientes" %}
+        {% include "clinica/_panel_whatsapp_categoria.html" %}
+    {% elif lote %}
         <section class="expediente-surface expediente-overview" aria-labelledby="expediente-lote-titulo">
             <div>
                 <h2 id="expediente-lote-titulo">{{ lote.nombre }}</h2>
@@ -240,6 +274,7 @@
                 <p class="expediente-results-count">{{ pagina.paginator.count }} resultado{{ pagina.paginator.count|pluralize }}</p>
             </div>
             <form method="get" class="expediente-filters" aria-label="Filtros de seguimiento">
+                <input type="hidden" name="categoria" value="expedientes">
                 {% if modo_app %}<input type="hidden" name="app" value="1">{% endif %}
                 <label class="expediente-filter" for="expediente-lote">
                     Lote
@@ -264,7 +299,7 @@
                 </label>
                 <div class="expediente-filter-actions">
                     <button class="erp-btn" type="submit">Aplicar</button>
-                    {% if busqueda or filtro %}<a href="?lote={{ lote.codigo|urlencode }}{% if modo_app %}&amp;app=1{% endif %}">Limpiar</a>{% endif %}
+                    {% if busqueda or filtro %}<a href="?categoria=expedientes&amp;lote={{ lote.codigo|urlencode }}{% if modo_app %}&amp;app=1{% endif %}">Limpiar</a>{% endif %}
                 </div>
             </form>
             {% if filas %}

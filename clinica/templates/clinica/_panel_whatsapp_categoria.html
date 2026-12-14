@@ -1,0 +1,111 @@
+{% load tz %}
+<section class="expediente-surface expediente-overview" aria-labelledby="whatsapp-categoria-titulo">
+    <div>
+        <h2 id="whatsapp-categoria-titulo">{{ categoria_whatsapp.nombre }}</h2>
+        {% if desde and hasta %}
+        <p>
+            Del <time datetime="{{ desde|date:'Y-m-d' }}">{{ desde|date:"d/m/Y" }}</time>
+            al <time datetime="{{ hasta|date:'Y-m-d' }}">{{ hasta|date:"d/m/Y" }}</time>
+        </p>
+        {% endif %}
+    </div>
+    <p class="expediente-amount">{{ resumen.total }} registro{{ resumen.total|pluralize }}</p>
+</section>
+
+<section class="expediente-surface expediente-stat-group" aria-labelledby="whatsapp-estados-titulo">
+    <h2 id="whatsapp-estados-titulo">Estado de los mensajes</h2>
+    <dl class="whatsapp-kpis">
+        <div class="expediente-stat"><dt>Enviados</dt><dd>{{ resumen.enviados }}</dd></div>
+        <div class="expediente-stat expediente-stat--good"><dt>Entregados</dt><dd>{{ resumen.entregados }}</dd></div>
+        <div class="expediente-stat"><dt>Leídos</dt><dd>{{ resumen.leidos }}</dd></div>
+        <div class="expediente-stat expediente-stat--warning"><dt>No entregados</dt><dd>{{ resumen.fallidos }}</dd></div>
+        <div class="expediente-stat"><dt>Sin confirmación</dt><dd>{{ resumen.sin_confirmacion }}</dd></div>
+        <div class="expediente-stat"><dt>Pendientes</dt><dd>{{ resumen.pendientes }}</dd></div>
+        <div class="expediente-stat"><dt>Omitidos</dt><dd>{{ resumen.omitidos }}</dd></div>
+    </dl>
+    {% if categoria_whatsapp.codigo == "otros" %}
+        <p class="expediente-note">Aquí aparecen los envíos que WhatsApp registró y que aún no están vinculados a una categoría.</p>
+    {% endif %}
+    <p class="expediente-note">Los mensajes entregados también se incluyen en el total de enviados.</p>
+</section>
+
+<section class="expediente-surface expediente-results" aria-labelledby="whatsapp-detalle-titulo">
+    <div class="expediente-results-header">
+        <h2 id="whatsapp-detalle-titulo">Detalle de mensajes</h2>
+        <p class="expediente-results-count">{{ pagina.paginator.count }} resultado{{ pagina.paginator.count|pluralize }}</p>
+    </div>
+    <form method="get" class="expediente-filters whatsapp-filtros" aria-label="Filtros de mensajes">
+        <input type="hidden" name="categoria" value="{{ categoria_whatsapp.codigo }}">
+        {% if modo_app %}<input type="hidden" name="app" value="1">{% endif %}
+        {% if categoria_whatsapp.codigo != "otros" %}
+        <label class="expediente-filter">
+            Buscar destinatario
+            <input type="search" name="q" value="{{ busqueda }}" placeholder="Nombre del destinatario" maxlength="100" autocomplete="off">
+        </label>
+        {% endif %}
+        <label class="expediente-filter">
+            Estado
+            <select name="estado">
+                <option value="">Todos los estados</option>
+                {% for valor, etiqueta in filtros %}
+                    <option value="{{ valor }}"{% if filtro == valor %} selected{% endif %}>{{ etiqueta }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="expediente-filter">
+            Desde
+            <input type="date" name="desde" value="{{ desde|date:'Y-m-d' }}">
+        </label>
+        <label class="expediente-filter">
+            Hasta
+            <input type="date" name="hasta" value="{{ hasta|date:'Y-m-d' }}">
+        </label>
+        <div class="expediente-filter-actions">
+            <button class="erp-btn" type="submit">Aplicar</button>
+            {% if busqueda or filtro %}<a href="{{ categoria_whatsapp.url }}">Limpiar</a>{% endif %}
+        </div>
+    </form>
+    {% if filas %}
+        <table class="expediente-table" role="table" aria-labelledby="whatsapp-detalle-titulo">
+            <thead role="rowgroup">
+                <tr role="row">
+                    <th scope="col" role="columnheader">Destinatario</th>
+                    <th scope="col" role="columnheader">Tipo de mensaje</th>
+                    <th scope="col" role="columnheader">Estado</th>
+                    <th scope="col" role="columnheader">Fecha</th>
+                    <th scope="col" role="columnheader">Enviado el</th>
+                </tr>
+            </thead>
+            <tbody role="rowgroup">
+                {% for fila in filas %}
+                    <tr role="row">
+                        <th scope="row" role="rowheader">{{ fila.nombre }}</th>
+                        <td role="cell"><span class="expediente-cell-label" aria-hidden="true">Tipo de mensaje</span>{{ fila.tipo }}</td>
+                        <td role="cell"><span class="expediente-cell-label" aria-hidden="true">Estado</span><span class="expediente-badge" data-status="{{ fila.envio_estado }}">{{ fila.envio_etiqueta }}</span></td>
+                        <td role="cell">
+                            <span class="expediente-cell-label" aria-hidden="true">Fecha</span>
+                            {% if fila.fecha %}
+                                <time datetime="{{ fila.fecha|localtime|date:'c' }}">{{ fila.fecha|localtime|date:"d/m/Y g:i A" }}</time>
+                            {% else %}—{% endif %}
+                        </td>
+                        <td role="cell">
+                            <span class="expediente-cell-label" aria-hidden="true">Enviado el</span>
+                            {% if fila.fecha_envio %}
+                                <time datetime="{{ fila.fecha_envio|localtime|date:'c' }}">{{ fila.fecha_envio|localtime|date:"d/m/Y g:i A" }}</time>
+                            {% else %}—{% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p class="expediente-empty">No hay mensajes que coincidan con los filtros.</p>
+    {% endif %}
+    {% if pagina.has_other_pages %}
+        <nav class="expediente-pages" aria-label="Páginas de mensajes">
+            {% if pagina.has_previous %}<a href="?{% if parametros %}{{ parametros }}&amp;{% endif %}pagina={{ pagina.previous_page_number }}">Anterior</a>{% endif %}
+            <span aria-current="page">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+            {% if pagina.has_next %}<a href="?{% if parametros %}{{ parametros }}&amp;{% endif %}pagina={{ pagina.next_page_number }}">Siguiente</a>{% endif %}
+        </nav>
+    {% endif %}
+</section>

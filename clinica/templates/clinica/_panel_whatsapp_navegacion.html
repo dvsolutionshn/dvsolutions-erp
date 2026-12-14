@@ -1,0 +1,7 @@
+{% if categorias_whatsapp %}
+<nav class="expediente-surface whatsapp-categorias" aria-label="Categorías de WhatsApp">
+    {% for opcion in categorias_whatsapp %}
+        <a href="{{ opcion.url }}"{% if opcion.codigo == categoria_whatsapp.codigo %} aria-current="page"{% endif %}>{{ opcion.nombre }}</a>
+    {% endfor %}
+</nav>
+{% endif %}

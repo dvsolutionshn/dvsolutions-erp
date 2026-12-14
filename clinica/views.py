@@ -1133,16 +1133,40 @@ def configuracion_producto_clinico(request, empresa_slug):
 @never_cache
 @require_safe
 def panel_envios_expedientes(request, empresa_slug):
+    from urllib.parse import urlencode
+
     from .panel_envios_expedientes import contexto_panel_envios, puede_ver_panel_envios_expedientes
+    from .seguimiento_whatsapp import CATEGORIAS_WHATSAPP, contexto_categoria
 
     if empresa_slug != "hospital_mia":
         raise Http404("El panel no está disponible para esta empresa.")
     empresa = _empresa_desde_slug(empresa_slug)
     if not puede_ver_panel_envios_expedientes(request.user, empresa):
         raise PermissionDenied("No tiene permiso para consultar los envíos de expedientes.")
-    contexto = contexto_panel_envios(empresa, request.GET)
+    categorias = dict(CATEGORIAS_WHATSAPP)
+    categoria = request.GET.get("categoria") or "expedientes"
+    if categoria not in categorias:
+        raise Http404("La categoría de WhatsApp no existe.")
+    modo_app = request.GET.get("app") == "1"
+    contexto = (
+        contexto_panel_envios(empresa, request.GET)
+        if categoria == "expedientes" else contexto_categoria(empresa, request.GET)
+    )
+    ruta_panel = reverse("clinica_panel_envios_expedientes", args=[empresa.slug])
+    opciones = []
+    for codigo, nombre in CATEGORIAS_WHATSAPP:
+        argumentos = {"categoria": codigo}
+        if modo_app:
+            argumentos["app"] = "1"
+        opciones.append({"codigo": codigo, "nombre": nombre, "url": f"{ruta_panel}?{urlencode(argumentos)}"})
+    contexto.update({
+        "empresa": empresa,
+        "modo_app": modo_app,
+        "categorias_whatsapp": opciones,
+        "categoria_whatsapp": next(opcion for opcion in opciones if opcion["codigo"] == categoria),
+    })
     contexto["volver_configuracion_url"] = reverse("clinica_configuracion", args=[empresa.slug])
-    if contexto["modo_app"]:
+    if modo_app:
         contexto["volver_configuracion_url"] += "?app=1"
     respuesta = render(request, "clinica/panel_envios_expedientes.html", contexto)
     respuesta["Cache-Control"] = "private, no-store"
