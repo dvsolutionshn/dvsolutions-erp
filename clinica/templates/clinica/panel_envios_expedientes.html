@@ -5,6 +5,7 @@
 {% block header_kicker %}Configuración clínica{% endblock %}
 {% block header_title %}Seguimiento de WhatsApp{% endblock %}
 {% block header_description %}Mensajes con enlaces para completar el expediente en {{ empresa.nombre }}.{% endblock %}
+{% block body_class %}{{ block.super }}{% if modo_app %} expediente-panel-app{% endif %}{% endblock %}
 {% block topbar_actions %}
 <a class="erp-btn-secondary" href="{{ volver_configuracion_url }}">Volver a Configuración</a>
 {% endblock %}
@@ -12,6 +13,10 @@
 {% block extra_head %}
 {{ block.super }}
 <style>
+    .expediente-panel-app .erp-shell { grid-template-columns: minmax(0, 1fr); }
+    .expediente-panel-app :is(.erp-sidebar, .erp-mobile-topbar, .erp-mobile-bottom-nav, .erp-mobile-backdrop) { display: none; }
+    .expediente-panel-app .erp-main { padding: clamp(12px, 3vw, 24px); }
+    .expediente-panel-app .erp-topbar { margin-top: 0; }
     .expediente-panel {
         --panel-text: #173447;
         --panel-muted: #526b7b;
@@ -195,7 +200,7 @@
             <div>
                 <h2 id="expediente-lote-titulo">{{ lote.nombre }}</h2>
                 {% if lote.fecha %}
-                    <p><time datetime="{{ lote.fecha|localtime|date:'c' }}">{{ lote.fecha|localtime|date:"j de F de Y" }}</time></p>
+                    <p><time datetime="{{ lote.fecha|localtime|date:'c' }}">{{ lote.fecha|localtime|date:"d/m/Y" }}</time></p>
                 {% endif %}
             </div>
             <p class="expediente-amount">{{ resumen.total }} destinatario{{ resumen.total|pluralize }}</p>
@@ -283,19 +288,19 @@
                                 <td role="cell">
                                     <span class="expediente-cell-label" aria-hidden="true">Primera apertura</span>
                                     {% if fila.primera_apertura %}
-                                        <time datetime="{{ fila.primera_apertura|localtime|date:'c' }}">{{ fila.primera_apertura|localtime|date:"j M, g:i a" }}</time>
+                                        <time datetime="{{ fila.primera_apertura|localtime|date:'c' }}">{{ fila.primera_apertura|localtime|date:"d/m/Y g:i A" }}</time>
                                     {% else %}—{% endif %}
                                 </td>
                                 <td role="cell">
                                     <span class="expediente-cell-label" aria-hidden="true">Última actividad</span>
                                     {% if fila.ultima_actividad %}
-                                        <time datetime="{{ fila.ultima_actividad|localtime|date:'c' }}">{{ fila.ultima_actividad|localtime|date:"j M, g:i a" }}</time>
+                                        <time datetime="{{ fila.ultima_actividad|localtime|date:'c' }}">{{ fila.ultima_actividad|localtime|date:"d/m/Y g:i A" }}</time>
                                     {% else %}—{% endif %}
                                 </td>
                                 <td role="cell">
                                     <span class="expediente-cell-label" aria-hidden="true">Completado el</span>
                                     {% if fila.completado_en %}
-                                        <time datetime="{{ fila.completado_en|localtime|date:'c' }}">{{ fila.completado_en|localtime|date:"j M, g:i a" }}</time>
+                                        <time datetime="{{ fila.completado_en|localtime|date:'c' }}">{{ fila.completado_en|localtime|date:"d/m/Y g:i A" }}</time>
                                     {% else %}—{% endif %}
                                 </td>
                             </tr>
