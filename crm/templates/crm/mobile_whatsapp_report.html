@@ -1,0 +1,9 @@
+{% extends "facturacion/mobile_invoice_base.html" %}
+{% block mobile_title %}Resumen de WhatsApp{% endblock %}
+{% block mobile_page_title %}Resumen de WhatsApp{% endblock %}
+{% block mobile_kicker %}Comunicaciones de {{ empresa.nombre }}{% endblock %}
+{% block mobile_back_url %}{{ whatsapp_back_url }}{% endblock %}
+{% block mobile_header_description %}<p>Envíos y entregas informados por Meta para esta empresa.</p>{% endblock %}
+{% block mobile_header_actions %}<a class="mi-button secondary" href="{{ whatsapp_refresh_url }}">Actualizar</a>{% endblock %}
+{% block mobile_content %}{% include "crm/_whatsapp_report_content.html" %}{% endblock %}
+{% block mobile_navigation %}<nav class="mi-bottom" aria-label="Navegación del resumen de WhatsApp" style="grid-template-columns:repeat(2,minmax(0,1fr))">{% if whatsapp_configuration_url %}<a href="{{ whatsapp_configuration_url }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg><span>Configuración CRM</span></a>{% endif %}<a href="{{ whatsapp_refresh_url }}" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5ZM8 8h8M8 12h8M8 16h5"/></svg><span>Resumen de WhatsApp</span></a></nav>{% endblock %}

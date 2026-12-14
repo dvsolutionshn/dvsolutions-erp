@@ -1,10 +1,12 @@
 from django.urls import path
 
 from . import views
+from .whatsapp_reports import crm_whatsapp_report
 
 
 urlpatterns = [
     path("", views.crm_dashboard, name="crm_dashboard"),
+    path("whatsapp/resumen/", crm_whatsapp_report, name="crm_whatsapp_report"),
     path("configuracion/", views.configuracion_crm, name="crm_configuracion"),
     path("configuracion/conectar-whatsapp-meta/", views.conectar_whatsapp_meta, name="crm_conectar_whatsapp_meta"),
     path("configuracion/enviar-prueba-whatsapp/", views.enviar_prueba_whatsapp, name="crm_enviar_prueba_whatsapp"),

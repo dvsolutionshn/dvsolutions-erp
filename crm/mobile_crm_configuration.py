@@ -123,6 +123,7 @@ def _modulos_disponibles(request, empresa):
 def contexto_configuracion_crm_app(request, empresa, config):
     """Captura identidad y estado persistido antes de validar el ModelForm."""
     from clinica.mobile_configuration import config_disponible_app
+    from .whatsapp_reports import puede_ver_resumen_whatsapp
 
     identidad = SimpleNamespace(
         id=empresa.pk, pk=empresa.pk, nombre=empresa.nombre, slug=empresa.slug,
@@ -149,6 +150,7 @@ def contexto_configuracion_crm_app(request, empresa, config):
         },
         "mobile_crm_confirmation_name": empresa.nombre,
         "can_view_crm_configuration": True,
+        "puede_ver_resumen_whatsapp": puede_ver_resumen_whatsapp(request.user, empresa),
         "can_view_clinical_configuration": puede_config_clinica,
         "can_view_app_modules": puede_modulos,
         "app_crm_configuration_url": propia_url, "app_crm_form_url": propia_url,

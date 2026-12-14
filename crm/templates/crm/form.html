@@ -6,6 +6,7 @@
 {% block header_description %}Configuracion operativa del modulo CRM, Marketing y Agenda.{% endblock %}
 
 {% block topbar_actions %}
+{% if puede_ver_resumen_whatsapp %}<a class="erp-action-link" href="{% url 'crm_whatsapp_report' empresa.slug %}">Resumen de WhatsApp</a>{% endif %}
 <a class="erp-action-link" href="{% url 'crm_dashboard' empresa.slug %}">Volver a CRM</a>
 {% endblock %}
 

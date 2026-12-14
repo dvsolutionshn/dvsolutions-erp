@@ -1,0 +1,7 @@
+{% extends "core/erp_base.html" %}
+{% block title %}Resumen de WhatsApp · {{ empresa.nombre }}{% endblock %}
+{% block header_kicker %}CRM · {{ empresa.nombre }}{% endblock %}
+{% block header_title %}Resumen de WhatsApp{% endblock %}
+{% block header_description %}Mensajes enviados y entregados de esta empresa, según los datos de Meta.{% endblock %}
+{% block topbar_actions %}<a class="erp-action-link" href="{{ whatsapp_refresh_url }}">Actualizar</a>{% if whatsapp_configuration_url %}<a class="erp-action-link" href="{{ whatsapp_configuration_url }}">Configuración CRM</a>{% endif %}<a class="erp-action-link" href="{{ whatsapp_dashboard_url }}">Volver a CRM</a>{% endblock %}
+{% block content %}{% include "crm/_whatsapp_report_content.html" %}{% endblock %}

@@ -6,6 +6,7 @@
 {% block header_description %}Campañas, cumpleaños, promociones, fuentes de pacientes y automatización WhatsApp en una sola vista.{% endblock %}
 
 {% block topbar_actions %}
+{% if puede_ver_resumen_whatsapp %}<a class="erp-action-link" href="{% url 'crm_whatsapp_report' empresa.slug %}">Resumen de WhatsApp</a>{% endif %}
 <a class="erp-action-link" href="{% url 'crm_configuracion' empresa.slug %}">Configuración</a>
 <a class="erp-action-link" href="{% url 'crm_crear_campania' empresa.slug %}">Nueva campaña</a>
 {% endblock %}
@@ -83,6 +84,14 @@
 </section>
 
 <section class="crm-modules">
+    {% if puede_ver_resumen_whatsapp %}
+    <article class="crm-module">
+        <div class="icon">WA</div>
+        <h3>Resumen de WhatsApp</h3>
+        <p>Mensajes enviados y entregados hoy, esta semana y este mes, con desglose por día.</p>
+        <a class="erp-btn" href="{% url 'crm_whatsapp_report' empresa.slug %}">Ver mensajes enviados</a>
+    </article>
+    {% endif %}
     <article class="crm-module">
         <div class="icon">01</div>
         <h3>Campañas</h3>

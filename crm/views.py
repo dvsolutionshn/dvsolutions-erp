@@ -81,6 +81,7 @@ from .services import (
     subir_media_whatsapp,
 )
 from .tokens import leer_token_respuesta_cita
+from .whatsapp_reports import puede_ver_resumen_whatsapp
 from .mobile_modules import construir_contexto_modulos_app, inicio_app_disponible, url_modulos_app
 from .mobile_inventory import productos_inventario_app
 from .mobile_appointment_controls import (
@@ -1179,6 +1180,7 @@ def crm_dashboard(request, empresa_slug):
             "proximos_cumpleanos": proximos_cumpleanos,
             "productos_alerta": productos_alerta,
             "fuentes_preconsulta": fuentes_preconsulta,
+            "puede_ver_resumen_whatsapp": puede_ver_resumen_whatsapp(request.user, empresa),
         },
     )
 
@@ -1219,6 +1221,7 @@ def configuracion_crm(request, empresa_slug):
             "empresa": empresa,
             "form": form,
             "titulo": "Configuracion CRM",
+            "puede_ver_resumen_whatsapp": puede_ver_resumen_whatsapp(request.user, empresa),
             "meta_whatsapp_app_id": settings.META_WHATSAPP_APP_ID,
             "meta_whatsapp_config_id": settings.META_WHATSAPP_CONFIG_ID,
             "meta_whatsapp_graph_version": settings.META_WHATSAPP_GRAPH_VERSION,
