@@ -811,6 +811,11 @@ class CitaClienteForm(forms.ModelForm):
                     clave = f"tratamiento-{opcion_id or self.instance.opcion_servicio}"
                 else:
                     clave = f"spa-{opcion_id or self.instance.opcion_servicio}"
+                fin_local = (
+                    timezone.localtime(self.instance.cirugia_fin_estimada)
+                    if self.instance.cirugia_fin_estimada else None
+                )
+                fin_mismo_dia = fin_local and fin_local.date() == fecha_local.date()
                 self.initial["detalles_agenda"] = json.dumps([{
                     "tipo": recurso,
                     "clave": clave,
@@ -820,6 +825,8 @@ class CitaClienteForm(forms.ModelForm):
                     "sesion": self.instance.sesion_servicio,
                     "hora": valor_hora,
                     "periodo": "PM" if fecha_local.hour >= 12 else "AM",
+                    "hora_fin": f"{fin_local.hour % 12 or 12:02d}:{fin_local.minute:02d}" if fin_mismo_dia else "",
+                    "periodo_fin": ("PM" if fin_local.hour >= 12 else "AM") if fin_mismo_dia else "",
                 }])
         if self.instance and self.instance.pk and self.instance.cirugia_fin_estimada:
             fin_local = timezone.localtime(self.instance.cirugia_fin_estimada)
@@ -1099,6 +1106,8 @@ class CitaClienteForm(forms.ModelForm):
             )
         }
         opciones_spa = {"masaje": "Masaje", "hidroterapia": "Hidroterapia", "sauna": "Sauna", "vapor": "Vapor"}
+        horas_inicio = dict(self.fields["hora_cita"].choices)
+        horas_fin = dict(self.fields["cirugia_hora_fin"].choices)
         limpias = []
         claves = set()
         for posicion, fila in enumerate(filas, start=1):
@@ -1112,11 +1121,24 @@ class CitaClienteForm(forms.ModelForm):
             claves.add(clave)
             hora = str(fila.get("hora") or "").strip()
             periodo = str(fila.get("periodo") or "").strip().upper()
-            if hora not in dict(self.HORAS_12) or periodo not in {"AM", "PM"}:
+            if hora not in horas_inicio or periodo not in {"AM", "PM"}:
                 self.add_error("detalles_agenda", f"Selecciona una hora válida para la opción {posicion}.")
                 continue
             inicio = self._armar_fecha_hora(fecha, hora, periodo)
             limpia = {"clave": clave, "hora": hora, "periodo": periodo, "inicio": inicio, "opcion": "", "fase": None, "sesion": None}
+            if "hora_fin" in fila or "periodo_fin" in fila:
+                hora_fin = str(fila.get("hora_fin") or "").strip()
+                periodo_fin = str(fila.get("periodo_fin") or "").strip().upper()
+                limpia["fin_estimado"] = None
+                if hora_fin or periodo_fin:
+                    if hora_fin not in horas_fin or periodo_fin not in {"AM", "PM"}:
+                        self.add_error("detalles_agenda", f"Selecciona una hora final y AM o PM para la opción {posicion}.")
+                        continue
+                    fin = self._armar_fecha_hora(fecha, hora_fin, periodo_fin)
+                    if fin <= inicio:
+                        self.add_error("detalles_agenda", f"La hora final de la opción {posicion} debe ser posterior al inicio.")
+                        continue
+                    limpia["fin_estimado"] = fin
             if recurso == "terapias":
                 try:
                     fase = int(fila.get("fase"))
@@ -1172,11 +1194,10 @@ class CitaClienteForm(forms.ModelForm):
         periodo = cleaned_data.get("periodo_cita")
         servicio = cleaned_data.get("servicio_clinico")
         detalles = self._limpiar_detalles_agenda(servicio, fecha)
+        fin_por_detalle = bool(detalles) and "fin_estimado" in detalles[0]
         if detalles:
-            if len(detalles) == 1 and hora_texto and periodo:
-                # En una sesión individual, la hora visible del formulario es la fuente
-                # principal. Esto evita que un valor oculto anterior imponga la hora
-                # predeterminada si el navegador no sincronizó el constructor.
+            if len(detalles) == 1 and not fin_por_detalle and hora_texto and periodo:
+                # Los formularios anteriores de una sola sesión envían el horario en los campos generales.
                 detalles[0]["hora"] = hora_texto
                 detalles[0]["periodo"] = periodo
                 detalles[0]["inicio"] = self._armar_fecha_hora(fecha, hora_texto, periodo)
@@ -1214,6 +1235,8 @@ class CitaClienteForm(forms.ModelForm):
         cantidad_serie = cleaned_data.get("cantidad_serie")
         if self.instance and self.instance.pk and crear_serie:
             self.add_error("crear_serie", "La generación múltiple solo está disponible al crear citas nuevas.")
+        if self.instance and self.instance.pk and len(detalles) > 1:
+            self.add_error("detalles_agenda", "Al editar una cita conserva una sola sesión o servicio.")
         if crear_serie and not cantidad_serie:
             self.add_error("cantidad_serie", "Indica cuántas citas deseas generar.")
         if crear_serie and len(detalles) > 1:
@@ -1221,12 +1244,13 @@ class CitaClienteForm(forms.ModelForm):
                 "detalles_agenda",
                 "Para generar una serie selecciona una sola sesión o servicio; el sistema lo repetirá en cada fecha.",
             )
-        fin_bloque = inicio + timedelta(minutes=(getattr(servicio, "duracion_minutos", None) or cleaned_data.get("duracion_minutos") or 30))
+        duracion_base = getattr(servicio, "duracion_minutos", None) or cleaned_data.get("duracion_minutos") or 30
+        fin_bloque = inicio + timedelta(minutes=duracion_base)
         hora_fin = cleaned_data.get("cirugia_hora_fin")
         periodo_fin = cleaned_data.get("cirugia_periodo_fin")
         fin_estimada = None
 
-        if self.cirugia_extendida_activa and hora_fin:
+        if self.cirugia_extendida_activa and hora_fin and not fin_por_detalle:
             if not periodo_fin:
                 self.add_error("cirugia_periodo_fin", "Selecciona AM o PM.")
             if periodo_fin:
@@ -1255,17 +1279,23 @@ class CitaClienteForm(forms.ModelForm):
                 cleaned_data["cirugia_detalle"] = ""
             cleaned_data["cirugia_fin_estimada_compuesta"] = fin_estimada
 
+        for indice, detalle in enumerate(detalles):
+            detalle.setdefault("fin_estimado", fin_estimada if indice == 0 else None)
+            detalle["fin"] = detalle["fin_estimado"] or detalle["inicio"] + timedelta(minutes=duracion_base)
+        if detalles:
+            fin_bloque = detalles[0]["fin"]
+            cleaned_data["cirugia_fin_estimada_compuesta"] = detalles[0]["fin_estimado"]
+
         if not self.errors and crear_serie:
-            duracion = getattr(servicio, "duracion_minutos", None) or cleaned_data.get("duracion_minutos") or 30
-            inicio_base = detalles[0]["inicio"] if detalles else inicio
-            inicios_serie = self._inicios_serie(inicio_base, cantidad_serie)
+            duracion_serie = fin_bloque - inicio
+            inicios_serie = self._inicios_serie(inicio, cantidad_serie)
             if detalles and detalles[0].get("sesion"):
                 ultima_sesion = detalles[0]["sesion"] + cantidad_serie - 1
                 if self._recurso_capacidad_servicio(servicio) == "camara_hiperbarica" and ultima_sesion > 22:
                     self.add_error("cantidad_serie", "La serie supera las 22 sesiones disponibles de Cámara hiperbárica.")
             if not self.errors:
                 for inicio_serie in inicios_serie:
-                    fin_serie = inicio_serie + timedelta(minutes=duracion)
+                    fin_serie = inicio_serie + duracion_serie
                     try:
                         self._validar_disponibilidad_profesional(inicio_serie, fin_serie, profesional)
                         usa_capacidad = self._validar_capacidad_recurso(inicio_serie, fin_serie, servicio)
@@ -1277,11 +1307,11 @@ class CitaClienteForm(forms.ModelForm):
                         break
             if not self.errors:
                 cleaned_data["inicios_serie"] = inicios_serie
+                cleaned_data["duracion_serie"] = duracion_serie
         elif not self.errors and detalles:
-            duracion = getattr(servicio, "duracion_minutos", None) or 60
             vistos = []
             for detalle in detalles:
-                detalle_fin = detalle["inicio"] + timedelta(minutes=duracion)
+                detalle_fin = detalle["fin"]
                 try:
                     self._validar_disponibilidad_profesional(detalle["inicio"], detalle_fin, profesional)
                     usa_capacidad = self._validar_capacidad_recurso(detalle["inicio"], detalle_fin, servicio)
@@ -1314,6 +1344,8 @@ class CitaClienteForm(forms.ModelForm):
             cita.cliente = cita.paciente.cliente
             cita.producto = None
             cita.duracion_minutos = cita.servicio_clinico.duracion_minutos
+        if cita.cirugia_fin_estimada and self.cleaned_data.get("detalles_agenda_limpios"):
+            cita.duracion_minutos = int((cita.cirugia_fin_estimada - cita.fecha_hora).total_seconds() // 60)
         if commit:
             cita.save()
         return cita

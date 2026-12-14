@@ -879,11 +879,16 @@ def _guardar_cita_formulario(request, empresa, form, objeto=None):
                 "opcion": "",
                 "fase": None,
                 "sesion": None,
+                "fin_estimado": cita_base.cirugia_fin_estimada,
             }
             filas = []
+            duracion_serie = form.cleaned_data["duracion_serie"]
             for indice_serie, inicio_serie in enumerate(inicios_serie):
                 detalle_serie = dict(detalle_base)
                 detalle_serie["inicio"] = inicio_serie
+                detalle_serie["fin"] = inicio_serie + duracion_serie
+                if detalle_serie["fin_estimado"]:
+                    detalle_serie["fin_estimado"] = detalle_serie["fin"]
                 if detalle_serie.get("sesion"):
                     detalle_serie["sesion"] += indice_serie
                 filas.append(detalle_serie)
@@ -915,6 +920,8 @@ def _guardar_cita_formulario(request, empresa, form, objeto=None):
                 )
             if detalle:
                 cita.fecha_hora = detalle["inicio"]
+                cita.cirugia_fin_estimada = detalle["fin_estimado"]
+                cita.duracion_minutos = int((detalle["fin"] - detalle["inicio"]).total_seconds() // 60)
                 cita.grupo_atencion = grupo
                 cita.opcion_servicio = detalle["opcion"] or None
                 cita.fase_servicio = detalle["fase"]
@@ -3339,13 +3346,21 @@ def reagendar_cita_whatsapp(request, empresa_slug, cita_id):
         cita.duracion_minutos = form.cleaned_data["duracion_minutos"]
         campos_actualizados.extend(["cirugia_fin_estimada", "duracion_minutos"])
     else:
-        # Keep the existing web and other-company request contract unchanged.
         nueva_fecha = parse_datetime(nueva_fecha_raw or "")
         if not nueva_fecha:
             messages.error(request, "Selecciona una nueva fecha y hora valida para reagendar.")
             return _redirect_agenda_accion(request, empresa)
         if timezone.is_naive(nueva_fecha):
             nueva_fecha = timezone.make_aware(nueva_fecha, timezone.get_current_timezone())
+        if (
+            empresa.slug == "hospital_mia"
+            and (cita.sesion_servicio or cita.opcion_servicio)
+            and cita.cirugia_fin_estimada
+            and cita.cirugia_fin_estimada > cita.fecha_hora
+        ):
+            duracion_estimada = cita.cirugia_fin_estimada - cita.fecha_hora
+            cita.cirugia_fin_estimada = nueva_fecha + duracion_estimada
+            campos_actualizados.append("cirugia_fin_estimada")
     fecha_anterior = timezone.localtime(cita.fecha_hora)
     cita.fecha_hora = nueva_fecha
     cita.estado = "confirmada" if cita.estado == "cancelada" else cita.estado
