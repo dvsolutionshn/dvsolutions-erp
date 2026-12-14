@@ -113,8 +113,7 @@ class WhatsAppAnalyticsTests(SimpleTestCase):
         fields = parse_qs(urlsplit(second.full_url).query)["fields"][0]
         self.assertIn('.phone_numbers(["50499991111"]).product_types([0,2])', fields)
         self.assertIn(".granularity(HALF_HOUR)", fields)
-        complete_end = int(self.now.timestamp()) // 1800 * 1800
-        self.assertIn(f".end({complete_end})", fields)
+        self.assertIn(f".end({int(self.now.timestamp())})", fields)
         for request, call in zip((first, second), opened.call_args_list):
             self.assertEqual(request.get_method(), "GET")
             self.assertIsNone(request.data)
@@ -129,6 +128,30 @@ class WhatsAppAnalyticsTests(SimpleTestCase):
         self.assertTrue(all(row["sent"] == row["delivered"] == 0 for row in result["periods"]))
         self.assertEqual(len(result["days"]), 14)
         self.assertIsNone(result["data_through"])
+
+    def test_current_partial_bucket_is_included_without_future_data_through(self):
+        result, _ = self.fetch(self.response([
+            self.point(14, 15, sent=6, delivered=5),
+            self.point(14, 15, 30, sent=1, delivered=0),
+        ]))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual([period["sent"] for period in result["periods"]], [7, 7, 7])
+        self.assertEqual(result["periods"][0]["delivered"], 5)
+        self.assertEqual(result["data_through"], self.now.isoformat())
+        self.assertEqual(result["days"][-1]["sent"], 7)
+
+    def test_exact_boundary_excludes_bucket_starting_at_or_after_query_end(self):
+        now = self.now.replace(minute=30)
+        result, _ = self.fetch(self.response([self.point(14, 15, 30)]), now=now)
+        self.unavailable(result)
+
+    def test_partial_bucket_cache_is_reused_within_five_minutes(self):
+        opened = self.transport(self.phone, self.response([self.point(14, 15, 30, sent=3)]))
+        original = obtener_resumen_whatsapp(self.config, ahora=self.now)
+        cached = obtener_resumen_whatsapp(self.config, ahora=self.now + timedelta(minutes=1))
+        self.assertEqual(cached, original)
+        self.assertEqual(cached["data_through"], self.now.isoformat())
+        self.assertEqual(opened.call_count, 2)
 
     def test_delivered_may_exceed_sent_in_a_bucket_for_earlier_messages(self):
         result, _ = self.fetch(self.response([self.point(14, 12, sent=1, delivered=4)]))
@@ -276,7 +299,7 @@ class WhatsAppAnalyticsTests(SimpleTestCase):
                                                 "end": valid["end"] + 600}],
                        [{**valid, "end": valid["end"] + 1800}],
                        [{**valid, "end": valid["end"] - 1}],
-                       [self.point(14, 15, 30)], [self.point(1, 0),
+                       [self.point(14, 16)], [self.point(1, 0),
                            {**valid, "start": int(datetime(2026, 11, 30, tzinfo=HN).timestamp()),
                             "end": int(datetime(2026, 11, 30, 0, 30, tzinfo=HN).timestamp())}]):
             cache.clear()

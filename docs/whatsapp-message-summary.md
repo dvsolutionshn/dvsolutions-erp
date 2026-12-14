@@ -8,9 +8,9 @@ También está disponible desde Configuración CRM en la app.
 - Esta semana: desde el lunes a las 00:00 en Honduras.
 - Este mes: desde el primer día a las 00:00 en Honduras, con una tabla diaria.
 
-Se consultan intervalos completos de media hora. Meta puede actualizar sus
-estadísticas con demora. El panel muestra la hora de consulta y el último
-intervalo con actividad informado. Al abrir o actualizar la pantalla se reutiliza
+Se incluyen los intervalos y la actividad parcial que ya informa Meta. Sus
+estadísticas pueden actualizarse con demora. El panel muestra la hora de consulta
+y la actividad informada. Al abrir o actualizar la pantalla se reutiliza
 la consulta durante cinco minutos; no hay actualización automática de la página.
 
 Los conteos son de mensajes, no de pacientes, intentos ni archivos subidos. No

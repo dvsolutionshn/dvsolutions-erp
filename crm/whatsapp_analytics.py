@@ -106,7 +106,9 @@ def _checked_points(response, number, waba_id, start, end):
     if not isinstance(numbers, list) or len(numbers) != 1 or _number(numbers[0]) != number:
         raise _AnalyticsUnavailable
     points = analytics.get("data_points")
-    if not isinstance(points, list) or len(points) > (end - start) // _BUCKET_SECONDS:
+    maximum_points = (end - start + _BUCKET_SECONDS - 1) // _BUCKET_SECONDS
+    latest_bucket_end = (end + _BUCKET_SECONDS - 1) // _BUCKET_SECONDS * _BUCKET_SECONDS
+    if not isinstance(points, list) or len(points) > maximum_points:
         raise _AnalyticsUnavailable
     checked = []
     for point in points:
@@ -117,7 +119,7 @@ def _checked_points(response, number, waba_id, start, end):
             raise _AnalyticsUnavailable
         first, last, sent, delivered = values
         if (
-            first < start or last > end
+            first < start or first >= end or last > latest_bucket_end
             or first % _BUCKET_SECONDS or last - first != _BUCKET_SECONDS
             or sent > _MAX_COUNT or delivered > _MAX_COUNT
         ):
@@ -132,8 +134,9 @@ def _checked_points(response, number, waba_id, start, end):
 def obtener_resumen_whatsapp(config, ahora=None):
     """Return safe sent/delivered totals for today, this week, and this month.
 
-    Only completed half-hours are requested. Empty verified Meta data is zero;
-    unavailable, malformed, or mismatched data has no numeric counters.
+    Include the current half-hour as reported by Meta, even while it is partial.
+    Empty verified Meta data is zero; unavailable, malformed, or mismatched data
+    has no numeric counters. The data-through time never extends into the future.
     No database writes, outbound messages, contacts, or raw Meta errors are used.
     """
     now = ahora if ahora is not None else timezone.now()
@@ -162,9 +165,10 @@ def obtener_resumen_whatsapp(config, ahora=None):
     week = today - timedelta(days=today.weekday())
     month = today.replace(day=1)
     start = int(datetime.combine(min(week, month), time.min, _ZONE).timestamp())
-    end = int(now.timestamp()) // _BUCKET_SECONDS * _BUCKET_SECONDS
+    end = int(now.timestamp())
+    cache_end = end // _BUCKET_SECONDS * _BUCKET_SECONDS
     identity = [company_id, version, waba_id, phone_id, hashlib.sha256(token.encode()).hexdigest(),
-                today.isoformat(), start, end]
+                today.isoformat(), start, cache_end]
     key = "crm:whatsapp-analytics:v1:" + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
     cached = _cache_get(key)
     if cached is not None:
@@ -183,7 +187,7 @@ def obtener_resumen_whatsapp(config, ahora=None):
             response = _get_json(version, waba_id, fields, token)
             points = _checked_points(response, number, waba_id, start, end)
         else:
-            # At the exact start of a new month/week no completed local interval exists.
+            # At the exact start of a new month/week no local interval exists yet.
             points = []
     except _AnalyticsUnavailable:
         result = _empty("unavailable", now)
@@ -212,7 +216,7 @@ def obtener_resumen_whatsapp(config, ahora=None):
         "source": "Meta",
         "timezone": str(_ZONE),
         "updated_at": now.isoformat(),
-        "data_through": datetime.fromtimestamp(points[-1][1], _ZONE).isoformat() if points else None,
+        "data_through": datetime.fromtimestamp(min(points[-1][1], end), _ZONE).isoformat() if points else None,
         "periods": periods,
         "days": [{"date": day, **counts} for day, counts in days.items()],
     }
