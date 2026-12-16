@@ -25,7 +25,7 @@ KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
 ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit",
                      "history_note_create", "history_note_edit", "recipe_create", "document_create",
                      "treatment_create", "plan_create", "control_session_save", "control_slot_add", "linked_control_edit", "agenda_action",
-                     "registration_link_create"})
+                     "registration_link_create", "product_create", "product_edit", "stock_operation"})
 LINKED_OUTCOMES = frozenset({"draft", "finalized", "draft_saved"})
 
 
@@ -65,6 +65,17 @@ def _scope(action, resource_id, scope=None):
         if resource_id is not None or scope is not None:
             raise APIError("invalid_request", "El enlace nuevo no admite un paciente o contexto externo.")
         return None
+    if action in {"product_create", "product_edit"}:
+        if scope is not None or (action == "product_create" and resource_id is not None) or (action == "product_edit" and not _positive_id(resource_id)):
+            raise APIError("invalid_request", "El contexto del producto no es válido.")
+        return None
+    if action == "stock_operation":
+        if (not isinstance(scope, dict) or set(scope) != {"operation", "product_id"}
+                or not isinstance(scope.get("operation"), str) or scope["operation"] not in {"lot", "entry", "adjust", "transfer"}
+                or scope["product_id"] != resource_id
+                or (scope["product_id"] is not None and not _positive_id(scope["product_id"]))):
+            raise APIError("invalid_request", "El contexto de inventario no es válido.")
+        return dict(scope)
     if action == "agenda_action":
         if (not isinstance(scope, dict) or set(scope) != {"appointment_id", "action", "source_company_slug"}
                 or not _positive_id(scope.get("appointment_id")) or resource_id != scope["appointment_id"]

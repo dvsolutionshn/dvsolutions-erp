@@ -29,6 +29,7 @@ Future<String?> showClinicalForm(
   ClinicalLinkedControlScope? linkedScope,
   String? sourceCompanyName,
   ClinicalAppointmentActionScope? appointmentScope,
+  ClinicalStockScope? stockScope,
 }) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
@@ -47,6 +48,7 @@ Future<String?> showClinicalForm(
     linkedScope: linkedScope,
     sourceCompanyName: sourceCompanyName,
     appointmentScope: appointmentScope,
+    stockScope: stockScope,
   ),
 );
 
@@ -64,6 +66,7 @@ class ClinicalFormScreen extends StatefulWidget {
     this.linkedScope,
     this.sourceCompanyName,
     this.appointmentScope,
+    this.stockScope,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
@@ -74,6 +77,7 @@ class ClinicalFormScreen extends StatefulWidget {
   final ClinicalLinkedControlScope? linkedScope;
   final String? sourceCompanyName;
   final ClinicalAppointmentActionScope? appointmentScope;
+  final ClinicalStockScope? stockScope;
   @override
   State<ClinicalFormScreen> createState() => _ClinicalFormScreenState();
 }
@@ -104,6 +108,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       controlScope: widget.controlScope,
       linkedScope: widget.linkedScope,
       appointmentScope: widget.appointmentScope,
+      stockScope: widget.stockScope,
     )..addListener(_changed);
     unawaited(_state.load());
   }
@@ -271,7 +276,11 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
           context: context,
           builder: (context) => AlertDialog(
             title: Text(confirmation.title),
-            content: Text(confirmation.message),
+            content: Text(
+              widget.stockScope == null
+                  ? confirmation.message
+                  : '${confirmation.message}\n\nEmpresa: ${widget.session.bootstrap!.company.name}${_state.values['cantidad'] == null ? '' : '\nCantidad: ${_state.values['cantidad']}'}',
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -307,7 +316,14 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _state.current;
-    final title = widget.appointmentScope != null
+    final title = widget.stockScope != null
+        ? switch (widget.stockScope!.operation) {
+            'lot' => 'Registrar lote nuevo',
+            'entry' => 'Registrar entrada',
+            'adjust' => 'Ajustar existencia',
+            _ => 'Transferencia rápida',
+          }
+        : widget.appointmentScope != null
         ? switch (widget.appointmentScope!.action) {
             'reschedule' => 'Reagendar cita',
             'state' => 'Estado de la cita',
@@ -572,7 +588,10 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                           ],
                           const SizedBox(height: 18),
                           Text(
-                            widget.resource == ClinicalFormResource.document
+                            widget.stockScope != null
+                                ? 'Se usa la operación original de inventario. Revisá producto, lote, bodegas y cantidad. Los ajustes respetan FEFO y no se modifican facturas. Al pasar a segundo plano se descarta lo no guardado.'
+                                : widget.resource ==
+                                      ClinicalFormResource.document
                                 ? 'Los datos sin guardar se descartan al cerrar sesión o pasar a segundo plano, salvo durante el selector de archivos iniciado aquí (hasta 2 minutos). El acceso se verifica al volver y el archivo original no se cambia.'
                                 : 'Los datos sin guardar se descartan al cerrar sesión o pasar la app a segundo plano. Fotos, adjuntos y opciones avanzadas que no aparecen aquí se conservan; todavía no se editan desde esta pantalla.',
                             style: const TextStyle(
@@ -620,6 +639,8 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                     ? 'Guardando…'
                                     : _state.ambiguous
                                     ? 'Verificar el mismo intento'
+                                    : widget.stockScope != null
+                                    ? 'Revisar y guardar'
                                     : widget.id == null
                                     ? 'Crear ${widget.resource.label}'
                                     : 'Guardar cambios',
@@ -835,6 +856,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                 noteScope: widget.noteScope,
                                 patientId: widget.patientId,
                                 controlScope: widget.controlScope,
+                                stockScope: widget.stockScope,
                               ),
                             );
                         if (mounted && _state.editable && option != null) {
@@ -960,6 +982,7 @@ class ClinicalRelationPicker extends StatefulWidget {
     this.noteScope,
     this.patientId,
     this.controlScope,
+    this.stockScope,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
@@ -969,6 +992,7 @@ class ClinicalRelationPicker extends StatefulWidget {
   final ClinicalNoteScope? noteScope;
   final String? patientId;
   final ClinicalControlScope? controlScope;
+  final ClinicalStockScope? stockScope;
   @override
   State<ClinicalRelationPicker> createState() => _ClinicalRelationPickerState();
 }
@@ -996,6 +1020,7 @@ class _ClinicalRelationPickerState extends State<ClinicalRelationPicker> {
         noteScope: widget.noteScope,
         patientId: widget.patientId,
         controlScope: widget.controlScope,
+        stockScope: widget.stockScope,
         resourceId: widget.resourceId,
         query: query,
         page: page,

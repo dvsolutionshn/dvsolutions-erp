@@ -23,6 +23,8 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
     final section = switch (warning.resource) {
       ClinicalFormResource.patient => 'Pacientes',
       ClinicalFormResource.registrationLink => 'Enlaces de registro',
+      ClinicalFormResource.product => 'Productos',
+      ClinicalFormResource.stockOperation => 'Inventario',
       ClinicalFormResource.appointment ||
       ClinicalFormResource.appointmentAction => 'Citas',
       ClinicalFormResource.note => 'Expediente y notas',

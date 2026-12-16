@@ -19,6 +19,7 @@ class ClinicalFormController extends ChangeNotifier {
     this.controlScope,
     this.linkedScope,
     this.appointmentScope,
+    this.stockScope,
   }) {
     _scope = session.generation;
     _sourceScope = session.sourceGeneration;
@@ -34,6 +35,7 @@ class ClinicalFormController extends ChangeNotifier {
   final ClinicalControlScope? controlScope;
   final ClinicalLinkedControlScope? linkedScope;
   final ClinicalAppointmentActionScope? appointmentScope;
+  final ClinicalStockScope? stockScope;
   late final int _scope;
   late final int _sourceScope;
   int _request = 0;
@@ -81,6 +83,16 @@ class ClinicalFormController extends ChangeNotifier {
       ClinicalFormResource.patient =>
         id == null ? caps.patientCreate : caps.patientEdit,
       ClinicalFormResource.registrationLink => false,
+      ClinicalFormResource.product =>
+        id == null
+            ? caps.allows('product_create')
+            : caps.allows('product_edit'),
+      ClinicalFormResource.stockOperation =>
+        stockScope != null &&
+            id == stockScope!.productId &&
+            caps.allows(
+              'stock_${stockScope!.operation == 'lot' ? 'lot_create' : stockScope!.operation}',
+            ),
       ClinicalFormResource.appointment =>
         id == null ? caps.agendaCreate : caps.agendaEdit,
       ClinicalFormResource.appointmentAction =>
@@ -172,6 +184,7 @@ class ClinicalFormController extends ChangeNotifier {
         controlScope: controlScope,
         linkedScope: linkedScope,
         appointmentScope: appointmentScope,
+        stockScope: stockScope,
         date: resource == ClinicalFormResource.appointment && id == null
             ? clinicDate(session.selectedDate)
             : null,
@@ -229,7 +242,8 @@ class ClinicalFormController extends ChangeNotifier {
   bool get requiresSubmitConfirmation {
     final confirmation = definition?.submitConfirmation;
     return confirmation != null &&
-        values[confirmation.field] == confirmation.value;
+        (confirmation.always ||
+            values[confirmation.field] == confirmation.value);
   }
 
   Map<String, Object?> _payload() => Map.unmodifiable(
@@ -237,7 +251,9 @@ class ClinicalFormController extends ChangeNotifier {
       values.entries.where(
         (entry) =>
             fieldEnabled(entry.key) &&
-            (id == null || _changedNames.contains(entry.key)),
+            (id == null ||
+                resource == ClinicalFormResource.stockOperation ||
+                _changedNames.contains(entry.key)),
       ),
     ).map(
       (key, value) => MapEntry(

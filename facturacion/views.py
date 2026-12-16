@@ -4633,27 +4633,11 @@ def traslado_rapido_farmaceutico(request, empresa_slug):
         else:
             referencia = f"Rapido {ruta['origen'].nombre} -> {ruta['destino'].nombre}"
             observacion = request.POST.get("observacion", "").strip() or "Traslado rapido de inventario farmaceutico."
-            with transaction.atomic():
-                _registrar_movimiento_lote_bodega(
-                    empresa=empresa,
-                    bodega=ruta["origen"],
-                    lote=existencia.lote,
-                    tipo="traslado_salida",
-                    cantidad=cantidad,
-                    referencia=referencia,
-                    observacion=observacion,
-                    usuario=request.user,
-                )
-                _registrar_movimiento_lote_bodega(
-                    empresa=empresa,
-                    bodega=ruta["destino"],
-                    lote=existencia.lote,
-                    tipo="traslado_entrada",
-                    cantidad=cantidad,
-                    referencia=referencia,
-                    observacion=observacion,
-                    usuario=request.user,
-                )
+            _guardar_traslado_rapido_inventario(
+                empresa=empresa, existencia=existencia, destino=ruta["destino"],
+                cantidad=cantidad, referencia=referencia, observacion=observacion,
+                usuario=request.user,
+            )
             messages.success(
                 request,
                 f"Traslado rapido realizado: {cantidad:.2f} unidad(es) de {existencia.lote.producto.nombre} hacia {ruta['destino'].nombre}."
@@ -4669,6 +4653,22 @@ def traslado_rapido_farmaceutico(request, empresa_slug):
     if modo_app:
         return render_transferencia_app(request, contexto)
     return render(request, "facturacion/traslado_rapido_farmaceutico.html", contexto)
+
+
+@transaction.atomic
+def _guardar_traslado_rapido_inventario(*, empresa, existencia, destino, cantidad,
+                                      referencia, observacion, usuario):
+    """Original paired lot movements; presentation and permissions stay outside."""
+    _registrar_movimiento_lote_bodega(
+        empresa=empresa, bodega=existencia.bodega, lote=existencia.lote,
+        tipo="traslado_salida", cantidad=cantidad, referencia=referencia,
+        observacion=observacion, usuario=usuario,
+    )
+    return _registrar_movimiento_lote_bodega(
+        empresa=empresa, bodega=destino, lote=existencia.lote,
+        tipo="traslado_entrada", cantidad=cantidad, referencia=referencia,
+        observacion=observacion, usuario=usuario,
+    )
 
 
 def _existencias_regalia_producto(empresa, producto, bodega):
@@ -4941,30 +4941,12 @@ def ajustar_inventario(request, empresa_slug):
             referencia = f"Ajuste manual {timezone.now().strftime('%Y-%m-%d')}"
             observacion_final = observacion or 'Ajuste manual de inventario.'
             try:
-                with transaction.atomic():
-                    bloquear_empresas_contables([empresa.pk])
-                    inventario = _obtener_inventario_producto(producto)
-                    if stock_minimo is not None:
-                        inventario.stock_minimo = stock_minimo
-                        inventario.save(update_fields=['stock_minimo', 'fecha_actualizacion'])
-                    if _empresa_usa_control_lotes_fefo(empresa) and tipo_ajuste == 'ajuste_salida':
-                        _registrar_ajuste_salida_fefo(
-                            empresa=empresa,
-                            producto=producto,
-                            cantidad=cantidad,
-                            referencia=referencia,
-                            observacion=observacion_final,
-                            usuario=request.user,
-                        )
-                    _registrar_movimiento_inventario(
-                        empresa=empresa,
-                        producto=producto,
-                        tipo=tipo_ajuste,
-                        cantidad=cantidad,
-                        referencia=referencia,
-                        observacion=observacion_final,
-                        usuario=request.user,
-                    )
+                _guardar_ajuste_inventario(
+                    empresa=empresa, producto=producto, tipo_ajuste=tipo_ajuste,
+                    cantidad=cantidad, stock_minimo=stock_minimo,
+                    referencia=referencia, observacion=observacion_final,
+                    usuario=request.user,
+                )
             except ValidationError as exc:
                 messages.error(request, "; ".join(exc.messages))
                 return render(request, "facturacion/ajustar_inventario.html", {
@@ -4980,6 +4962,26 @@ def ajustar_inventario(request, empresa_slug):
         "empresa": empresa,
         "form": form,
     })
+
+
+@transaction.atomic
+def _guardar_ajuste_inventario(*, empresa, producto, tipo_ajuste, cantidad,
+                               stock_minimo, referencia, observacion, usuario):
+    """Original stock-minimum, FEFO and manual-movement save in one transaction."""
+    bloquear_empresas_contables([empresa.pk])
+    inventario = _obtener_inventario_producto(producto)
+    if stock_minimo is not None:
+        inventario.stock_minimo = stock_minimo
+        inventario.save(update_fields=['stock_minimo', 'fecha_actualizacion'])
+    if _empresa_usa_control_lotes_fefo(empresa) and tipo_ajuste == 'ajuste_salida':
+        _registrar_ajuste_salida_fefo(
+            empresa=empresa, producto=producto, cantidad=cantidad,
+            referencia=referencia, observacion=observacion, usuario=usuario,
+        )
+    return _registrar_movimiento_inventario(
+        empresa=empresa, producto=producto, tipo=tipo_ajuste,
+        cantidad=cantidad, referencia=referencia, observacion=observacion, usuario=usuario,
+    )
 
 
 @login_required
@@ -6676,6 +6678,23 @@ def editar_impuesto(request, empresa_slug, impuesto_id):
     })
 
 
+def _guardar_producto_formulario(form, empresa, usuario, *, crear=False, costo_anterior=None):
+    """Original product save/distribution, shared without changing its callers."""
+    with transaction.atomic():
+        if crear:
+            producto = form.save(commit=False)
+            producto.empresa = empresa
+            producto.save()
+        else:
+            producto = form.save()
+        if _empresa_muestra_costo_real_inventario(empresa):
+            _registrar_cambio_costo_real(producto, Decimal("0") if crear else costo_anterior, usuario)
+        if getattr(form, "mostrar_perfil_farmaceutico", False):
+            form.guardar_perfil_farmaceutico(producto)
+        _aplicar_distribucion_bodegas_producto(producto, form, usuario=usuario)
+    return producto
+
+
 @login_required
 @xframe_options_sameorigin
 def crear_producto(request, empresa_slug):
@@ -6701,15 +6720,7 @@ def crear_producto(request, empresa_slug):
             validar_formulario_producto_app(request, form)
         if form.is_valid():
             try:
-                with transaction.atomic():
-                    producto = form.save(commit=False)
-                    producto.empresa = empresa
-                    producto.save()
-                    if _empresa_muestra_costo_real_inventario(empresa):
-                        _registrar_cambio_costo_real(producto, Decimal("0"), request.user)
-                    if getattr(form, "mostrar_perfil_farmaceutico", False):
-                        form.guardar_perfil_farmaceutico(producto)
-                    _aplicar_distribucion_bodegas_producto(producto, form, usuario=request.user)
+                producto = _guardar_producto_formulario(form, empresa, request.user, crear=True)
                 if quick_mode:
                     return render(request, "facturacion/crear_producto_rapido_modal.html", {
                         "empresa": empresa,
@@ -6806,13 +6817,7 @@ def editar_producto(request, empresa_slug, producto_id):
             validar_formulario_producto_app(request, form)
         if form.is_valid():
             try:
-                with transaction.atomic():
-                    producto = form.save()
-                    if _empresa_muestra_costo_real_inventario(empresa):
-                        _registrar_cambio_costo_real(producto, costo_real_anterior, request.user)
-                    if getattr(form, "mostrar_perfil_farmaceutico", False):
-                        form.guardar_perfil_farmaceutico(producto)
-                    _aplicar_distribucion_bodegas_producto(producto, form, usuario=request.user)
+                producto = _guardar_producto_formulario(form, empresa, request.user, costo_anterior=costo_real_anterior)
                 messages.success(request, "Producto actualizado correctamente.")
                 if modo_app:
                     return volver_gestion_producto_app(request, empresa, producto)

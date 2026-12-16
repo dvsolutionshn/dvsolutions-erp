@@ -37,6 +37,9 @@ linked_controls = SimpleLazyObject(lambda: import_module("clinica_native_api.lin
 agenda_reads = SimpleLazyObject(lambda: import_module("clinica_native_api.agenda_reads"))
 agenda_actions = SimpleLazyObject(lambda: import_module("clinica_native_api.agenda_actions"))
 registration_links = SimpleLazyObject(lambda: import_module("clinica_native_api.registration_links"))
+inventory_reads = SimpleLazyObject(lambda: import_module("clinica_native_api.inventory_reads"))
+product_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.product_writes"))
+stock_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.stock_writes"))
 
 
 logger = logging.getLogger(__name__)
@@ -252,7 +255,9 @@ def bootstrap(request):
                          **history_reads.capabilities(request), **history_reads.therapy_capabilities(request), **_write_permissions(request),
                          **recipes.permissions(request), **documents.permissions(request),
                          **treatments.permissions(request), **controls.permissions(request), **linked_controls.permissions(request),
-                         **agenda_actions.permissions(request), **registration_links.permissions(request)},
+                         **agenda_actions.permissions(request), **registration_links.permissions(request),
+                         **inventory_reads.permissions(request), **product_writes.permissions(request),
+                         **stock_writes.permissions(request)},
     }
 
 
@@ -355,6 +360,105 @@ def patient_form(request, patient_id=None):
 @endpoint("GET", writing=True)
 def registration_link_form(request):
     return {"company": _company(request.empresa_erp), "data": registration_links.prepare(request)}
+
+
+def _optional_inventory_id(request, name="product_id"):
+    if name not in request.GET:
+        return None
+    values = request.GET.getlist(name)
+    raw = values[0]
+    if (len(values) != 1 or not raw.isascii() or not raw.isdecimal() or len(raw) > 19
+            or not 0 < int(raw) <= 2**63 - 1 or str(int(raw)) != raw):
+        raise ValueError("Invalid inventory context")
+    return int(raw)
+
+
+def _inventory_mode(request):
+    modes = request.GET.getlist("mode")
+    if len(modes) > 1 or (modes and modes[0] not in {"catalog", "stock"}):
+        raise ValueError("Invalid inventory mode")
+    return modes[0] if modes else "catalog"
+
+
+@endpoint(("GET", "POST"))
+def products(request):
+    if request.method == "POST":
+        return {"company": _company(request.empresa_erp), "data": product_writes.submit(request, _write_payload(request))}
+    filters = request.GET.getlist("filter")
+    if len(filters) > 1 or (filters and filters[0] not in {"all", "low", "empty", "expiring"}):
+        raise ValueError("Invalid stock filter")
+    result = inventory_reads.listing(request, mode=_inventory_mode(request), q=_query(request),
+        stock_filter=filters[0] if filters else "all", page=_int_parameter(request, "page", 1, 9999),
+        page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint(("GET", "POST"))
+def product(request, product_id):
+    if request.method == "POST":
+        return {"company": _company(request.empresa_erp),
+                "data": product_writes.submit(request, _write_payload(request), product_id=product_id)}
+    return {"company": _company(request.empresa_erp),
+            **inventory_reads.detail(request, product_id, mode=_inventory_mode(request))}
+
+
+@endpoint("GET", writing=True)
+def product_form(request, product_id=None):
+    return {"company": _company(request.empresa_erp), "data": product_writes.prepare(request, product_id=product_id)}
+
+
+@endpoint("GET", writing=True)
+def product_options(request):
+    result = product_writes.options(request, request.GET.get("field", ""), _query(request),
+        _int_parameter(request, "page", 1, 9999), _int_parameter(request, "page_size", 25, 50),
+        product_id=_optional_inventory_id(request, "resource_id"))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET")
+def product_stock(request, product_id):
+    result = inventory_reads.stock(request, product_id, page=_int_parameter(request, "page", 1, 9999),
+        page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET")
+def product_warehouses(request, product_id):
+    result = inventory_reads.warehouses(request, product_id, page=_int_parameter(request, "page", 1, 9999),
+        page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET")
+def inventory_history(request, product_id=None):
+    if product_id is None:
+        product_id = _optional_inventory_id(request)
+    elif "product_id" in request.GET:
+        raise ValueError("Product history is already scoped by its route")
+    result = inventory_reads.history(request, product_id, movement_type=request.GET.get("type", ""),
+        date_from=request.GET.get("date_from", ""), date_to=request.GET.get("date_to", ""),
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET", writing=True)
+def stock_operation_form(request, operation):
+    return {"company": _company(request.empresa_erp),
+            "data": stock_writes.prepare(request, operation, product_id=_optional_inventory_id(request))}
+
+
+@endpoint("GET", writing=True)
+def stock_operation_options(request, operation):
+    result = stock_writes.options(request, operation, request.GET.get("field", ""), _query(request),
+        _int_parameter(request, "page", 1, 9999), _int_parameter(request, "page_size", 25, 50),
+        product_id=_optional_inventory_id(request))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("POST", writing=True)
+def stock_operation_save(request, operation):
+    return {"company": _company(request.empresa_erp),
+            "data": stock_writes.submit(request, operation, _write_payload(request), product_id=_optional_inventory_id(request))}
 
 
 @endpoint("POST", writing=True)

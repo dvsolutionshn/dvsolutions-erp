@@ -18,6 +18,8 @@ import 'screens/functions_screen.dart';
 import 'screens/clinical_workflows_screen.dart';
 import 'screens/clinical_controls_screen.dart';
 import 'screens/clinical_registration_screen.dart';
+import 'screens/clinical_products_screen.dart';
+import 'screens/clinical_product_history_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -167,6 +169,18 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
   bool _openingAppointmentAction = false;
   bool _openingRegistrationLink = false;
   ClinicalSessionController get _session => widget.session;
+  bool get _canProducts =>
+      _session.bootstrap != null &&
+      [
+        'products_read',
+        'inventory_read',
+        'inventory_history_read',
+        'product_create',
+        'stock_lot_create',
+        'stock_entry',
+        'stock_transfer',
+        'stock_adjust',
+      ].any(_session.bootstrap!.capabilities.allows);
 
   @override
   void initState() {
@@ -179,6 +193,9 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
             !capabilities.patientsList &&
             !capabilities.allows('patient_registration_link')) ||
         (_section == ClinicSection.agenda && !capabilities.agendaRead)) {
+      _section = ClinicSection.home;
+    }
+    if (_section == ClinicSection.inventory && !_canProducts) {
       _section = ClinicSection.home;
     }
     _patients = ClinicalReadController(
@@ -509,6 +526,48 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
     }
   }
 
+  Future<void> _newProduct() async {
+    if (!_session.ready ||
+        !_session.bootstrap!.capabilities.allows('product_create')) {
+      return;
+    }
+    if (_session.saveWarning?.resource == ClinicalFormResource.product) return;
+    await showClinicalForm(
+      context,
+      session: _session,
+      resource: ClinicalFormResource.product,
+    );
+  }
+
+  VoidCallback? _reviewSaveWarning() {
+    final warning = _session.saveWarning,
+        caps = _session.bootstrap!.capabilities;
+    if (warning == null ||
+        warning.companySlug != _session.bootstrap!.company.slug ||
+        warning.resource == ClinicalFormResource.registrationLink) {
+      return null;
+    }
+    if ({
+      ClinicalFormResource.product,
+      ClinicalFormResource.stockOperation,
+    }.contains(warning.resource)) {
+      return [
+            'products_read',
+            'inventory_read',
+            'inventory_history_read',
+          ].any(caps.allows)
+          ? () => _open(ClinicSection.inventory)
+          : null;
+    }
+    final agenda = {
+      ClinicalFormResource.appointment,
+      ClinicalFormResource.appointmentAction,
+      ClinicalFormResource.linkedControlSession,
+    }.contains(warning.resource);
+    if (agenda ? !caps.agendaRead : !caps.patientsList) return null;
+    return () => _open(agenda ? ClinicSection.agenda : ClinicSection.patients);
+  }
+
   Future<void> _chooseDocuments(ClinicalDocumentsSection section) async {
     if (!mounted || !_session.ready) return;
     final scope = _session.generation;
@@ -687,6 +746,21 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
             'patient_registration_link',
           ),
           showAgenda: capabilities.agendaRead,
+          showProducts: _canProducts,
+          productsDescription: capabilities.allows('inventory_read')
+              ? 'Consultar existencias, bodegas, lotes y próximos vencimientos.'
+              : capabilities.allows('products_read')
+              ? 'Consultar el catálogo de productos con tus permisos actuales.'
+              : 'Usar las operaciones de inventario autorizadas, sin consultar datos no permitidos.',
+          productsBadge: capabilities.allows('inventory_read')
+              ? 'Ver inventario'
+              : capabilities.allows('products_read')
+              ? 'Ver catálogo'
+              : 'Gestionar productos',
+        ),
+        ClinicSection.inventory when _canProducts => ClinicalProductsScreen(
+          session: _session,
+          onBack: () => _open(ClinicSection.home),
         ),
         ClinicSection.patients when capabilities.patientsList => PatientsScreen(
           snapshot: snapshot,
@@ -816,6 +890,43 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           connected: true,
           onBack: () => _open(ClinicSection.home),
           activeActions: {
+            if (capabilities.allows('products_read'))
+              'catalogo_productos': () => unawaited(
+                showClinicalProducts(
+                  context,
+                  session: _session,
+                  mode: 'catalog',
+                ),
+              ),
+            if (capabilities.allows('product_create'))
+              'crear_producto': () => unawaited(_newProduct()),
+            if (capabilities.allows('stock_lot_create'))
+              'entradas_lotes': () => unawaited(
+                showStockOperation(
+                  context,
+                  session: _session,
+                  operation: 'lot',
+                ),
+              ),
+            if (capabilities.allows('stock_transfer')) ...{
+              'traslado_avanzado': () => unawaited(
+                showStockOperation(
+                  context,
+                  session: _session,
+                  operation: 'transfer',
+                ),
+              ),
+              'transferencias': () => unawaited(
+                showStockOperation(
+                  context,
+                  session: _session,
+                  operation: 'transfer',
+                ),
+              ),
+            },
+            if (capabilities.allows('inventory_history_read'))
+              'kardex': () =>
+                  unawaited(showProductHistory(context, session: _session)),
             for (final entry in {
               'tratamientos': ClinicalPatientWorkArea.treatments,
               'planes_tratamiento': ClinicalPatientWorkArea.plans,
@@ -890,28 +1001,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
               if (_session.saveWarning != null)
                 ClinicalSaveWarningBanner(
                   session: _session,
-                  onReview:
-                      _session.saveWarning!.resource ==
-                              ClinicalFormResource.registrationLink ||
-                          _session.saveWarning!.companySlug !=
-                              bootstrap.company.slug ||
-                          (!{
-                                ClinicalFormResource.appointment,
-                                ClinicalFormResource.appointmentAction,
-                                ClinicalFormResource.linkedControlSession,
-                              }.contains(_session.saveWarning!.resource)
-                              ? !capabilities.patientsList
-                              : !capabilities.agendaRead)
-                      ? null
-                      : () => _open(
-                          !{
-                                ClinicalFormResource.appointment,
-                                ClinicalFormResource.appointmentAction,
-                                ClinicalFormResource.linkedControlSession,
-                              }.contains(_session.saveWarning!.resource)
-                              ? ClinicSection.patients
-                              : ClinicSection.agenda,
-                        ),
+                  onReview: _reviewSaveWarning(),
                 ),
               Expanded(
                 child: KeyedSubtree(

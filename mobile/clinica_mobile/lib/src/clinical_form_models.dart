@@ -1,6 +1,8 @@
 enum ClinicalFormResource {
   patient('patients', 'paciente'),
   registrationLink('patients', 'enlace de registro'),
+  product('products', 'producto'),
+  stockOperation('inventory', 'operación de inventario'),
   appointment('agenda', 'cita'),
   appointmentAction('agenda', 'acción de cita'),
   note('notes', 'nota clínica'),
@@ -51,6 +53,14 @@ class ClinicalControlScope {
 }
 
 const clinicalAppointmentActions = {'reschedule', 'state', 'cancel', 'marks'};
+
+const clinicalStockOperations = {'lot', 'entry', 'adjust', 'transfer'};
+
+class ClinicalStockScope {
+  const ClinicalStockScope({required this.operation, this.productId});
+  final String operation;
+  final String? productId;
+}
 
 class ClinicalAppointmentActionScope {
   const ClinicalAppointmentActionScope({
@@ -128,12 +138,14 @@ class ClinicalSubmitConfirmation {
     required this.title,
     required this.message,
     required this.confirmLabel,
+    this.always = false,
   });
   final String field;
   final Object? value;
   final String title;
   final String message;
   final String confirmLabel;
+  final bool always;
 }
 
 class ClinicalFormChoice {
@@ -201,6 +213,7 @@ class ClinicalFormDefinition {
     this.appointmentScope,
     this.title,
     this.helpText,
+    this.stockScope,
   });
   final ClinicalFormResource resource;
   final String? id;
@@ -219,6 +232,7 @@ class ClinicalFormDefinition {
   final ClinicalLinkedControlScope? linkedScope;
   final ClinicalAppointmentActionScope? appointmentScope;
   final String? title, helpText;
+  final ClinicalStockScope? stockScope;
   Iterable<ClinicalFormField> get fields =>
       sections.expand((section) => section.fields);
 }

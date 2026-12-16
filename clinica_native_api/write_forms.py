@@ -121,7 +121,7 @@ def _choices(choices):
     return result
 
 
-def form_schema(form, sections, *, resource_id, revision, submission_key):
+def form_schema(form, sections, *, resource_id, revision, submission_key, exact_decimal_types=False):
     rendered = []
     seen = set()
     for title, names in sections:
@@ -133,7 +133,10 @@ def form_schema(form, sections, *, resource_id, revision, submission_key):
             field = form.fields[name]
             if field.widget.is_hidden or isinstance(field, forms.FileField):
                 continue
-            kind = _kind(field)
+            # DecimalField subclasses IntegerField in Django. New inventory
+            # forms opt into the precise keyboard/type without changing any
+            # already-trained clinical form or its existing wire contract.
+            kind = "decimal" if exact_decimal_types and isinstance(field, forms.DecimalField) else _kind(field)
             value = form[name].value()
             oversized = _legacy_too_long(field, value)
             item = {"name": name, "label": strip_tags(str(field.label or name)),

@@ -13,6 +13,9 @@ class HomeScreen extends StatelessWidget {
     this.showPatients = true,
     this.showAgenda = true,
     this.showRegistrationEntry = false,
+    this.showProducts = true,
+    this.productsDescription,
+    this.productsBadge,
   });
 
   final ClinicSnapshot snapshot;
@@ -21,6 +24,8 @@ class HomeScreen extends StatelessWidget {
   final bool showPatients;
   final bool showAgenda;
   final bool showRegistrationEntry;
+  final bool showProducts;
+  final String? productsDescription, productsBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -110,15 +115,18 @@ class HomeScreen extends StatelessWidget {
                       onOpen: onOpen,
                     ),
                     const SizedBox(height: 12),
-                    _HomeAction(
-                      section: ClinicSection.inventory,
-                      description: 'Consultar existencias, bodegas, lotes y próximos vencimientos.',
-                      badge: snapshot.isPreview
-                          ? '${snapshot.productTotal} productos · vista previa'
-                          : 'Adaptación nativa pendiente',
-                      colors: const [Color(0xFF1B8E96), ClinicColors.navy],
-                      onOpen: onOpen,
-                    ),
+                    if (showProducts)
+                      _HomeAction(
+                        section: ClinicSection.inventory,
+                        description: productsDescription ?? 'Consultar existencias, bodegas, lotes y próximos vencimientos.',
+                        badge:
+                            productsBadge ??
+                            (snapshot.isPreview
+                                ? '${snapshot.productTotal} productos · vista previa'
+                                : 'Adaptación nativa pendiente'),
+                        colors: const [Color(0xFF1B8E96), ClinicColors.navy],
+                        onOpen: onOpen,
+                      ),
                     const SizedBox(height: 12),
                     if (showAgenda)
                       _HomeAction(

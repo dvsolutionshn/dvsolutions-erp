@@ -390,6 +390,7 @@ class ProductoForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         self.empresa = kwargs.pop('empresa', None)
+        initialize_configuration = kwargs.pop('initialize_configuration', True)
         super().__init__(*args, **kwargs)
         self.lector_codigo_activo = bool(
             self.empresa
@@ -409,7 +410,12 @@ class ProductoForm(forms.ModelForm):
         self.bodega_stock_fields = []
         self.fields['impuesto_predeterminado'].queryset = TipoImpuesto.objects.filter(activo=True).order_by('porcentaje', 'nombre')
         if self.empresa:
-            configuracion_avanzada = ConfiguracionAvanzadaEmpresa.para_empresa(self.empresa)
+            configuracion_avanzada = (
+                ConfiguracionAvanzadaEmpresa.para_empresa(self.empresa)
+                if initialize_configuration else
+                ConfiguracionAvanzadaEmpresa.objects.filter(empresa=self.empresa).first()
+                or ConfiguracionAvanzadaEmpresa(empresa=self.empresa)
+            )
             if self.empresa.slug in EMPRESAS_PRECIO_FINAL_CON_IMPUESTO:
                 self.fields['precio'].label = 'Precio final (impuesto incluido)'
                 self.fields['precio'].help_text = 'Escribe el total que pagara el cliente; el sistema separara automaticamente la base y el impuesto.'

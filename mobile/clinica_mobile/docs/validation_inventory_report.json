@@ -1,0 +1,64 @@
+{
+  "reviewed_at": "2026-12-15",
+  "baseline_commit": "6de00456aed8c1a522fff6b5f240ce0f1d3d6f99",
+  "scope": {
+    "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+    "native_features": ["Catalog and stock modes with live search", "Create/edit authorized product fields", "Stock/expiry chips", "Authoritative per-warehouse totals", "Paginated FEFO lot detail", "Original inventory history and date/type filters", "Canonical new-lot registration", "Negative FEFO adjustment and original minimum field", "Original paired quick transfer"],
+    "shared_backend_change": "Exact extraction of original product, adjustment and paired-transfer saves within facturacion/views.py. Optional ProductoForm initialize_configuration hook defaults true for web; only native uses false. No fiscal/invoice operation changed.",
+    "web_templates_css_js_routes_and_behavior_changed": false,
+    "models_migrations_roles_accounts_permissions_dependencies_platforms_or_secrets_changed": false,
+    "production_activation_or_remote_deployment": false,
+    "real_stock_patient_account_device_or_message_used": false
+  },
+  "backend_validation": {
+    "native_api_suite": {"executed": 432, "passed": 432, "skipped": 0, "command": "python -m django test clinica_native_api --settings=config.settings_native_api_test --noinput"},
+    "breakdown": {"existing": 367, "new_read_cases": 19, "new_product_write_cases": 20, "new_stock_write_cases": 17, "new_transport_and_decimal_schema_cases": 9},
+    "real_policy_synthetic_http": {"executed": 4, "passed": 4, "settings": "config.settings_native_device_qa", "module": "clinica_native_api.inventory_integration_cases", "note": "Explicit isolated QA overlay with the reviewed actual private device policy. Only current API and inventory form/save source synchronized into QA; no private Core/config/models published. Each case exercises multiple reads/forms/POST/replay/error paths. Not a production test."},
+    "original_product_management": {"executed": 47, "passed": 47, "module": "facturacion.test_mobile_product_management", "note": "Includes unchanged original web and outside-four-company paths."},
+    "original_stock_and_transfer_regressions": {
+      "executed": 76,
+      "passed": 74,
+      "failed": 2,
+      "modules": ["facturacion.test_mobile_stock_operations", "facturacion.test_mobile_transfers"],
+      "baseline_reproduction": "Both failing labels rerun unchanged in a clean detached baseline6de00456 worktree with the same memory/no-network settings: both fail identically. No baseline source/test changes or attempted web fixes.",
+      "preexisting_failures": [
+        {"case": "facturacion.test_mobile_transfers.MobileTransfersIntegrationTests.test_company_only_scope_other_clinic_app_flag_does_not_replace_original_web", "assertion": "Expected facturacion/traslado_rapido_farmaceutico.html; no templates recorded, identical on baseline and current."},
+        {"case": "facturacion.test_mobile_transfers.MobileTransfersIntegrationTests.test_hub_transfer_link_is_additive_role_scoped_and_does_not_grant_calendar", "assertion": "inicio_url is /hospital_mia/dashboard/citas/app/ rather than expected /hospital_mia/dashboard/citas/app/modulos/, identical on baseline and current."}
+      ]
+    },
+    "checks": {"django": "No issues", "makemigrations_check_dry_run": "No changes detected", "git_diff_check": "Clean"},
+    "isolation": "Synthetic in-memory SQLite, LocMem mail/cache, sockets blocked. Original accounting hooks and second-movement/storage failures simulated to verify rollback, not disabled or bypassed. No real database, stock, account, message or credential changes."
+  },
+  "flutter_validation": {
+    "suite": {"executed": 309, "passed": 309, "command": "flutter --suppress-analytics test --reporter compact"},
+    "breakdown": {"existing": 283, "new_wire_model_controller_contracts": 15, "new_widgets": 11},
+    "analyze": "No issues found",
+    "fixture": "Four-company actual synthetic HTTP envelopes, compressed into backend_synthetic_inventory_contract.json.gz.b64. Inert grant/revision placeholders only; final fixture includes Decimal field types and independently aggregated warehouse rows.",
+    "responsive": {"unique_pngs": 160, "matrix": "20 scenes x4 companies x320/390 widths, plus separate320px/text-scale2 widget cases", "scene_groups": ["Catalog and stock search/results", "Catalog/stock product detail", "All-lot warehouse totals", "FEFO lot pages", "Product create/edit and price", "Lot/adjustment/transfer and quantities", "History filters/movement"], "root_sampled": ["320-medical_spa-product-warehouses-synthetic.png", "320-serviciosmedicos-products-stock-results-synthetic.png", "390-luque_aestetic-inventory-history-movement-synthetic.png", "320-hospital_mia-stock-lot-quantity-synthetic.png"], "note": "Synthetic rendering without network POST. Not a physical-phone or pixel-identical PWA certification. Final captions explicitly preserve FEFO and explain background draft removal."}
+  },
+  "verified_behaviors": [
+    "Catalog, stock, history and mutation permissions remain separate. Catalog-only receives no stock/cost; stock-only receives no catalog price/cost; action-only receives only its original form selectors, not a directory.",
+    "Foreign company relations rejected before inventory aggregates/counts; unrelated source-Hospital revocation does not block own-company inventory. No new device policy invented for untargeted companies.",
+    "Warehouse totals aggregate all active authorized lots before warehouse pagination, independent of the FEFO page. Recorded general balance is not silently reconciled with lot sums.",
+    "Original60-day expiry rules, FEFO selection, history deduplication/actor and clinic civil audit timestamps preserved. History counts are movement counts, not units or money.",
+    "Original conditional product fields/validators and save, omitted-stock preservation, photo retention, uniqueness, service restrictions and no initializer writes on native GET.",
+    "Native Decimal types opt-in only for new product/stock schemas; older clinical forms keep their existing presentation contract.",
+    "New lot duplicate rejected rather than silently incremented. FEFO untracked positive entry denied. Existing configuration/warehouses required, no native read-driven setup or repairs.",
+    "Negative adjustment underflow rejected, original minimum retained when omitted; original FEFO and paired-transfer movements/audit remain atomic.",
+    "Fresh authorization, strict URL/query/form/grant scope, revision conflicts, unknown-outcome frozen intent and explicit exact replay. Receipt result is lot/movement ID, not product ID. No automatic POST retry.",
+    "Confirmation can be cancelled without transport; repeated taps do not duplicate saves. Readonly UI/backend enforced. Background/logout/company/authorization change clears draft/results/search and ignores late responses.",
+    "Original accounting/storage and second-transfer movement failures roll back the complete intent. No financial endpoints or new grants introduced."
+  ],
+  "platforms": {
+    "android_debug": {"compiled": true, "variant": "debug/default-live-disabled", "build": "flutter --suppress-analytics build apk --debug --no-pub; final incremental rebuild after caption fix", "sha256": "e01a281cf8ea7016df863fcc75c6005c553e938c8a16b2d5877b665ca515ddab", "bytes": 161423272, "artifact_committed_or_distributed": false, "physical_device_tested": false},
+    "ios": "Mac/Xcode, signing, distribution and physical iPhone tests remain deferred. No installed native iPhone update or App Store completion claim."
+  },
+  "workspace": "Full isolated C worktree on codex/native-products-inventory-20261215 based on verified GitHub6de00456. Shared primary repository now on E (previously F); its unrelated dirty source, commits, secrets and backups were not copied or staged. A separate clean detached baseline worktree reproduced the2 known regression failures. No reset, cleanup, destructive command or force push.",
+  "limitations_and_remaining": [
+    "Two original transfer-navigation regression assertions already fail on baseline; documented rather than modifying web/navigation outside this request.",
+    "Equal-expiry lot tie-break uses database collation/IDs, potentially differing from PWA Python casefold. Exact Unicode stock search/count still scans candidates via bounded iterators; PostgreSQL cursor/pool performance and concurrency require separate validation.",
+    "Stock minimum is the existing adjustment form field, not a newly invented minimum-only operation. No product/lot deletion, photo upload, camera barcode scan or global warehouse administration added.",
+    "Purchase/provider, authorized configuration and other remaining native subflows are separate blocks. Invoicing remains excluded and unchanged.",
+    "API, writes and native-live flags remain default-off. The actual active server policy/schema, logging redaction, controlled activation/rollback, Mac signing and physical device tests remain prerequisites. Publishing this branch does not update production or finish the whole native app."
+  ]
+}

@@ -1,6 +1,6 @@
 {
-  "contract_version": "1.7.0-native-new-patient-registration-link",
-  "reviewed_at": "2026-12-11",
+  "contract_version": "1.8.0-native-products-inventory",
+  "reviewed_at": "2026-12-15",
   "implementation": "clinica_native_api",
   "status": "implemented_default_disabled_pending_controlled_activation",
   "base_path": "/api/clinica/mobile/v1/",
@@ -50,6 +50,18 @@
     "error_note": "The error envelope is FLAT. Never display arbitrary server exception text, redirects, SQL errors or HTML. All responses no-store."
   },
   "routes": [
+    {"method": "GET|POST", "path": "products/", "query": ["GET:mode=catalog|stock", "GET:filter=all|low|empty|expiring (catalog only all)", "GET:q<=200", "GET:page>=1", "GET:page_size<=50"], "body": ["POST:fields", "POST:revision", "POST:submission_key"], "response": ["ok", "company", "GET:data{mode,items}/meta", "POST:data{id,saved:true}"]},
+    {"method": "GET", "path": "products/form/", "response": ["ok", "company", "data{native-form-schema,scope:{product_id:null}}"]},
+    {"method": "GET", "path": "products/form/options/", "query": ["field=original offered relation", "optional:resource_id", "q<=200", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta"]},
+    {"method": "GET|POST", "path": "products/<id>/", "query": ["GET:mode=catalog|stock"], "body": ["POST:fields", "POST:revision", "POST:submission_key"], "response": ["ok", "company", "GET:data{mode,product,sections}", "POST:data{id,saved:true}"]},
+    {"method": "GET", "path": "products/<id>/form/", "response": ["ok", "company", "data{native-form-schema,scope:{product_id:id}}"]},
+    {"method": "GET", "path": "products/<id>/stock/", "query": ["page>=1", "page_size<=50"], "response": ["ok", "company", "data{product,items:lot/warehouse rows}", "meta"]},
+    {"method": "GET", "path": "products/<id>/warehouses/", "query": ["page>=1", "page_size<=50"], "response": ["ok", "company", "data{product,items:[{id,name,quantity}]}", "meta"]},
+    {"method": "GET", "path": "products/<id>/history/", "query": ["type=original movement choice", "date_from=YYYY-MM-DD", "date_to=YYYY-MM-DD", "page>=1", "page_size<=50"], "response": ["ok", "company", "data{product,items,types,summary}", "meta"]},
+    {"method": "GET", "path": "inventory/history/", "query": ["optional:product_id", "type=original movement choice", "date_from=YYYY-MM-DD", "date_to=YYYY-MM-DD", "page>=1", "page_size<=50"], "response": ["ok", "company", "data{product:null|summary,items,types,summary}", "meta"]},
+    {"method": "GET", "path": "inventory/operations/<lot|entry|adjust|transfer>/form/", "query": ["optional:product_id"], "response": ["ok", "company", "data{native-form-schema,scope:{operation,product_id},submit_confirmation:{always:true,title,message,confirm_label}}"]},
+    {"method": "GET", "path": "inventory/operations/<lot|entry|adjust|transfer>/options/", "query": ["optional:product_id", "field=original offered relation", "q<=200", "page>=1", "page_size<=50"], "response": ["ok", "company", "data.items", "meta"]},
+    {"method": "POST", "path": "inventory/operations/<lot|entry|adjust|transfer>/", "query": ["optional:product_id"], "body": ["fields", "revision", "submission_key"], "response": ["ok", "company", "data{id:created lot or movement,saved:true}"]},
     {"method": "GET", "path": "patients/registration-link/form/", "response": ["ok", "company", "data{schema_version,resource_id:null,sections:[],revision,submission_key,title,help_text}"]},
     {"method": "POST", "path": "patients/registration-link/", "body": ["fields:{}", "revision", "submission_key"], "response": ["ok", "company", "data{id,generated:true,token_available,url:string|null,expires_at}"]},
     {"method": "GET", "path": "agenda/<appointment_id>/actions/<reschedule|state|cancel|marks>/form/", "response": ["ok", "company", "data{scope,sections,resource_id,revision,submission_key,optional:submit_confirmation}"]},
@@ -226,6 +238,24 @@
     "receipt": "Original transaction stores only keyed intent digest and invitation ID. Initial save captures URL ephemerally after commit. Replay confirms generated=true/token_available=false/url=null without regenerating or recovering the secret; another link requires explicit new action, never an automatic retry.",
     "public_form_limit": "Seven-day invitation, not a claim of single-use consumption: the existing public form behavior is unchanged. No revocation, public-form edits, messages or patient delivery guarantee introduced.",
     "remaining": "Preconsultation links, questionnaires and the ERP owner's global invitation dashboard are separate flows; generating a registration link does not grant their permissions."
+  },
+  "products_inventory_contract": {
+    "capabilities": ["products_read", "inventory_read", "inventory_history_read", "product_create", "product_edit", "stock_lot_create", "stock_entry", "stock_adjust", "stock_transfer"],
+    "authorization": "Same four companies and existing original route/action, granular/legacy, module, license, readonly and device restrictions. Catalog, stock, history and each mutation are independent. Action-only users may use the original form-owned selectors without receiving a product/stock directory. Own-company inventory never acquires an unrelated Hospital-source gate.",
+    "catalog": "Original product search, own undeleted products/services including inactive. Price allowed by catalog permission; no stock/minimum/lot/cost projection. Category/tax integrity checked before serialization.",
+    "stock": "Original active physical inventory products, recorded general balance/minimum, original empty/low flags and fixed60-day lot expiry window. Active own lot/warehouse relations validated BEFORE aggregate/filter/count. Search matches original Unicode normalized name+code predicate with bounded iterator chunks200 and retains only one page; exact totals still scan candidates.",
+    "warehouses": "Independent paginated sums over ALL active authorized lot rows in each active warehouse; never totals calculated from the current25-row FEFO page. Recorded InventarioProducto total remains separately authoritative and is not silently repaired or equated to lot sums.",
+    "lots": "Flat authorized lot/warehouse rows, expiry ascending null-last, then lot/ID/warehouse ties. Database collation can differ from the PWA Python tie-break for equal-expiry Unicode lot numbers. No new normalization model/index.",
+    "history": "Original general plus lot-transfer/regalia projection and original duplicate suppression. Filter before counts/page; bounded SQL union of identifiers then hydrate only page<=50. Original actor labels, audit civil time preserved despite ISO offset. Quantity/before/after/reference/observation only: no costs, financial links or fiscal actions.",
+    "product_form": "Original ProductoForm with native-only initialize_configuration:false; no setup/write on GET. Minimal exact original product save extraction is shared by web/native. Original conditional cost, pharmaceutical profile, tax, price and warehouse distribution fields/validators retained. Unsupported existing photo and expired-sale controls are preserved, never cleared. Decimal form type opt-in changes only new native product/inventory schemas; existing clinical form defaults remain intact.",
+    "new_lot": "Canonical WEB RegistrarLoteInventarioForm and _crear_lote_con_movimiento_inicial; a NEW lot, duplicate number rejected, not the older PWA upsert. Original create-lot permission does not invent a stock-directory prerequisite. Existing active warehouses required; GET does not initialize them.",
+    "adjustment": "Canonical AjusteInventarioForm and exact shared atomic save: existing minimum field, FEFO negative adjustment and original audit/movements. All four clinics use FEFO, so positive untracked entry is not offered (stock_entry:false). General underflow/inconsistent configuration blocks the native write rather than repairing inventory. This is not a standalone minimum-only save.",
+    "transfer": "Original route permission, internal-warehouse configuration and capacity validator; choose existing origin/destination and actual lot stock. Shared original atomic paired movement, not duplicate stock logic. Failure in the second movement or original accounting hooks rolls back the whole native intent. No financial screen or permission added.",
+    "scope": "Product create/edit use product_create/edit grant with resource null|positive signed64 ID, no extra mutation scope. Stock_operation grant has EXACT scope{operation:lot|entry|adjust|transfer,product_id:null|positive signed64 ID}, bound to request URL/query and authenticated company. Result id is LOT/MOVEMENT id, not the product id; refresh retains the original product context.",
+    "confirmation": "Only stockOperation accepts submit_confirmation.always:true, with explicit review of current company/quantity and original field values. No invented confirmation field sent to Django. Existing nursing/finalization confirmations unchanged.",
+    "revision_receipt": "Whole relevant existing state hashed by keyed bounded iterators, session/company/product locks and original save in one transaction. Fresh authorization before replay; changed state409, validation422, unsafe readiness503. Exact receipt confirms saved lot/movement ID without duplication. No automatic POST retries or persisted raw form/stock body.",
+    "privacy": "Native theme/cards/navigation reused across four companies; separate catalog/stock mode, live search, stock chips, authoritative warehouse and FEFO pages, history/date filters, native forms. Drafts/search/results in RAM, discarded on background/logout/scope changes; late responses ignored. No WebView or browser fallback.",
+    "remaining": "No product/lot deletion, photo upload or barcode-camera bridge, warehouse administration, purchase/provider or financial expansion in this block. API/writes/live flags remain default-off; no activation, deployment, real stock mutation, iOS signing or physical phone certification. SQLite/synthetic QA does not certify every PostgreSQL/legacy-web concurrency race."
   },
   "activation_requirements": [
     "Controlled review of actual active release and approved policy/schema, preserving all unpublished changes.",

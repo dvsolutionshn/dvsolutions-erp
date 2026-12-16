@@ -23,8 +23,8 @@ ni una versión apta para uso con pacientes.**
 - Se conserva la paleta y el orden de accesos de la PWA como referencia. No se ha
   certificado paridad visual exacta: faltan pantallas, variantes, tipografía,
   logos y revisión comparativa con la doctora.
-- Los demás módulos muestran su estado pendiente. No emiten facturas ni alteran
-  existencias. La compartición documental de este
+- Los demás módulos muestran su estado pendiente. Productos/inventario se detalla
+  abajo; la app no emite facturas. La compartición documental de este
   bloque es una acción explícita del sistema operativo, no un envío automático.
 - El modo offline usa exclusivamente datos ficticios. El modo conectado nunca
   los usa como sustituto de una respuesta real o de un error del servidor.
@@ -230,6 +230,59 @@ confirmar que se generó, pero no recuperar la URL ni generar otra por sí solo.
 «Generar otro» requiere confirmación y no revoca el enlace previo. El formulario
 público conserva su comportamiento original: no se promete consumo de un solo uso.
 Preconsultas y control global de invitaciones siguen siendo recorridos separados.
+
+## Productos e inventario
+
+Las cuatro empresas comparten las mismas pantallas/componentes nativos de
+catálogo, existencias, producto, bodegas, lotes e historial. Los botones y datos
+dependen de las capacidades actuales del servidor; esto no certifica paridad
+pixel a pixel con la PWA ni que toda la app esté terminada.
+
+Catálogo, inventario e historial tienen permisos de lectura distintos. El catálogo
+muestra el precio autorizado y el perfil, sin saldos/costes; stock no concede
+precios ni catálogo. El historial no se habilita por inferencia desde una tarjeta.
+Sus filtros y conteos son del servidor; los conteos representan movimientos,
+no unidades ni cálculos contables. No se abre la web para sustituir estas pantallas.
+
+La búsqueda de existencias conserva la normalización NFD y el substring originales.
+Los chips Todos/Bajo/Sin stock/Próximos a vencer y sus alertas usan las reglas del
+servidor, incluido el intervalo original de 0 a 60 días. Las páginas contienen hasta
+50 elementos. «Bodegas» muestra totales calculados sobre todos los lotes activos
+antes de paginar, no sobre los lotes visibles. «Lotes» muestra cada cantidad y
+bodega con prioridad FEFO por fecha. La interfaz no suma páginas ni reemplaza el
+saldo general por esos totales; conserva ceros/negativos o diferencias históricas
+sin presentarlas como una reparación.
+
+Crear/editar producto muestra los campos de `ProductoForm` y los validadores
+originales, con decimales sin conversión a enteros. Conserva la foto existente;
+seleccionar/reemplazar fotos no forma parte de este bloque. La configuración
+ausente se informa: abrir un formulario no prepara ni renombra bodegas.
+
+Las acciones autorizadas separan «Registrar lote nuevo», ajuste y transferencia.
+Lote nuevo utiliza el formulario web canónico, no el antiguo alta-o-incremento:
+un número duplicado no incrementa silenciosamente un lote existente. Las cuatro
+clínicas mantienen FEFO y no ofrecen entradas sin lote. Ajustar permite el ajuste
+negativo original y el mínimo opcional; omitir el mínimo lo conserva. Transferir
+registra la pareja original de movimientos entre bodegas propias sin alterar el
+saldo global. Se mantienen auditoría y permisos originales, sin crear derechos.
+
+Los movimientos requieren confirmación. Un resultado incierto sólo permite
+verificar expresamente el mismo intento, con su recibo y revisión; no se envían
+POST automáticos. Repetir el recibo no duplica existencias y un fallo revierte el
+guardado/recibo juntos. El resultado de stock identifica un lote o movimiento,
+no necesariamente el producto. Cambiar empresa o revocar acceso invalida los
+datos/formularios en vuelo. No se incorpora borrado ni administración de bodegas.
+
+Límites conocidos: el desempate entre lotes de igual vencimiento usa colación SQL
+y PK, que puede diferir de `casefold` en la PWA para Unicode/mayúsculas. La búsqueda
+exacta usa streaming y requiere revisar cursores/pool PostgreSQL antes de una
+activación real. Las pruebas son sintéticas; no equivalen a pruebas físicas en
+iPhone/Android ni certifican todas las carreras con operaciones web simultáneas.
+
+No se modifican facturas, cobros ni pantallas web. La API y escrituras continúan
+apagadas por defecto, y los flags live del cliente siguen siendo una activación
+separada. Este bloque no despliega el servidor, no distribuye una aplicación de
+producción ni compila/firma iOS; Mac/Xcode y validación física siguen pendientes.
 
 ## Despliegue
 

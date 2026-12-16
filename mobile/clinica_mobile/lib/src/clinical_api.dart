@@ -14,12 +14,14 @@ import 'clinical_document_models.dart';
 import 'clinical_workflow_models.dart';
 import 'clinical_files.dart';
 import 'clinical_registration_models.dart';
+import 'clinical_product_models.dart';
 
 part 'clinical_documents_api.dart';
 part 'clinical_workflows_api.dart';
 part 'clinical_linked_controls_api.dart';
 part 'clinical_agenda_api.dart';
 part 'clinical_registration_api.dart';
+part 'clinical_products_api.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {
@@ -105,6 +107,9 @@ class ClinicalFailure implements Exception {
     'configuration_unavailable' =>
       'La conexión clínica no está habilitada en esta instalación.',
     'clipboard_unavailable' => 'No se pudo copiar el enlace. Podés volver a copiarlo mientras esta pantalla siga abierta.',
+    'product_form_unavailable' => 'El formulario de producto no está disponible. Contactá al administrador para revisarlo.',
+    'product_stock_unavailable' => 'Las existencias actuales requieren revisión antes de editar este producto. Volvé a consultar el registro.',
+    'stock_configuration_unavailable' => 'La configuración de inventario no está lista. Contactá al administrador; no se crearon bodegas ni configuraciones desde esta pantalla.',
     'save_verification_required' => 'Hay un enlace cuyo resultado quedó sin confirmar. Leé y reconocé el aviso antes de generar otro.',
     'secure_storage_unavailable' => 'No se pudo acceder al almacenamiento protegido del dispositivo. No se abrirá la sesión clínica.',
     'rate_limited' || 'login_throttled' =>
@@ -912,6 +917,7 @@ class ClinicalApiClient {
     ClinicalControlScope? controlScope,
     ClinicalLinkedControlScope? linkedScope,
     ClinicalAppointmentActionScope? appointmentScope,
+    ClinicalStockScope? stockScope,
     String? documentKind,
     String? documentCategory,
   }) async {
@@ -920,12 +926,14 @@ class ClinicalApiClient {
     if (date != null) _day(date);
     final json = await _request(
       'GET',
-      '${_formResourcePath(resource, id: resource == ClinicalFormResource.controlSession ? null : id, noteScope: noteScope, patientId: patientId, documentKind: documentKind, controlScope: controlScope, linkedScope: linkedScope, appointmentScope: appointmentScope)}form/',
+      '${_formResourcePath(resource, id: resource == ClinicalFormResource.controlSession ? null : id, noteScope: noteScope, patientId: patientId, documentKind: documentKind, controlScope: controlScope, linkedScope: linkedScope, appointmentScope: appointmentScope, stockScope: stockScope)}form/',
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
       query: {
         'date': ?date,
         'category': ?documentCategory,
+        if (resource == ClinicalFormResource.stockOperation)
+          'product_id': ?stockScope?.productId,
         if (resource == ClinicalFormResource.controlSession)
           ..._controlQuery(controlScope!, forForm: true),
       },
@@ -941,6 +949,7 @@ class ClinicalApiClient {
       controlScope: controlScope,
       linkedScope: linkedScope,
       appointmentScope: appointmentScope,
+      stockScope: stockScope,
     );
   }
 
@@ -951,6 +960,7 @@ class ClinicalApiClient {
     ClinicalNoteScope? noteScope,
     String? patientId,
     ClinicalControlScope? controlScope,
+    ClinicalStockScope? stockScope,
     String query = '',
     int page = 1,
     int pageSize = 25,
@@ -965,7 +975,9 @@ class ClinicalApiClient {
     }
     final json = await _request(
       'GET',
-      resource == ClinicalFormResource.treatment
+      resource == ClinicalFormResource.stockOperation
+          ? '${_formResourcePath(resource, id: stockScope?.productId, stockScope: stockScope)}options/'
+          : resource == ClinicalFormResource.treatment
           ? patientId != null
                 ? 'patients/$patientId/treatments/options/'
                 : 'treatments/form/options/'
@@ -975,7 +987,10 @@ class ClinicalApiClient {
       query: {
         ..._query(query, page, pageSize),
         'field': field,
-        'resource_id': ?resourceId,
+        if (resource != ClinicalFormResource.stockOperation)
+          'resource_id': ?resourceId,
+        if (resource == ClinicalFormResource.stockOperation)
+          'product_id': ?stockScope?.productId,
       },
     );
     final result = _page<ClinicalRelationOption>(
@@ -1036,9 +1051,12 @@ class ClinicalApiClient {
           documentKind: form.documentKind,
           controlScope: form.controlScope,
           appointmentScope: form.appointmentScope,
+          stockScope: form.stockScope,
         ),
         query: {
           if (form.documentCategory != null) 'category': form.documentCategory!,
+          if (form.resource == ClinicalFormResource.stockOperation)
+            'product_id': ?form.stockScope?.productId,
           if (form.resource == ClinicalFormResource.controlSession)
             ..._controlQuery(form.controlScope!),
         },
@@ -1053,7 +1071,7 @@ class ClinicalApiClient {
       );
       final data = _object(json['data']);
       final id = _id(data);
-      if (data['saved'] != true || (form.id != null && id != form.id)) {
+      if (data['saved'] != true || (form.resource!=ClinicalFormResource.stockOperation && form.id != null && id != form.id)) {
         throw const ClinicalFailure('invalid_response');
       }
       return id;
@@ -1195,6 +1213,9 @@ class ClinicalApiClient {
         'upload_too_large',
         'request_too_large',
         'storage_unavailable',
+        'product_form_unavailable',
+        'product_stock_unavailable',
+        'stock_configuration_unavailable',
       };
       final raw = json['code'];
       final code = raw is String && known.contains(raw)
@@ -1437,7 +1458,23 @@ ClinicalFormDefinition _clinicalForm(
   ClinicalControlScope? controlScope,
   ClinicalLinkedControlScope? linkedScope,
   ClinicalAppointmentActionScope? appointmentScope,
+  ClinicalStockScope? stockScope,
 }) {
+  if (resource == ClinicalFormResource.stockOperation) {
+    if (stockScope == null) throw const ClinicalFailure('invalid_request');
+    _stockScope(stockScope);
+    final scope = _object(data['scope']);
+    if (scope.length != 2 ||
+        scope['operation'] != stockScope.operation ||
+        !scope.containsKey('product_id') ||
+        (scope['product_id'] == null
+                ? null
+                : _relationId(scope['product_id'])) !=
+            stockScope.productId ||
+        requestedId != stockScope.productId) {
+      throw const ClinicalFailure('invalid_response');
+    }
+  }
   if (resource == ClinicalFormResource.appointmentAction) {
     if (appointmentScope == null ||
         requestedId != appointmentScope.appointmentId) {
@@ -1445,6 +1482,17 @@ ClinicalFormDefinition _clinicalForm(
     }
     _validateAppointmentScope(appointmentScope);
     _matchAppointmentScope(_object(data['scope']), appointmentScope);
+  }
+  if (resource == ClinicalFormResource.product) {
+    final scope = _object(data['scope']);
+    if (scope.length != 1 ||
+        !scope.containsKey('product_id') ||
+        (scope['product_id'] == null
+                ? null
+                : _relationId(scope['product_id'])) !=
+            requestedId) {
+      throw const ClinicalFailure('invalid_response');
+    }
   }
   if (resource == ClinicalFormResource.linkedControlSession) {
     if (linkedScope == null) throw const ClinicalFailure('invalid_request');
@@ -1667,15 +1715,26 @@ ClinicalFormDefinition _clinicalForm(
   ClinicalSubmitConfirmation? confirmation;
   if (data['submit_confirmation'] != null) {
     final value = _object(data['submit_confirmation']);
-    final field = _string(value, 'field');
-    if (!names.contains(field)) throw const ClinicalFailure('invalid_response');
+    final always = _capability(value, 'always');
+    if (always && resource != ClinicalFormResource.stockOperation) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    final field = always ? '' : _string(value, 'field');
+    if (!always && !names.contains(field)) {
+      throw const ClinicalFailure('invalid_response');
+    }
     confirmation = ClinicalSubmitConfirmation(
       field: field,
       value: _clinicalConditionValue(value['value']),
       title: _string(value, 'title'),
       message: _string(value, 'message'),
       confirmLabel: _string(value, 'confirm_label'),
+      always: always,
     );
+  }
+  if (resource == ClinicalFormResource.stockOperation &&
+      confirmation?.always != true) {
+    throw const ClinicalFailure('invalid_response');
   }
   String? patientName;
   if (resource == ClinicalFormResource.note || patientId != null) {
@@ -1700,6 +1759,7 @@ ClinicalFormDefinition _clinicalForm(
     controlScope: controlScope,
     linkedScope: linkedScope,
     appointmentScope: appointmentScope,
+    stockScope: stockScope,
     title: resource == ClinicalFormResource.registrationLink
         ? _optionalString(data, 'title')
         : null,
@@ -1731,8 +1791,16 @@ String _formResourcePath(
   ClinicalControlScope? controlScope,
   ClinicalLinkedControlScope? linkedScope,
   ClinicalAppointmentActionScope? appointmentScope,
+  ClinicalStockScope? stockScope,
 }) {
   if (id != null) _validateId(id);
+  if (resource == ClinicalFormResource.stockOperation) {
+    if (stockScope == null || id != stockScope.productId) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _stockScope(stockScope);
+    return 'inventory/operations/${stockScope.operation}/';
+  }
   if (resource == ClinicalFormResource.registrationLink) {
     if (id != null || patientId != null) {
       throw const ClinicalFailure('invalid_request');

@@ -222,6 +222,71 @@ no abre la web ni envía WhatsApp. El portapapeles es externo a la app.
 No se promete consumo de un solo uso: el formulario público original sigue
 intacto. Preconsultas y control global de invitaciones no se agregan en este bloque.
 
+## Productos e inventario de las cuatro clínicas
+
+El bloque nativo abarca `hospital_mia`, `medical_spa`, `luque_aestetic` y
+`serviciosmedicos`, sobre los mismos modelos y permisos de la instalación. No
+añade derechos entre empresas ni requiere acceso a la agenda de Hospital para
+consultar las existencias propias de una clínica satélite.
+
+Las capacidades `products_read`, `inventory_read` e `inventory_history_read` se
+comprueban por separado. El catálogo permite consultar productos/servicios,
+incluidos los inactivos autorizados, precio y perfil farmacéutico; no consulta
+existencias ni expone costes. El modo stock no concede catálogo ni precios.
+Kardex conserva la intersección original: inventario y, en roles granulares
+v2/v3, el permiso de ver Kardex. Los permisos de crear/editar producto, crear
+lote, ajustar y transferir son independientes; un formulario autorizado no
+concede un directorio de productos ni consulta general de inventario.
+
+Las lecturas validan las relaciones de empresa antes de filtrar, agregar o contar.
+Cada página tiene hasta 50 elementos. El detalle separa el saldo general registrado,
+los totales por bodega y las filas lote/bodega ordenadas por vencimiento FEFO. Los
+totales por bodega agrupan **todos** los lotes activos propios en bodegas activas
+antes de paginar bodegas; nunca se calculan sumando la página visible de lotes.
+Se conservan cantidades cero/negativas registradas y saldos históricos diferentes,
+sin reparar ni afirmar una reconciliación. Las alertas usan los criterios actuales:
+lote vencido antes de hoy y próximo a vencer entre hoy y 60 días, considerando el
+saldo positivo del lote después de agrupar sus bodegas. Stock mínimo/sin stock
+siguen usando el saldo general original.
+
+El historial conserva tipos, fechas, autoría/auditoría histórica, deduplicación
+de regalías y orden del Kardex original. La mezcla y sus conteos se hacen en SQL;
+sólo se hidratan los movimientos de la página. Los resúmenes cuentan registros,
+no unidades. No devuelve documentos contables, enlaces fiscales ni costes.
+
+Crear/editar producto reutiliza `ProductoForm` y el guardado original, incluyendo
+sus campos dinámicos, distribución de existencias y perfil. Los campos decimales
+de estos esquemas conservan su tipo decimal, sin redondearlos a enteros. La
+preparación nativa omite inicializadores; una configuración insuficiente se
+informa sin crear/renombrar bodegas. No incorpora carga o borrado de fotos: la
+foto existente se conserva. El constructor web mantiene su valor predeterminado.
+
+Registrar lote usa el formulario **web canónico de lote nuevo** y sus validadores:
+exige el vencimiento/identidad aplicables y rechaza el duplicado; no reutiliza el
+antiguo alta-o-incremento móvil. Las cuatro clínicas mantienen FEFO: no se habilita
+una entrada sin lote. El ajuste ofrecido es negativo, con descuento FEFO y mínimo
+opcional; omitir el mínimo lo conserva. La transferencia reutiliza el guardado
+pareado original entre dos bodegas propias, mantiene el saldo global y la auditoría.
+El ID del recibo de stock corresponde al lote/movimiento, no al producto.
+
+Los movimientos piden confirmación explícita. Revisión, ámbito de producto/acción,
+recibo y transacción evitan duplicar el intento exacto; un fallo de guardado o
+recibo revierte también existencias y auditoría de negocio. No hay reenvíos POST
+automáticos, borrado de productos ni administración global de bodegas en este bloque.
+
+Límites conocidos: entre lotes con la misma fecha, el desempate nativo usa colación
+SQL y PK estables; puede diferir del `casefold` Python de la PWA para mayúsculas o
+Unicode, sin cambiar la prioridad por vencimiento. La búsqueda de stock conserva
+el substring/NFD original mediante un iterador de memoria acotada; revisar cursores
+de servidor y compatibilidad del pool PostgreSQL antes de activarla. No se certifica
+concurrencia con todas las escrituras web ni una prueba física de iOS.
+
+Las pruebas locales usan datos sintéticos y política revisada en un overlay QA
+aislado; `inventory_integration_cases` es una suite explícita, no para producción.
+Esta publicación no cambia facturación ni sus operaciones, no despliega y no
+activa `CLINICA_NATIVE_API_ENABLED`/`CLINICA_NATIVE_WRITES_ENABLED`, ambas false por
+defecto. Tampoco completa los demás módulos pendientes de la app.
+
 ## Antes de activar una conexión real
 
 Este commit no despliega el servicio. Deben revisarse el release realmente activo,

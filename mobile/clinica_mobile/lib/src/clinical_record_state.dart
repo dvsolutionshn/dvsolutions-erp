@@ -67,6 +67,14 @@ class ClinicalScopedRead<T> extends ChangeNotifier {
     }
   }
 
+  void clear() {
+    _request++;
+    data = null;
+    failure = null;
+    loading = false;
+    if (!_disposed) notifyListeners();
+  }
+
   @override
   void dispose() {
     _disposed = true;
