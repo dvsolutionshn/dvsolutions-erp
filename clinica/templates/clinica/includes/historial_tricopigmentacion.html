@@ -1,4 +1,4 @@
-{% load clinical_workflow clinical_authorship %}
+{% load clinical_workflow clinical_authorship specialty_reminders %}
 <section class="sheet-panel clinical-form-panel" id="tricopigmentacion">
     <div class="panel-head">
         <div>
@@ -19,6 +19,7 @@
                     <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
                     {% if field.help_text %}<small class="erp-card-muted">{{ field.help_text }}</small>{% endif %}
                     {% for error in field.errors %}<span class="inline-error">{{ error }}</span>{% endfor %}
+                    {% if field.name == 'diagnostico' %}{% specialty_reminder_button empresa paciente 'tricopigmentacion' %}{% endif %}
                 </div>
                 {% endfor %}
             </div>

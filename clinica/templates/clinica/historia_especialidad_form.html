@@ -1,5 +1,5 @@
 {% extends "core/erp_base.html" %}
-{% load static clinical_workflow clinical_authorship %}
+{% load static clinical_workflow clinical_authorship specialty_reminders %}
 
 {% block title %}{{ titulo }} - {{ paciente.nombre }}{% endblock %}
 {% block header_kicker %}{{ tipo_nombre }}{% if not erp_access.datos_paciente_limitados %} Â· {{ paciente.expediente_codigo }}{% endif %}{% endblock %}
@@ -222,6 +222,7 @@
                     {% if field.help_text %}<span class="erp-card-muted">{{ field.help_text }}</span>{% endif %}
                     {% for error in field.errors %}<span class="clinical-error">{{ error }}</span>{% endfor %}
                 {% endif %}
+                {% if field.name == 'diagnostico' %}{% specialty_reminder_button empresa paciente tipo %}{% endif %}
             </div>
             {% endif %}
             {% endif %}

@@ -1,4 +1,4 @@
-{% load clinical_workflow clinical_authorship %}
+{% load clinical_workflow clinical_authorship specialty_reminders %}
 <section class="sheet-panel clinical-form-panel" id="evaluacion-integral">
     <div class="panel-head"><div><div class="erp-kpi-label">Especialidad</div><h3>Evaluación médica integral</h3><p>Evaluación, historia de la enfermedad actual, diagnóstico y plan de esta atención.</p></div></div>
     <div class="panel-body">
@@ -14,6 +14,7 @@
                     <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
                     {% if field.help_text %}<small class="erp-card-muted">{{ field.help_text }}</small>{% endif %}
                     {% for error in field.errors %}<span class="inline-error">{{ error }}</span>{% endfor %}
+                    {% if field.name == 'diagnostico' %}{% specialty_reminder_button empresa paciente 'evaluacion_integral' %}{% endif %}
                 </div>
                 {% endfor %}
             </div>

@@ -2044,6 +2044,8 @@ def seguimientos_paciente(request, empresa_slug, paciente_id):
 @login_required
 @require_POST
 def crear_recordatorios_tratamiento(request, empresa_slug, paciente_id):
+    from .treatment_reminders import programar_recordatorios_tratamiento
+
     empresa = _empresa_desde_slug(empresa_slug)
     paciente = get_object_or_404(Paciente, id=paciente_id, empresa=empresa)
     from .restricciones_citas import validar_paciente_para_cita
@@ -2055,82 +2057,20 @@ def crear_recordatorios_tratamiento(request, empresa_slug, paciente_id):
         return redirect(destino, empresa_slug=empresa.slug, paciente_id=paciente.pk)
     asegurar_profesionales_agenda_base(empresa)
 
-    tratamientos = request.POST.getlist("tratamiento[]")
-    fechas = request.POST.getlist("fecha[]")
-    horas = request.POST.getlist("hora[]")
-    periodos = request.POST.getlist("periodo[]")
-    profesionales_ids = request.POST.getlist("profesional[]")
-    notas = request.POST.getlist("nota[]")
-
-    creadas = 0
-    errores = []
-    total_filas = max(len(tratamientos), len(fechas), len(horas), len(periodos), len(profesionales_ids), len(notas))
-    zona = timezone.get_current_timezone()
-
-    for index in range(total_filas):
-        tratamiento = (tratamientos[index] if index < len(tratamientos) else "").strip()
-        fecha_texto = (fechas[index] if index < len(fechas) else "").strip()
-        hora_texto = (horas[index] if index < len(horas) else "").strip()
-        periodo = (periodos[index] if index < len(periodos) else "").strip().upper()
-        profesional_id = (profesionales_ids[index] if index < len(profesionales_ids) else "").strip()
-        nota = (notas[index] if index < len(notas) else "").strip()
-
-        if not any([tratamiento, fecha_texto, hora_texto, profesional_id, nota]):
-            continue
-        fila = index + 1
-        if not tratamiento:
-            errores.append(f"Fila {fila}: indique el tratamiento o seguimiento.")
-            continue
-        if not fecha_texto:
-            errores.append(f"Fila {fila}: seleccione la fecha.")
-            continue
-        if not hora_texto or periodo not in {"AM", "PM"}:
-            errores.append(f"Fila {fila}: seleccione hora y AM/PM.")
-            continue
-
-        profesional = None
-        if profesional_id:
-            profesional = ProfesionalSalud.objects.filter(id=profesional_id, empresa=empresa, activo=True).first()
-            if not profesional:
-                errores.append(f"Fila {fila}: el profesional seleccionado no esta disponible.")
-                continue
-
-        try:
-            fecha_hora = _fecha_hora_recordatorio_desde_post(fecha_texto, hora_texto, periodo)
-        except ValueError:
-            errores.append(f"Fila {fila}: fecha u hora invalida.")
-            continue
-
-        cita = CitaClinica(
-            empresa=empresa,
-            paciente=paciente,
-            profesional=profesional,
-            fecha_hora=fecha_hora,
-            estado="confirmada",
-            canal="recepcion",
-            motivo=f"Recordatorio: {tratamiento}",
-            es_recordatorio_tratamiento=True,
-            tratamiento_recordatorio=tratamiento,
-            observaciones=nota or "Seguimiento programado desde expediente clinico.",
-        )
-        cita._restriccion_usuario = request.user
-        try:
-            cita.save()
-        except ValidationError as exc:
-            errores.extend(exc.messages)
-            break
-        try:
-            _sincronizar_agenda_desde_cita_clinica(cita)
-        except Exception:
-            logger.exception("No se pudo sincronizar recordatorio clinico %s", cita.id)
-            messages.warning(request, "Uno de los recordatorios se guardo, pero no pudo sincronizarse con WhatsApp/agenda externa.")
-        creadas += 1
-
-    for error in errores:
+    resultado = programar_recordatorios_tratamiento(
+        empresa=empresa, paciente=paciente, usuario=request.user,
+        tratamientos=request.POST.getlist("tratamiento[]"),
+        fechas=request.POST.getlist("fecha[]"), horas=request.POST.getlist("hora[]"),
+        periodos=request.POST.getlist("periodo[]"), profesionales_ids=request.POST.getlist("profesional[]"),
+        notas=request.POST.getlist("nota[]"),
+    )
+    for advertencia in resultado.advertencias:
+        messages.warning(request, advertencia)
+    for error in resultado.errores:
         messages.error(request, error)
-    if creadas:
-        messages.success(request, f"{creadas} recordatorio(s) de tratamiento enviados al calendario.")
-    elif not errores:
+    if resultado.creadas:
+        messages.success(request, f"{resultado.creadas} recordatorio(s) de tratamiento enviados al calendario.")
+    elif not resultado.errores:
         messages.info(request, "No se agregaron recordatorios porque no habia filas completas.")
 
     if request.POST.get("next") == "seguimientos":
