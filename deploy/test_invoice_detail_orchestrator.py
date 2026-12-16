@@ -34,6 +34,21 @@ class InvoiceDetailContractTests(unittest.TestCase):
             resolve.assert_not_called()
             write.assert_not_called()
 
+    def test_invalid_publication_paths_stop_before_discovery(self):
+        cases = (
+            {"release_prefix": "../outside"},
+            {"css_source": "outside.css"},
+            {"css_source": "facturacion/static/../outside.css"},
+            {"css_source": "facturacion/static/\\outside.css"},
+        )
+        for options in cases:
+            with self.subTest(options=options), \
+                 patch.object(deployment.os, "geteuid", return_value=0, create=True), \
+                 patch.object(deployment, "resolve_ref") as resolve:
+                with self.assertRaises(deployment.DeploymentError):
+                    deployment.main(**options)
+                resolve.assert_not_called()
+
     def test_service_check_verifies_all_four_origins_and_marker(self):
         release = Path("/safe/inactive-release")
         with patch.object(deployment, "run", return_value="DETALLE_FACTURA_RUNTIME_OK") as run:
@@ -300,6 +315,53 @@ class InvoiceDetailOrchestrationTests(unittest.TestCase):
         self.activation.assert_not_called()
         self.writer.assert_not_called()
         self.assertEqual(self.asset.read_bytes(), b"unreviewed existing CSS")
+
+    def prepare_list_profile(self):
+        template = "facturacion/templates/facturacion/facturas_premium.html"
+        css = "facturacion/static/facturacion/facturas_lista.css"
+        self.write(self.active / template, b"PREVIOUS_LIST_TEMPLATE")
+        (self.active / css).parent.mkdir(parents=True, exist_ok=True)
+        self.baseline = self.snapshot(self.active)
+        self.detail_asset = self.asset
+        self.detail_asset.write_bytes(b"PRESERVE_DETAIL_CSS")
+        self.asset = self.shared / "facturacion/facturas_lista.css"
+        self.own_dropin = self.dropins / "99-facturas-lista-test.conf"
+        files = {template: b"REVIEWED_LIST_TEMPLATE", css: b"REVIEWED_LIST_CSS"}
+        self.response.read.return_value = files[css]
+        builder, checker = MagicMock(return_value=files), MagicMock()
+        options = dict(build_files=builder, check_runtime=checker, css_source=css,
+                       release_prefix="facturas-lista", check_paths=("/amkt/dashboard/facturacion/facturas/",))
+        return files, options
+
+    def test_list_profile_publishes_only_two_files_and_its_own_css(self):
+        files, options = self.prepare_list_profile()
+        deployment.main("list-approved-ref", **options)
+        release = Path(self.values["WorkingDirectory"])
+        changed = {name for name, digest in self.snapshot(release).items() if digest != self.baseline.get(name)}
+        self.assertEqual(changed, set(files))
+        self.assertEqual(self.snapshot(self.active), self.baseline)
+        self.assertTrue(release.name.startswith("facturas-lista-"))
+        self.assertEqual(self.asset.read_bytes(), files[options["css_source"]])
+        self.assertEqual(self.detail_asset.read_bytes(), b"PRESERVE_DETAIL_CSS")
+        self.assertTrue(self.own_dropin.is_file())
+        options["check_runtime"].assert_called_once_with(release, "app", "app")
+        self.check.assert_not_called()
+        deployment.urlopen.assert_called_once_with("https://dvsolutionshn.com/static/facturacion/facturas_lista.css?v=20261211", timeout=20)
+        manifest = json.loads(next(self.backups.glob("*/deployment.json")).read_text())
+        self.assertEqual(manifest["changed_files"], sorted(files))
+        self.assertEqual(manifest["shared_static_files"], ["facturacion/facturas_lista.css"])
+
+    def test_list_profile_failure_restores_service_and_preserves_detail_css(self):
+        _, options = self.prepare_list_profile()
+        self.response.read.return_value = b"UNEXPECTED_PUBLIC_CSS"
+        with self.assertRaisesRegex(deployment.DeploymentError, "CSS publico"):
+            deployment.main(**options)
+        self.assertEqual(self.values["WorkingDirectory"], str(self.active))
+        self.assertEqual(self.snapshot(self.active), self.baseline)
+        self.assertFalse(self.own_dropin.exists())
+        self.assertTrue(self.old_dropin.is_file())
+        self.assertFalse(self.asset.exists())
+        self.assertEqual(self.detail_asset.read_bytes(), b"PRESERVE_DETAIL_CSS")
 
 
 if __name__ == "__main__":

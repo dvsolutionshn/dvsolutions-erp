@@ -1,7 +1,7 @@
 """Publica el detalle web de factura sobre una copia de la release activa.
 
 Linux/root. Conserva parches ajenos, datos, entorno y temporizador CRM.
-Respalda los cuatro archivos aprobados y restaura la version previa ante fallos.
+Respalda los archivos aprobados y restaura la version previa ante fallos.
 No ejecuta migraciones ni collectstatic global.
 """
 import argparse
@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import sys
@@ -109,9 +110,20 @@ def service_check(release, user, group):
         raise DeploymentError('No se pudo comprobar el origen de la interfaz.')
 
 
-def main(ref="HEAD"):
+def main(ref="HEAD", *, build_files=None, check_runtime=None, css_source=None,
+         release_prefix="factura-detalle", check_paths=None):
     if not hasattr(os, "geteuid") or os.geteuid() != 0:
         raise DeploymentError('Se necesita la sesion administrativa autorizada.')
+    build_files = build_overlay if build_files is None else build_files
+    check_runtime = service_check if check_runtime is None else check_runtime
+    css_file = CSS if css_source is None else css_source
+    if not re.fullmatch(r'[a-z][a-z0-9-]{0,63}', release_prefix):
+        raise DeploymentError('El nombre de la publicacion no es valido.')
+    if css_file.count('/static/') != 1:
+        raise DeploymentError('El archivo de estilos no tiene una ruta valida.')
+    asset_relative = css_file.split('/static/', 1)[1]
+    if Path(asset_relative).is_absolute() or '..' in Path(asset_relative).parts or '\\' in asset_relative:
+        raise DeploymentError('El archivo de estilos no tiene una ruta valida.')
     import pwd
     import grp
     COMMIT = resolve_ref(LIVE, ref)
@@ -123,31 +135,32 @@ def main(ref="HEAD"):
         pid = int(property_value('MainPID'))
         if not ENV_FILE.is_file() or pid <= 0 or process_cwd(pid) != active or not healthy():
             raise DeploymentError('El servicio activo no supera la comprobacion previa.')
-        files = build_overlay(active, LIVE, COMMIT)
+        files = build_files(active, LIVE, COMMIT)
         shared = (active / 'staticfiles').resolve(strict=True)
         if shared != (LIVE / 'staticfiles').resolve(strict=True):
             raise DeploymentError('Los estaticos no usan el directorio compartido esperado.')
-        asset = shared / 'facturacion/factura_detalle.css'
+        asset = shared / asset_relative
         if asset.is_symlink() or asset.parent.is_symlink() or not asset.parent.is_dir():
             raise DeploymentError('Destino estatico no permitido.')
-        if all((active / name).is_file() and (active / name).read_bytes() == data for name, data in files.items()) and asset.is_file() and asset.read_bytes() == files[CSS]:
+        if all((active / name).is_file() and (active / name).read_bytes() == data for name, data in files.items()) and asset.is_file() and asset.read_bytes() == files[css_file]:
             event('ALREADY_ACTIVE', commit=COMMIT, release=str(active))
             return
-        if asset.exists() and asset.read_bytes() != files[CSS]:
+        if asset.exists() and asset.read_bytes() != files[css_file]:
             raise DeploymentError('El CSS compartido tiene cambios no revisados.')
         baseline = code_snapshot(active)
         timer_before = state(TIMER)
         nginx_before = state('nginx')
         webhook_before = http_status('/integraciones/whatsapp/webhook/')
-        routes = ('/', '/acceso/', '/control/login/', '/amkt/dashboard/facturacion/1102/', '/rumi/dashboard/contabilidad/asientos/', *APP_ROUTES)
+        detail_paths = ('/amkt/dashboard/facturacion/1102/', '/rumi/dashboard/contabilidad/asientos/')
+        routes = ('/', '/acceso/', '/control/login/', *(detail_paths if check_paths is None else check_paths), *APP_ROUTES)
         routes_before = {path: http_status(path) for path in routes}
         if any(not 200 <= value < 400 for value in routes_before.values()):
             raise DeploymentError('Una ruta previa ya falla; no se cambio el servicio.')
         stamp = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-%f')
-        release = RELEASES / ('factura-detalle-' + stamp + '-' + COMMIT[:8])
-        backup = BACKUPS / ('factura-detalle-' + stamp + '-' + COMMIT[:8])
+        release = RELEASES / (release_prefix + '-' + stamp + '-' + COMMIT[:8])
+        backup = BACKUPS / (release_prefix + '-' + stamp + '-' + COMMIT[:8])
         chosen = choose_dropin(stamp)
-        dropin = chosen.with_name(chosen.name.replace('-app-search-', '-factura-detalle-'))
+        dropin = chosen.with_name(chosen.name.replace('-app-search-', '-' + release_prefix + '-'))
         if dropin.parent != DROPINS or dropin.parent.is_symlink():
             raise DeploymentError('Directorio de override no permitido.')
         if any(path.exists() or path.is_symlink() for path in (release, backup, dropin)):
@@ -170,22 +183,22 @@ def main(ref="HEAD"):
             atomic_write(target, data, info.st_uid if info else uid, info.st_gid if info else gid, (info.st_mode & 0o777) if info else 0o644)
         expected = {**baseline, **{name: digest(data) for name, data in files.items()}}
         if code_snapshot(release) != expected:
-            raise DeploymentError('La copia contiene cambios fuera de los cuatro archivos aprobados.')
-        service_check(release, user, group)
+            raise DeploymentError('La copia contiene cambios fuera de los archivos aprobados.')
+        check_runtime(release, user, group)
         event('DJANGO_OK', template_and_css_verified=True)
-        if Path(property_value('WorkingDirectory')) != active or int(property_value('MainPID')) != pid or process_cwd(pid) != active or code_snapshot(active) != baseline or build_overlay(active, LIVE, COMMIT) != files:
+        if Path(property_value('WorkingDirectory')) != active or int(property_value('MainPID')) != pid or process_cwd(pid) != active or code_snapshot(active) != baseline or build_files(active, LIVE, COMMIT) != files:
             raise DeploymentError('La version activa cambio antes de publicar.')
-        if asset.is_symlink() or asset.parent.is_symlink() or asset.parent.resolve() != shared / 'facturacion':
+        if asset.is_symlink() or asset.parent.is_symlink() or asset.parent.resolve() != shared / Path(asset_relative).parent:
             raise DeploymentError('El destino estatico cambio antes de publicar.')
         previous_asset = asset.read_bytes() if asset.is_file() else None
-        if previous_asset is not None and previous_asset != files[CSS]:
+        if previous_asset is not None and previous_asset != files[css_file]:
             raise DeploymentError('El CSS compartido cambio durante la preparacion.')
         if previous_asset is not None:
-            (backup / 'shared-factura_detalle.css').write_bytes(previous_asset)
+            (backup / ('shared-' + asset.name)).write_bytes(previous_asset)
         manifest = {
             'commit': COMMIT, 'previous_release': str(active), 'release': str(release),
             'dropin': str(dropin), 'changed_files': sorted(files),
-            'shared_static_files': ['facturacion/factura_detalle.css'],
+            'shared_static_files': [asset_relative],
             'migrations': False, 'global_collectstatic': False, 'nginx_restarted': False,
             'timer_before': timer_before, 'routes_before': routes_before,
         }
@@ -195,7 +208,7 @@ def main(ref="HEAD"):
         try:
             if asset.is_symlink() or asset.parent.is_symlink() or (asset.read_bytes() if asset.is_file() else None) != previous_asset:
                 raise DeploymentError('El CSS compartido cambio antes de la escritura.')
-            atomic_write(asset, files[CSS], uid, gid)
+            atomic_write(asset, files[css_file], uid, gid)
             asset_written = True
             event('ACTIVATING')
             activate(release, dropin, timer_before, webhook_before, commit=COMMIT)
@@ -203,8 +216,8 @@ def main(ref="HEAD"):
             routes_after = {path: http_status(path) for path in routes}
             if routes_after != routes_before or state('nginx') != nginx_before:
                 raise DeploymentError('Una comprobacion de navegacion cambio despues de activar.')
-            with urlopen('https://dvsolutionshn.com/static/facturacion/factura_detalle.css?v=20261211', timeout=20) as response:
-                if response.status != 200 or digest(response.read()) != digest(files[CSS]):
+            with urlopen('https://dvsolutionshn.com/static/' + asset_relative + '?v=20261211', timeout=20) as response:
+                if response.status != 200 or digest(response.read()) != digest(files[css_file]):
                     raise DeploymentError('El CSS publico no coincide con la version aprobada.')
             if code_snapshot(release) != expected or Path(property_value('WorkingDirectory')) != release:
                 raise DeploymentError('La version efectiva no coincide con la copia verificada.')
@@ -219,7 +232,7 @@ def main(ref="HEAD"):
                     run('Restaurar configuracion previa', ['systemctl', 'daemon-reload'])
                     run('Restaurar servicio previo', ['systemctl', 'restart', WEB])
             finally:
-                if asset_written and not asset.is_symlink() and asset.is_file() and asset.read_bytes() == files[CSS]:
+                if asset_written and not asset.is_symlink() and asset.is_file() and asset.read_bytes() == files[css_file]:
                     if previous_asset is None:
                         asset.unlink()
                     else:
