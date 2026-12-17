@@ -7,6 +7,7 @@ from decimal import Decimal
 from core.phone_prefixes import PHONE_PREFIX_CHOICES, apply_phone_prefix, normalize_phone_prefix
 from core.models import ConfiguracionAvanzadaEmpresa, ConfiguracionPowerBIEmpresa
 from .models import CAI, BodegaInventario, CategoriaProductoFarmaceutico, Cliente, ConfiguracionFacturacionEmpresa, EMPRESAS_PRECIO_FINAL_CON_IMPUESTO, ExistenciaLoteBodega, Factura, LoteInventario, PagoComisionProveedor, PagoCompra, PagoFactura, PerfilFarmaceuticoProducto, Producto, PromocionPuntoVenta, Proveedor, ReciboPago, RegistroCompraFiscal, TipoImpuesto
+from .models import empresa_permite_plantilla_ejecutiva
 from .lotes import LOT_DUPLICATE_MESSAGE, LOT_EXPIRY_REQUIRED_MESSAGE, parse_vencimiento_lote_rapido
 
 DATE_INPUT_FORMATS_LATAM = ["%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d"]
@@ -87,7 +88,7 @@ class ConfiguracionFacturacionEmpresaForm(forms.ModelForm):
                 for choice in self.fields["plantilla_factura_pdf"].choices
                 if choice[0] != "termica_80mm"
             ]
-        if not empresa or "amkt" not in f"{empresa.slug} {empresa.nombre}".lower():
+        if not empresa_permite_plantilla_ejecutiva(empresa):
             self.fields["plantilla_factura_pdf"].choices = [
                 choice
                 for choice in self.fields["plantilla_factura_pdf"].choices

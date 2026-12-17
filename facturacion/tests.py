@@ -349,7 +349,7 @@ class FacturacionTests(TestCase):
         opciones_medicas = dict(form_medico.fields["plantilla_factura_pdf"].choices)
         self.assertEqual(opciones_medicas["termica_80mm"], "Factura termica 80 mm")
 
-    def test_plantilla_ejecutiva_amkt_solo_aparece_en_amkt(self):
+    def test_plantilla_ejecutiva_solo_aparece_en_empresas_autorizadas(self):
         configuracion = ConfiguracionFacturacionEmpresa(empresa=self.empresa)
         form = ConfiguracionFacturacionEmpresaForm(instance=configuracion)
         opciones = dict(form.fields["plantilla_factura_pdf"].choices)
@@ -361,6 +361,35 @@ class FacturacionTests(TestCase):
         form_amkt = ConfiguracionFacturacionEmpresaForm(instance=configuracion)
         opciones_amkt = dict(form_amkt.fields["plantilla_factura_pdf"].choices)
         self.assertEqual(opciones_amkt["ejecutiva_amkt"], "Factura ejecutiva AMKT")
+
+        self.empresa.nombre = "Marcela Hilsaca"
+        self.empresa.slug = "marcela_hilsaca"
+        self.empresa.save(update_fields=["nombre", "slug"])
+        form_marcela = ConfiguracionFacturacionEmpresaForm(instance=configuracion)
+        self.assertIn("ejecutiva_amkt", dict(form_marcela.fields["plantilla_factura_pdf"].choices))
+
+    def test_marcela_hilsaca_genera_y_previsualiza_la_factura_ejecutiva(self):
+        self.empresa.nombre = "Marcela Hilsaca"
+        self.empresa.slug = "marcela_hilsaca"
+        self.empresa.save(update_fields=["nombre", "slug"])
+        ConfiguracionFacturacionEmpresa.objects.update_or_create(
+            empresa=self.empresa, defaults={"plantilla_factura_pdf": "ejecutiva_amkt"}
+        )
+        factura = self.crear_factura_con_linea()
+
+        for ruta in (
+            "descargar_factura_pdf",
+            "vista_previa_factura_pdf",
+            "descargar_factura_pdf_ejecutiva_amkt",
+            "vista_previa_factura_pdf_ejecutiva_amkt",
+        ):
+            with self.subTest(ruta=ruta):
+                response = self.client.get(reverse(ruta, args=[self.empresa.slug, factura.id]))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response["Content-Type"], "application/pdf")
+                texto = PdfReader(BytesIO(response.content)).pages[0].extract_text()
+                self.assertIn("Marcela Hilsaca", texto)
+                self.assertIn("AUTORIZACION FISCAL", texto)
 
     def test_demo_1_puede_usar_plantilla_termica_y_autoimpresion_pos(self):
         self.empresa.slug = "demo_1"

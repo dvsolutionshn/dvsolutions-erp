@@ -22,6 +22,13 @@ EMPRESAS_FACTURACION_SOLO_CONTADO = frozenset({
 })
 
 
+def empresa_permite_plantilla_ejecutiva(empresa):
+    if empresa is None:
+        return False
+    slug = (empresa.slug or "").strip().lower()
+    return slug == "marcela_hilsaca" or "amkt" in slug or "amkt" in (empresa.nombre or "").lower()
+
+
 def _monto_en_letras_con_centavos(total, moneda_codigo):
     total = Decimal(total or 0).quantize(DOS_DECIMALES)
     entero = int(total)

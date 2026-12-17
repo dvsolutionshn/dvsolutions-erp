@@ -53,6 +53,7 @@ from contabilidad.services import (
     registrar_reversion_documento,
 )
 from .models import CAI, BitacoraProductoEliminado, BodegaInventario, CategoriaProductoFarmaceutico, CierreCaja, ComprobanteEgresoCompra, CompraInventario, ConfiguracionFacturacionEmpresa, CorreccionNumeroFactura, Cotizacion, EMPRESAS_FACTURACION_SOLO_CONTADO, EMPRESAS_PRECIO_FINAL_CON_IMPUESTO, EntradaInventarioDocumento, ExistenciaLoteBodega, Factura, HistorialCostoRealProducto, InventarioProducto, LineaCompraInventario, LineaCotizacion, LineaEntradaInventario, LineaFactura, LineaNotaCredito, LoteInventario, MovimientoInventario, MovimientoLoteBodega, NotaCredito, PagoComisionProveedor, PagoCompra, PerfilFarmaceuticoProducto, Producto, ProductoPromocionPuntoVenta, PromocionPuntoVenta, Proveedor, ReciboPago, RegistroCompraFiscal, TipoImpuesto, Cliente, PagoFactura
+from .models import empresa_permite_plantilla_ejecutiva
 from .forms import AjusteInventarioForm, CAIForm, CategoriaProductoFarmaceuticoForm, ClienteForm, ConfiguracionFacturacionEmpresaForm, ConfiguracionPowerBIForm, CorreccionNumeroFacturaForm, DATE_INPUT_FORMATS_LATAM, EliminarProductoForm, EntradaInventarioForm, ImportarLibroComprasForm, PagoComisionProveedorForm, PagoCompraForm, ProductoForm, PromocionPuntoVentaForm, ProveedorForm, ReciboPagoForm, RegistroCompraFiscalForm, TipoImpuestoForm, configurar_campo_fecha
 from .importadores import importar_libro_compras_desde_excel
 from .forms import RegistrarLoteInventarioForm
@@ -451,7 +452,7 @@ def configuracion_facturacion(request, empresa_slug):
     )
     permite_plantilla_notas_extensas = _empresa_permite_plantilla_notas_extensas(empresa)
     permite_plantilla_independiente = _empresa_permite_plantilla_independiente(empresa)
-    permite_plantilla_amkt = _empresa_permite_plantilla_amkt(empresa)
+    permite_plantilla_amkt = empresa_permite_plantilla_ejecutiva(empresa)
     form = ConfiguracionFacturacionEmpresaForm(
         request.POST or None,
         instance=configuracion,
@@ -1451,16 +1452,11 @@ def _empresa_permite_plantilla_independiente(empresa):
     return bool(config.permite_plantilla_factura_independiente)
 
 
-def _empresa_permite_plantilla_amkt(empresa):
-    identificador = f"{empresa.slug or ''} {empresa.nombre or ''}".strip().lower()
-    return "amkt" in identificador
-
-
 def _resolver_plantilla_factura(configuracion, empresa, plantilla_forzada=None):
     plantilla_activa = plantilla_forzada or configuracion.plantilla_factura_pdf
     if plantilla_activa == "termica_80mm" and empresa.slug in {"hospital_mia", "medical_spa", "demo_1"}:
         return "facturacion/factura_pdf_termica_80mm.html"
-    if plantilla_activa == "ejecutiva_amkt" and _empresa_permite_plantilla_amkt(empresa):
+    if plantilla_activa == "ejecutiva_amkt" and empresa_permite_plantilla_ejecutiva(empresa):
         return "facturacion/factura_pdf_ejecutiva_amkt.html"
     if plantilla_activa == "independiente" and _empresa_permite_plantilla_independiente(empresa):
         return "facturacion/factura_pdf_independiente.html"
@@ -9922,7 +9918,7 @@ def ver_factura(request, empresa_slug, factura_id):
         "permite_gestion_fiscal_historica": config_avanzada.permite_gestion_fiscal_historica,
         "permite_plantilla_notas_extensas": _empresa_permite_plantilla_notas_extensas(empresa),
         "permite_plantilla_independiente": _empresa_permite_plantilla_independiente(empresa),
-        "permite_plantilla_amkt": _empresa_permite_plantilla_amkt(empresa),
+        "permite_plantilla_amkt": empresa_permite_plantilla_ejecutiva(empresa),
         "configuracion_facturacion": ConfiguracionFacturacionEmpresa.objects.get_or_create(empresa=empresa)[0],
         "historial_auditoria": historial_auditoria,
     }
@@ -10088,7 +10084,7 @@ def descargar_factura_pdf_alternativo(request, empresa_slug, factura_id):
 @login_required
 def descargar_factura_pdf_ejecutiva_amkt(request, empresa_slug, factura_id):
     empresa = get_object_or_404(Empresa, slug=empresa_slug)
-    if not _empresa_permite_plantilla_amkt(empresa):
+    if not empresa_permite_plantilla_ejecutiva(empresa):
         raise Http404("Esta plantilla no esta disponible para esta empresa.")
     factura = get_object_or_404(Factura, id=factura_id, empresa=empresa)
     return _render_factura_pdf_response(
@@ -10181,7 +10177,7 @@ def vista_previa_factura_pdf_alternativo(request, empresa_slug, factura_id):
 @xframe_options_sameorigin
 def vista_previa_factura_pdf_ejecutiva_amkt(request, empresa_slug, factura_id):
     empresa = get_object_or_404(Empresa, slug=empresa_slug)
-    if not _empresa_permite_plantilla_amkt(empresa):
+    if not empresa_permite_plantilla_ejecutiva(empresa):
         raise Http404("Esta plantilla no esta disponible para esta empresa.")
     factura = get_object_or_404(Factura, id=factura_id, empresa=empresa)
     return _render_factura_pdf_response(
