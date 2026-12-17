@@ -6,21 +6,24 @@ existing hook; network calls, messages and mail are forbidden in this suite.
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from html.parser import HTMLParser
 import re
-from types import SimpleNamespace
+from importlib.machinery import ModuleSpec
+from pathlib import Path
+import sys
+from types import ModuleType
 from urllib.parse import urlencode
 from unittest.mock import Mock, patch
 
 from django.conf import settings
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import connection
 from django.template import RequestContext, Template
-from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Empresa, EmpresaModulo, Modulo, RolSistema, Usuario, UsuarioEmpresaPermiso
-from .models import BorradorFormularioClinico, CitaClinica, HistoriaClinicaEspecialidad, Paciente, ProfesionalSalud, ServicioClinico
+from .models import BorradorFormularioClinico, CitaClinica, HistoriaClinicaEspecialidad, Paciente, ProfesionalSalud
 from .restricciones_citas import MENSAJE_NO_AGENDAR, validar_paciente_para_cita
 
 
@@ -29,65 +32,28 @@ class _ReminderMarkup(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.events, self.forms = [], []
         self.stack, self.max_depth = [], 0
+        self.template_depth = 0
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "template":
+            self.template_depth += 1
         if tag == "form":
-            self.forms.append({"attrs": attrs, "fields": []})
+            self.forms.append({"attrs": attrs, "fields": [], "controls": []})
             self.stack.append(len(self.forms) - 1)
             self.max_depth = max(self.max_depth, len(self.stack))
         current = self.stack[-1] if self.stack else None
         self.events.append((tag, attrs, current))
-        if current is not None and tag in {"input", "textarea", "select"} and attrs.get("name"):
+        if current is not None and not self.template_depth and tag in {"input", "textarea", "select"} and attrs.get("name"):
             self.forms[current]["fields"].append(attrs["name"])
+            self.forms[current]["controls"].append(attrs)
 
     def handle_endtag(self, tag):
+        if tag == "template":
+            self.template_depth -= 1
         if tag == "form" and self.stack:
             self.stack.pop()
-
-
-class SpecialtyReminderAdapterTests(SimpleTestCase):
-    def test_only_hospital_mia_checks_optional_existing_module_and_absence_is_explicit(self):
-        from .specialty_reminders import _adaptador_recordatorios_empresa
-
-        with patch("clinica.specialty_reminders.find_spec", return_value=None) as finder, patch("clinica.specialty_reminders.import_module") as importer:
-            self.assertIsNone(_adaptador_recordatorios_empresa(SimpleNamespace(slug="hospital_mia")))
-            finder.assert_called_once_with("clinica.programar_recordatorios_tratamiento")
-            finder.reset_mock()
-            for slug in ("medical_spa", "luque_aestetic", "serviciosmedicos"):
-                self.assertIsNone(_adaptador_recordatorios_empresa(SimpleNamespace(slug=slug)))
-            finder.assert_not_called(); importer.assert_not_called()
-
-    def test_present_but_broken_module_never_becomes_an_absent_adapter(self):
-        from .specialty_reminders import _AdaptadorNoDisponible, _adaptador_recordatorios_empresa
-
-        with patch("clinica.specialty_reminders.find_spec", return_value=object()), patch(
-            "clinica.specialty_reminders.import_module", side_effect=ImportError("PRIVATE-IMPORT-DETAIL-QA"),
-        ):
-            with self.assertRaises(_AdaptadorNoDisponible) as caught:
-                _adaptador_recordatorios_empresa(SimpleNamespace(slug="hospital_mia"))
-        self.assertNotIn("PRIVATE-IMPORT-DETAIL-QA", str(caught.exception))
-
-    def test_adapter_contract_and_company_are_verified_without_running_its_functions(self):
-        from .specialty_reminders import _AdaptadorNoDisponible, _adaptador_recordatorios_empresa
-
-        module = SimpleNamespace(EMPRESA_RECORDATORIOS_TRATAMIENTO="hospital_mia",
-            puede_programar_recordatorios_tratamiento=Mock(), contexto_recordatorios_tratamiento=Mock(),
-            programar_recordatorios_whatsapp=Mock())
-        with patch("clinica.specialty_reminders.find_spec", return_value=object()), patch(
-            "clinica.specialty_reminders.import_module", return_value=module,
-        ):
-            self.assertIs(_adaptador_recordatorios_empresa(SimpleNamespace(slug="hospital_mia")), module)
-            module.EMPRESA_RECORDATORIOS_TRATAMIENTO = "medical_spa"
-            with self.assertRaises(_AdaptadorNoDisponible):
-                _adaptador_recordatorios_empresa(SimpleNamespace(slug="hospital_mia"))
-            module.EMPRESA_RECORDATORIOS_TRATAMIENTO = "hospital_mia"
-            module.contexto_recordatorios_tratamiento = None
-            with self.assertRaises(_AdaptadorNoDisponible):
-                _adaptador_recordatorios_empresa(SimpleNamespace(slug="hospital_mia"))
-        module.programar_recordatorios_whatsapp.assert_not_called()
-        module.puede_programar_recordatorios_tratamiento.assert_not_called()
 
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", TIME_ZONE="America/Tegucigalpa")
@@ -156,8 +122,6 @@ class SpecialtyReminderTests(TestCase):
         clock = patch("django.utils.timezone.now", return_value=self.NOW)
         clock.start(); self.addCleanup(clock.stop)
         self.client.force_login(self.owner)
-        adapter = patch("clinica.specialty_reminders._adaptador_recordatorios_empresa", return_value=None)
-        self.adapter = adapter.start(); self.addCleanup(adapter.stop)
         sync = patch("clinica.views._sincronizar_agenda_desde_cita_clinica")
         self.sync = sync.start(); self.addCleanup(sync.stop)
         seed = patch("clinica.views.asegurar_profesionales_agenda_base")
@@ -171,8 +135,11 @@ class SpecialtyReminderTests(TestCase):
         return reverse(self.ROUTE, args=[empresa.slug, paciente.pk, tipo]) + ("?app=1" if app else "")
 
     def payload(self, **changes):
-        return {"tratamiento": "Control rápido QA", "fecha": "2027-01-20", "hora": "10:15",
-                "periodo": "AM", "profesional": str(self.profesional.pk), "nota": "Nota del recordatorio QA", **changes}
+        values = {"tratamiento": "Control rápido QA", "fecha": "2027-01-20", "hora": "10:15",
+                  "periodo": "AM", "profesional": str(self.profesional.pk), "nota": "Nota del recordatorio QA", **changes}
+        row_fields = {"tratamiento", "fecha", "hora", "periodo", "profesional", "nota"}
+        return {name + "[]" if name in row_fields else name: [value] if name in row_fields and not isinstance(value, list) else value
+                for name, value in values.items()}
 
     def direct(self, *, actor=None, empresa=None, paciente=None, tipo="capilar", method="get", data=None):
         from .specialty_reminders import recordatorios_especialidad
@@ -354,7 +321,7 @@ class SpecialtyReminderTests(TestCase):
                       {"accion": "guardar_capilar"}):
             response = self.client.post(self.url(), self.payload(**extra))
             self.assertEqual(response.status_code, 400)
-        raw = urlencode(self.payload()) + "&tratamiento=SECOND-QA"
+        raw = urlencode(self.payload(), doseq=True) + "&csrfmiddlewaretoken=FIRST-QA&csrfmiddlewaretoken=SECOND-QA"
         response = self.client.post(self.url(), raw, content_type="application/x-www-form-urlencoded")
         self.assertEqual(response.status_code, 400)
         for query in ("app=0", "app=1&app=1", "empresa=other", "tipo=enfermeria"):
@@ -457,173 +424,243 @@ class SpecialtyReminderTests(TestCase):
         self.sync.assert_called_once()
         self.assertEqual(self.clinical_snapshot(), before)
 
-    def queue_adapter(self, *, result=1):
-        service = ServicioClinico.objects.create(empresa=self.empresa, nombre="Control de cola QA",
-            categoria="control", activo=True, duracion_minutos=30)
-        adapter = SimpleNamespace(
-            puede_programar_recordatorios_tratamiento=Mock(return_value=True),
-            contexto_recordatorios_tratamiento=Mock(return_value={
-                "recordatorios_whatsapp": [],
-                "servicios_recordatorios": ServicioClinico.objects.filter(empresa=self.empresa, activo=True),
-            }),
-            programar_recordatorios_whatsapp=Mock(return_value=result),
-        )
-        self.adapter.return_value = adapter
-        return adapter, service
+    def test_calendar_picker_has_the_same_twenty_four_presets_and_intervals_as_patient_card(self):
+        original = _ReminderMarkup((Path(__file__).parent / "templates/clinica/paciente_detalle.html").read_text(encoding="utf-8-sig"))
 
-    def queue_payload(self, service, **changes):
-        return {"tratamiento": "Control de cola QA", "fecha": "2027-01-20", "fecha_recomendada": "2027-01-27",
-                "profesional": str(self.profesional.pk), "servicio": str(service.pk), "nota": "Nota de cola QA", **changes}
+        def presets(markup):
+            return {
+                attrs["data-treatment"]: (
+                    int(attrs.get("data-months") or 0),
+                    int(attrs.get("data-days") or 0) + int(attrs.get("data-weeks") or 0) * 7,
+                )
+                for tag, attrs, _ in markup.events if tag == "input" and "data-reminder-preset" in attrs
+            }
 
-    def test_existing_whatsapp_queue_opens_its_fields_and_does_not_mix_calendar_records(self):
-        adapter, _service = self.queue_adapter()
-        before = CitaClinica.objects.count()
-        response = self.client.get(self.url(app=True))
-        self.assertEqual(response.status_code, 200)
-        html = self.html(response)
-        markup = _ReminderMarkup(html)
-        names = {name for form in markup.forms for name in form["fields"]}
-        self.assertTrue({"fecha_recomendada", "servicio", "profesional"}.issubset(names))
-        self.assertFalse({"hora", "periodo"}.intersection(names))
-        self.assertNotIn("RECORDATORIO ANTERIOR QA", html)
-        self.assertEqual(CitaClinica.objects.count(), before)
-        adapter.contexto_recordatorios_tratamiento.assert_called()
-        adapter.programar_recordatorios_whatsapp.assert_not_called()
+        reference = presets(original)
+        self.assertEqual(len(reference), 24)
+        self.assertEqual(reference["Retoque de Botox"], (4, 0))
+        self.assertEqual(reference["Radiofrecuencia facial Exilis"], (0, 7))
+        self.assertEqual(reference["Paciente que no ha venido"], (7, 0))
+        for empresa, paciente in zip(self.empresas, self.pacientes):
+            for app in (False, True):
+                response = self.client.get(self.url(empresa=empresa, paciente=paciente, app=app))
+                self.assertEqual(response.status_code, 200)
+                html = self.html(response)
+                markup = _ReminderMarkup(html)
+                self.assertEqual(presets(markup), reference)
+                self.assertIn("Recordatorios de tratamiento al calendario", html)
+                self.assertEqual(len(markup.forms), 1)
+                self.assertEqual(markup.max_depth, 1)
+                self.assertNotIn('name="servicio"', html)
+                self.assertNotIn('name="fecha_recomendada"', html)
+                self.assertTrue({"tratamiento[]", "fecha[]", "hora[]", "periodo[]", "profesional[]", "nota[]"}
+                                .issubset(markup.forms[0]["fields"]))
         self.seed.assert_not_called(); self.sync.assert_not_called()
 
-    def test_existing_whatsapp_queue_is_called_with_current_user_and_same_company_patient(self):
-        adapter, service = self.queue_adapter()
+    def test_multiple_selected_treatments_create_distinct_calendar_reminders_in_every_company(self):
         before, count = self.clinical_snapshot(), CitaClinica.objects.count()
-        response = self.client.post(self.url(app=True), self.queue_payload(service))
-        self.assertEqual(response.status_code, 201)
-        self.assertIs(response.json()["ok"], True)
-        adapter.programar_recordatorios_whatsapp.assert_called_once()
-        call = adapter.programar_recordatorios_whatsapp.call_args.kwargs
-        self.assertEqual(call["usuario"].pk, self.owner.pk)
-        self.assertEqual(call["empresa"].pk, self.empresa.pk)
-        self.assertEqual(call["paciente_id"], self.paciente.pk)
-        datos = call["datos"]
-        values = datos.getlist if hasattr(datos, "getlist") else datos.__getitem__
-        for name, expected in (("tratamiento[]", "Control de cola QA"), ("fecha[]", "2027-01-20"),
-                               ("fecha_recomendada[]", "2027-01-27"), ("servicio[]", str(service.pk)),
-                               ("profesional[]", str(self.profesional.pk)), ("nota[]", "Nota de cola QA")):
-            self.assertEqual(values(name), [expected])
-        self.assertNotIn("hora[]", datos); self.assertNotIn("periodo[]", datos)
-        self.assertEqual(CitaClinica.objects.count(), count)
+        for index, (empresa, paciente, profesional) in enumerate(zip(self.empresas, self.pacientes, self.profesionales)):
+            response = self.client.post(self.url(empresa=empresa, paciente=paciente, app=bool(index % 2)), {
+                "tratamiento[]": ["Retoque de Botox", "Seguimiento de Alopecia"],
+                "fecha[]": ["2027-04-15", "2027-01-15"], "hora[]": ["09:00", "03:15"],
+                "periodo[]": ["AM", "PM"], "profesional[]": [str(profesional.pk), ""],
+                "nota[]": ["Calendario Botox QA", "Calendario Alopecia QA"],
+            })
+            self.assertEqual(response.status_code, 201)
+            self.assertIs(response.json()["ok"], True)
+            created = CitaClinica.objects.filter(empresa=empresa, paciente=paciente, observaciones__startswith="Calendario").order_by("pk")
+            self.assertEqual(list(created.values_list("tratamiento_recordatorio", flat=True)), ["Retoque de Botox", "Seguimiento de Alopecia"])
+            self.assertEqual(list(created.values_list("profesional_id", flat=True)), [profesional.pk, None])
+            for cita in created:
+                self.assertTrue(cita.es_recordatorio_tratamiento)
+                self.assertEqual(cita.agenda_color, "recordatorio")
+                self.assertEqual((cita.estado, cita.canal), ("confirmada", "recepcion"))
+        self.assertEqual(CitaClinica.objects.count(), count + 8)
+        self.assertEqual(self.sync.call_count, 8)
+        self.assertTrue(all(call.args[0]._restriccion_usuario.pk == self.owner.pk for call in self.sync.call_args_list))
         self.assertEqual(self.clinical_snapshot(), before)
-        self.sync.assert_not_called()
 
-    def test_queue_list_does_not_expose_foreign_rows_and_escapes_treatment_text(self):
-        adapter, service = self.queue_adapter()
-        own = SimpleNamespace(empresa_id=self.empresa.pk, paciente_id=self.paciente.pk, tipo="tratamiento",
-            programada_para=self.NOW + timedelta(days=5), fecha_recomendada=(self.NOW + timedelta(days=8)).date(),
-            tratamiento="<script>QUEUE-XSS-QA</script>", profesional_id=self.profesional.pk, profesional=self.profesional,
-            servicio_id=service.pk, servicio=service, estado="pendiente", get_estado_display=lambda: "Pendiente")
-        adapter.contexto_recordatorios_tratamiento.return_value["recordatorios_whatsapp"] = [
-            SimpleNamespace(empresa_id=self.empresas[1].pk, tratamiento="FOREIGN-QUEUE-QA"),
-            SimpleNamespace(empresa_id=self.empresa.pk, paciente_id=self.otro.pk, tratamiento="OTHER-PATIENT-QUEUE-QA"),
-            own,
+    def test_hospital_mia_uses_calendar_even_when_whatsapp_queue_is_installed_or_broken(self):
+        module_name = "clinica.programar_recordatorios_tratamiento"
+        installed = ModuleType(module_name)
+        installed.__spec__ = ModuleSpec(module_name, loader=None)
+        installed.EMPRESA_RECORDATORIOS_TRATAMIENTO = "hospital_mia"
+        installed.contexto_recordatorios_tratamiento = Mock(side_effect=RuntimeError("DO NOT READ WHATSAPP QUEUE QA"))
+        installed.programar_recordatorios_whatsapp = Mock(side_effect=RuntimeError("DO NOT SCHEDULE WHATSAPP QUEUE QA"))
+        installed.puede_programar_recordatorios_tratamiento = Mock(return_value=True)
+        before = CitaClinica.objects.count()
+        with patch.dict(sys.modules, {module_name: installed}):
+            response = self.client.get(self.url(app=True))
+            self.assertEqual(response.status_code, 200)
+            html = self.html(response)
+            self.assertIn("RECORDATORIO ANTERIOR QA", html)
+            self.assertIn('name="hora[]"', html)
+            self.assertNotIn("Fecha de envío del recordatorio", html)
+            response = self.client.post(self.url(app=True), self.payload())
+            self.assertEqual(response.status_code, 201)
+        installed.contexto_recordatorios_tratamiento.assert_not_called()
+        installed.programar_recordatorios_whatsapp.assert_not_called()
+        installed.puede_programar_recordatorios_tratamiento.assert_not_called()
+        self.assertEqual(CitaClinica.objects.count(), before + 1)
+        self.sync.assert_called_once()
+
+    def test_invalid_row_keeps_all_pending_rows_and_creates_none_until_corrected(self):
+        before, count = self.clinical_snapshot(), CitaClinica.objects.count()
+        payload = self.payload(tratamiento=["Retoque de Botox", "Seguimiento de Alopecia"],
+            fecha=["2027-04-15", "invalid-date"], hora=["09:00", "09:00"], periodo=["AM", "AM"],
+            profesional=[str(self.profesional.pk), ""], nota=["FIRST ROW KEPT QA", "SECOND ROW KEPT QA"])
+        response = self.client.post(self.url(), payload)
+        self.assertEqual(response.status_code, 400)
+        self.assertIs(response.json()["ok"], False)
+        html = self.html(response)
+        controls = _ReminderMarkup(html).forms[0]["controls"]
+        self.assertEqual([item["value"] for item in controls if item.get("name") == "tratamiento[]"],
+                         ["Retoque de Botox", "Seguimiento de Alopecia"])
+        self.assertIn("FIRST ROW KEPT QA", html)
+        self.assertIn("SECOND ROW KEPT QA", html)
+        self.assertEqual(CitaClinica.objects.count(), count)
+        self.sync.assert_not_called()
+        self.assertEqual(self.clinical_snapshot(), before)
+        payload["fecha[]"][1] = "2027-01-15"
+        response = self.client.post(self.url(), payload)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(CitaClinica.objects.count(), count + 2)
+        self.assertEqual(self.sync.call_count, 2)
+
+    def test_batch_shape_limits_scalar_fields_and_queue_only_fields_are_rejected(self):
+        before = CitaClinica.objects.count()
+        malformed = [
+            {},
+            {"tratamiento": "SCALAR MUST NOT SCHEDULE QA", "fecha": "2027-01-20", "hora": "09:00", "periodo": "AM"},
+            self.payload(tratamiento=["FIRST QA", "SECOND QA"]),
+            self.payload(profesional=[str(self.profesional.pk), ""]),
+            self.payload(nota=["FIRST QA", "SECOND QA"]),
+            self.payload(**{"servicio[]": ["123"]}),
+            self.payload(**{"fecha_recomendada[]": ["2027-01-27"]}),
+            {key: values * 41 for key, values in self.payload().items()},
         ]
-        response = self.client.get(self.url())
-        self.assertEqual(response.status_code, 200)
-        html = self.html(response)
-        self.assertIn("&lt;script&gt;QUEUE-XSS-QA&lt;/script&gt;", html)
-        self.assertNotIn("<script>QUEUE-XSS-QA</script>", html)
-        self.assertNotIn("FOREIGN-QUEUE-QA", html)
-        self.assertNotIn("OTHER-PATIENT-QUEUE-QA", html)
-        adapter.programar_recordatorios_whatsapp.assert_not_called()
-
-    def test_existing_queue_deduplication_is_honored_without_calendar_fallback(self):
-        adapter, service = self.queue_adapter(result=0)
-        count = CitaClinica.objects.count()
-        response = self.client.post(self.url(), self.queue_payload(service))
-        self.assertIn(response.status_code, (200, 201))
-        self.assertIs(response.json()["ok"], True)
-        self.assertEqual(CitaClinica.objects.count(), count)
-        adapter.programar_recordatorios_whatsapp.assert_called_once()
+        for data in malformed:
+            with self.subTest(fields=list(data)):
+                response = self.client.post(self.url(), data)
+                self.assertEqual(response.status_code, 400)
+                self.assertIs(response.json()["ok"], False)
+        self.assertEqual(CitaClinica.objects.count(), before)
         self.sync.assert_not_called()
 
-    def test_saved_queue_record_keeps_success_contract_when_refreshing_fragment_fails(self):
-        adapter, service = self.queue_adapter()
+    def test_optional_professional_and_note_arrays_can_be_omitted(self):
+        data = self.payload()
+        del data["profesional[]"], data["nota[]"]
+        response = self.client.post(self.url(), data)
+        self.assertEqual(response.status_code, 201)
+        cita = CitaClinica.objects.latest("pk")
+        self.assertIsNone(cita.profesional_id)
+        self.assertEqual(cita.observaciones, "Seguimiento programado desde expediente clinico.")
+        self.sync.assert_called_once()
+
+    def test_unused_blank_manual_row_does_not_block_a_selected_treatment(self):
         count = CitaClinica.objects.count()
-        with patch("clinica.specialty_reminders._fragment", side_effect=RuntimeError("PRIVATE-QUEUE-RENDER-QA")):
-            response = self.client.post(self.url(), self.queue_payload(service))
+        response = self.client.post(self.url(), self.payload(tratamiento=["Retoque de Botox", ""],
+            fecha=["2027-04-15", ""], hora=["09:00", "09:00"], periodo=["AM", "AM"],
+            profesional=[str(self.profesional.pk), ""], nota=["SELECTED ROW QA", ""]))
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(CitaClinica.objects.count(), count + 1)
+        self.assertTrue(CitaClinica.objects.filter(tratamiento_recordatorio="Retoque de Botox", observaciones="SELECTED ROW QA").exists())
+        self.sync.assert_called_once()
+
+    def test_late_model_restriction_confirms_saved_rows_and_does_not_offer_them_for_resubmission(self):
+        original_save = CitaClinica.save
+        saved = []
+
+        def save_first_only(cita, *args, **kwargs):
+            if saved:
+                raise ValidationError(MENSAJE_NO_AGENDAR, code="paciente_no_agendar")
+            result = original_save(cita, *args, **kwargs)
+            saved.append(cita.pk)
+            return result
+
+        before, count = self.clinical_snapshot(), CitaClinica.objects.count()
+        data = self.payload(tratamiento=["SAVED FIRST ROW QA", "UNSAVED SECOND ROW QA"],
+            fecha=["2027-01-20", "2027-01-21"], hora=["09:00", "09:00"], periodo=["AM", "AM"],
+            profesional=[str(self.profesional.pk), ""], nota=["FIRST QA", "SECOND QA"])
+        with patch.object(CitaClinica, "save", new=save_first_only):
+            response = self.client.post(self.url(), data)
         self.assertEqual(response.status_code, 201)
         self.assertIs(response.json()["ok"], True)
+        self.assertEqual(CitaClinica.objects.count(), count + 1)
+        self.assertTrue(CitaClinica.objects.filter(tratamiento_recordatorio="SAVED FIRST ROW QA").exists())
+        self.assertFalse(CitaClinica.objects.filter(tratamiento_recordatorio="UNSAVED SECOND ROW QA").exists())
         html = self.html(response)
-        self.assertIn("data-specialty-reminder-content", html)
         self.assertIn("data-reminder-saved", html)
-        self.assertNotIn("PRIVATE-QUEUE-RENDER-QA", html)
-        adapter.programar_recordatorios_whatsapp.assert_called_once()
-        self.assertEqual(CitaClinica.objects.count(), count)
-        self.sync.assert_not_called()
+        markup = _ReminderMarkup(html)
+        for form in markup.forms:
+            self.assertNotIn("SAVED FIRST ROW QA", [item.get("value") for item in form["controls"] if item.get("name") == "tratamiento[]"])
+        self.sync.assert_called_once()
+        self.assertEqual(self.clinical_snapshot(), before)
 
-    def test_saved_queue_record_is_confirmed_even_when_reading_back_the_queue_fails(self):
-        adapter, service = self.queue_adapter()
-        context = adapter.contexto_recordatorios_tratamiento.return_value
-        adapter.contexto_recordatorios_tratamiento.side_effect = [context, RuntimeError("PRIVATE-QUEUE-REFRESH-QA")]
-        response = self.client.post(self.url(), self.queue_payload(service))
+    def test_professional_deactivation_after_validation_keeps_only_the_unsaved_row_for_retry(self):
+        from .treatment_reminders import programar_recordatorios_tratamiento as existing_engine
+
+        changed = False
+
+        def deactivate_once(**kwargs):
+            nonlocal changed
+            if not changed:
+                ProfesionalSalud.objects.filter(pk=self.profesional.pk).update(activo=False)
+                changed = True
+            return existing_engine(**kwargs)
+
+        count = CitaClinica.objects.count()
+        data = self.payload(tratamiento=["UNSAVED PROFESSIONAL ROW QA", "SAVED UNASSIGNED ROW QA"],
+            fecha=["2027-01-20", "2027-01-21"], hora=["09:00", "09:00"], periodo=["AM", "AM"],
+            profesional=[str(self.profesional.pk), ""], nota=["RETRY THIS QA", "DO NOT RETRY QA"])
+        with patch("clinica.specialty_reminders.programar_recordatorios_tratamiento", side_effect=deactivate_once):
+            response = self.client.post(self.url(), data)
         self.assertEqual(response.status_code, 201)
         self.assertIs(response.json()["ok"], True)
+        self.assertEqual(CitaClinica.objects.count(), count + 1)
+        self.assertFalse(CitaClinica.objects.filter(tratamiento_recordatorio="UNSAVED PROFESSIONAL ROW QA").exists())
+        self.assertTrue(CitaClinica.objects.filter(tratamiento_recordatorio="SAVED UNASSIGNED ROW QA").exists())
+        markup = _ReminderMarkup(self.html(response))
+        self.assertEqual(len(markup.forms), 1)
+        self.assertEqual([item.get("value") for item in markup.forms[0]["controls"] if item.get("name") == "tratamiento[]"],
+                         ["UNSAVED PROFESSIONAL ROW QA"])
+        self.sync.assert_called_once()
+
+    def test_actual_patient_restriction_between_rows_keeps_first_calendar_reminder_and_blocks_remaining(self):
+        def restrict_after_first_sync(cita):
+            self.assertTrue(cita.es_recordatorio_tratamiento)
+            Paciente.objects.filter(pk=self.paciente.pk, empresa=self.empresa).update(
+                no_agendar=True, motivo_no_agendar="RESTRICTED WHILE PROGRAMMING QA")
+
+        self.sync.side_effect = restrict_after_first_sync
+        before, count = self.clinical_snapshot(), CitaClinica.objects.count()
+        data = self.payload(tratamiento=["CONFIRMED BEFORE RESTRICTION QA", "BLOCKED SECOND QA", "UNPROCESSED THIRD QA"],
+            fecha=["2027-01-20", "2027-01-21", "2027-01-22"], hora=["09:00"] * 3, periodo=["AM"] * 3,
+            profesional=[str(self.profesional.pk)] * 3, nota=["KEEP SAVED QA", "DO NOT SAVE SECOND QA", "DO NOT SAVE THIRD QA"])
+        response = self.client.post(self.url(), data)
+        self.assertEqual(response.status_code, 201)
+        self.assertIs(response.json()["ok"], True)
+        self.assertEqual(CitaClinica.objects.count(), count + 1)
+        self.assertTrue(CitaClinica.objects.filter(tratamiento_recordatorio="CONFIRMED BEFORE RESTRICTION QA").exists())
+        self.assertFalse(CitaClinica.objects.filter(tratamiento_recordatorio__in=["BLOCKED SECOND QA", "UNPROCESSED THIRD QA"]).exists())
+        self.paciente.refresh_from_db()
+        self.assertTrue(self.paciente.no_agendar)
         html = self.html(response)
-        self.assertIn("data-specialty-reminder-content", html)
         self.assertIn("data-reminder-saved", html)
-        self.assertNotIn("PRIVATE-QUEUE-REFRESH-QA", html)
-        adapter.programar_recordatorios_whatsapp.assert_called_once()
-        self.sync.assert_not_called()
+        self.assertIn("1 recordatorio", html)
+        self.assertIn("Quedan 2 sin programar", html)
+        self.assertIn("NO AGENDAR", html)
+        self.assertNotIn("data-specialty-reminder-form", html)
+        self.sync.assert_called_once()
+        self.assertEqual(self.clinical_snapshot(), before)
 
-    def test_unavailable_existing_queue_context_does_not_fall_back_to_calendar(self):
-        adapter, service = self.queue_adapter()
-        adapter.contexto_recordatorios_tratamiento.side_effect = RuntimeError("PRIVATE-QUEUE-CONTEXT-QA")
-        count = CitaClinica.objects.count()
-        for method in ("get", "post"):
-            response = getattr(self.client, method)(self.url(), self.queue_payload(service) if method == "post" else {})
-            self.assertEqual(response.status_code, 503)
-            self.assertNotIn("PRIVATE-QUEUE-CONTEXT-QA", response.content.decode())
-        self.assertEqual(CitaClinica.objects.count(), count)
-        adapter.programar_recordatorios_whatsapp.assert_not_called()
-        self.sync.assert_not_called()
-
-    def test_existing_queue_errors_never_fall_back_to_calendar_or_expose_internal_details(self):
-        adapter, service = self.queue_adapter()
-        count = CitaClinica.objects.count()
-        for error, expected in ((ValidationError("Revise el recordatorio QA"), 400),
-                                (PermissionDenied("No autorizado QA"), 403),
-                                (RuntimeError("PRIVATE-QUEUE-ERROR-QA"), 503)):
-            adapter.programar_recordatorios_whatsapp.side_effect = error
-            response = self.client.post(self.url(), self.queue_payload(service))
-            self.assertEqual(response.status_code, expected)
-            self.assertIs(response.json()["ok"], False)
-            self.assertNotIn("PRIVATE-QUEUE-ERROR-QA", response.content.decode())
-            self.assertEqual(CitaClinica.objects.count(), count)
-        self.sync.assert_not_called()
-
-    def test_present_but_unavailable_queue_adapter_fails_closed(self):
-        from .specialty_reminders import _AdaptadorNoDisponible
-
-        self.adapter.side_effect = _AdaptadorNoDisponible()
-        count = CitaClinica.objects.count()
-        for method in ("get", "post"):
-            response = getattr(self.client, method)(self.url(), self.payload() if method == "post" else {})
-            self.assertEqual(response.status_code, 503)
-            self.assertIs(response.json()["ok"], False)
-        self.assertEqual(CitaClinica.objects.count(), count)
-        self.sync.assert_not_called()
-
-    def test_queue_requires_own_active_professional_service_and_recommendation_after_send_date(self):
-        adapter, service = self.queue_adapter()
-        foreign_service = ServicioClinico.objects.create(empresa=self.empresas[1], nombre="Servicio ajeno cola QA",
-            categoria="control", activo=True, duracion_minutos=30)
-        count = CitaClinica.objects.count()
-        for changes in ({"profesional": ""}, {"servicio": ""}, {"profesional": str(self.inactivo.pk)},
-                        {"profesional": str(self.profesionales[1].pk)}, {"servicio": str(foreign_service.pk)},
-                        {"fecha_recomendada": "2027-01-19"}, {"fecha": "2026-12-15"}):
-            response = self.client.post(self.url(), self.queue_payload(service, **changes))
-            self.assertEqual(response.status_code, 400)
-            self.assertIs(response.json()["ok"], False)
-        adapter.programar_recordatorios_whatsapp.assert_not_called()
-        self.assertEqual(CitaClinica.objects.count(), count)
-        self.sync.assert_not_called()
+    def test_calendar_list_treatment_and_form_values_are_escaped(self):
+        html_text = '<script>CALENDAR-XSS-QA</script>'
+        response = self.client.post(self.url(), self.payload(tratamiento=html_text))
+        self.assertEqual(response.status_code, 201)
+        html = self.html(response)
+        self.assertIn("&lt;script&gt;CALENDAR-XSS-QA&lt;/script&gt;", html)
+        self.assertNotIn(html_text, html)
 
     def test_button_tag_covers_eight_specialties_and_never_includes_a_reminder_form(self):
         template = Template("{% load specialty_reminders %}{% specialty_reminder_button empresa paciente tipo %}")

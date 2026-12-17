@@ -56,6 +56,169 @@
     }
   }
 
+  function suggestedDate(baseISO, interval = {}) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(baseISO || '');
+    if (!match) throw new RequestError('No se pudo leer la fecha de referencia. Actualice los recordatorios.');
+    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    if (date.toISOString().slice(0, 10) !== baseISO) throw new RequestError(GET_FAILED);
+    const months = Number(interval.months || 0), weeks = Number(interval.weeks || 0), days = Number(interval.days || 0);
+    if (![months, weeks, days].every(value => Number.isInteger(value) && value >= 0 && value <= 120)) throw new RequestError(GET_FAILED);
+    if (months) {
+      // Same month-end clamp as the existing patient reminder panel.
+      const day = date.getUTCDate();
+      date.setUTCMonth(date.getUTCMonth() + months);
+      if (date.getUTCDate() !== day) date.setUTCDate(0);
+    } else if (weeks || days) date.setUTCDate(date.getUTCDate() + (weeks ? weeks * 7 : days));
+    return date.toISOString().slice(0, 10);
+  }
+
+  function intervalLabel(preset) {
+    if (Number(preset.dataset.months)) return `${Number(preset.dataset.months)} mes(es)`;
+    if (Number(preset.dataset.weeks)) return `${Number(preset.dataset.weeks)} semana(s)`;
+    if (Number(preset.dataset.days)) return `${Number(preset.dataset.days)} día(s)`;
+    return 'fecha sugerida';
+  }
+
+  function wireCalendarForm(form, feedback = () => {}) {
+    if (!form || form.dataset.reminderWired) return;
+    const rows = form.querySelector('[data-reminder-rows]');
+    const template = form.querySelector('[data-reminder-row-template]');
+    if (!rows || !template) return;
+    form.dataset.reminderWired = 'true';
+    const presets = [...form.querySelectorAll('[data-reminder-preset]')];
+    const saveButton = form.querySelector('button[type="submit"]');
+    const count = form.querySelector('[data-reminder-selection-count]');
+    const review = form.querySelector('[data-review-reminders]');
+    const reviewCount = form.querySelector('[data-reminder-review-count]');
+    const rowList = () => [...rows.querySelectorAll('[data-reminder-row]')];
+    const control = (row, name) => [...(row?.querySelectorAll('input, select, textarea') || [])].find(field => field.name === name + '[]');
+    const emptyRow = row => !control(row, 'tratamiento')?.value.trim() && !control(row, 'fecha')?.value;
+    const maxRows = Number(form.dataset.reminderMaxRows || 40);
+
+    function renumber() {
+      rowList().forEach((row, index) => {
+        const title = row.querySelector('[data-reminder-row-title]');
+        if (title) title.textContent = `Seguimiento ${index + 1}`;
+        row.querySelector('[data-remove-reminder]')?.setAttribute('aria-label', `Quitar seguimiento ${index + 1}`);
+        row.querySelectorAll('input, select, textarea').forEach(field => {
+          if (!field.name) return;
+          const id = `specialty-reminder-row-${index}-${field.name.replace(/\[\]$/, '')}`;
+          field.id = id;
+          const group = field.closest('.specialty-reminder-field');
+          group?.querySelector('label')?.setAttribute('for', id);
+          const described = [];
+          const help = group?.querySelector('small');
+          if (help) { help.id = id + '_helptext'; described.push(help.id); }
+          group?.querySelectorAll('.specialty-reminder-field-error').forEach((error, errorIndex) => {
+            error.id = id + '_error_' + errorIndex; described.push(error.id);
+          });
+          if (described.length) field.setAttribute('aria-describedby', described.join(' '));
+          else field.removeAttribute('aria-describedby');
+        });
+      });
+    }
+
+    function syncPresets() {
+      const active = rowList();
+      presets.forEach(preset => { preset.checked = active.some(row => row.dataset.presetKey === preset.dataset.presetKey); });
+    }
+
+    function inferPresets() {
+      const occupied = new Set();
+      rowList().forEach(row => {
+        const treatment = control(row, 'tratamiento')?.value.trim();
+        const preset = presets.find(item => item.dataset.treatment === treatment && !occupied.has(item.dataset.presetKey));
+        if (preset) { row.dataset.presetKey = preset.dataset.presetKey; occupied.add(preset.dataset.presetKey); }
+        else delete row.dataset.presetKey;
+      });
+      syncPresets();
+    }
+
+    function update() {
+      const active = rowList();
+      const prepared = active.filter(row => control(row, 'tratamiento')?.value.trim());
+      if (saveButton) saveButton.disabled = !prepared.some(row => control(row, 'fecha')?.value && control(row, 'hora')?.value && control(row, 'periodo')?.value);
+      if (review) review.disabled = prepared.length === 0;
+      if (reviewCount) reviewCount.textContent = String(prepared.length);
+      if (count) count.textContent = prepared.length ? `${prepared.length} seguimiento${prepared.length === 1 ? '' : 's'} preparado${prepared.length === 1 ? '' : 's'}` : 'Seleccione un tratamiento o agregue un seguimiento';
+      syncPresets();
+    }
+
+    function resetRow(row) {
+      delete row.dataset.presetKey;
+      row.querySelectorAll('input, textarea').forEach(field => { field.value = ''; field.removeAttribute('aria-invalid'); });
+      row.querySelectorAll('select').forEach(field => { field.selectedIndex = 0; field.removeAttribute('aria-invalid'); });
+      const hour = control(row, 'hora'), period = control(row, 'periodo');
+      if (hour) hour.value = '09:00';
+      if (period) period.value = 'AM';
+      row.querySelectorAll('.specialty-reminder-field-error, .specialty-reminder-feedback').forEach(error => error.remove());
+      row.querySelectorAll('.has-error').forEach(field => field.classList.remove('has-error'));
+    }
+
+    function addRow() {
+      if (rowList().length >= maxRows) { feedback(`Puede preparar hasta ${maxRows} seguimientos a la vez.`); return null; }
+      const row = template.content.firstElementChild?.cloneNode(true);
+      if (!row) return null;
+      rows.append(row);
+      renumber();
+      return row;
+    }
+
+    form.addEventListener('click', event => {
+      if (event.target.closest('[data-review-reminders]')) {
+        event.preventDefault();
+        const first = rowList().find(row => control(row, 'tratamiento')?.value.trim());
+        if (first) { first.setAttribute('tabindex', '-1'); first.focus({ preventScroll: true }); first.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        return;
+      }
+      const add = event.target.closest('[data-add-reminder]');
+      if (add) {
+        event.preventDefault();
+        const row = rowList().length === 1 && emptyRow(rowList()[0]) && !control(rowList()[0], 'nota')?.value.trim() && !control(rowList()[0], 'profesional')?.value ? rowList()[0] : addRow();
+        control(row, 'tratamiento')?.focus();
+        update();
+        return;
+      }
+      const remove = event.target.closest('[data-remove-reminder]');
+      if (remove) {
+        event.preventDefault();
+        const row = remove.closest('[data-reminder-row]');
+        if (!row) return;
+        if (rowList().length === 1) resetRow(row); else row.remove();
+        renumber(); update();
+      }
+    });
+    form.addEventListener('change', event => {
+      const preset = event.target.closest('[data-reminder-preset]');
+      if (!preset) { inferPresets(); update(); return; }
+      const existing = rowList().find(row => row.dataset.presetKey === preset.dataset.presetKey);
+      if (!preset.checked) {
+        if (existing) { if (rowList().length === 1) resetRow(existing); else existing.remove(); }
+        renumber(); update();
+        return;
+      }
+      let date;
+      try { date = suggestedDate(form.dataset.reminderToday, preset.dataset); }
+      catch (error) { preset.checked = false; feedback(error.message); return; }
+      const row = existing || rowList().find(candidate => candidate.dataset.presetKey === undefined && emptyRow(candidate)) || addRow();
+      if (!row) { preset.checked = false; return; }
+      row.dataset.presetKey = preset.dataset.presetKey;
+      control(row, 'tratamiento').value = preset.dataset.treatment || '';
+      control(row, 'fecha').value = date;
+      const note = control(row, 'nota');
+      if (note && !note.value.trim()) note.value = `Retoque automatico sugerido a ${intervalLabel(preset)}.`;
+      renumber(); update();
+    });
+    form.addEventListener('input', event => {
+      // Native checkboxes emit input before change; leave the pending selection intact.
+      if (event.target.closest('[data-reminder-preset]')) return;
+      if (event.target.name === 'tratamiento[]') inferPresets();
+      update();
+    });
+    form._specialtyReminderRows = { rowList, addRow, resetRow, inferPresets, renumber, update, control };
+    renumber(); inferPresets(); update();
+  }
+
   function setNotice(text = '') {
     notice.textContent = text;
     notice.hidden = !text;
@@ -65,21 +228,34 @@
     return button.closest('form')?.querySelector('[name="csrfmiddlewaretoken"]')?.value || '';
   }
 
-  function snapshotForm() {
-    const form = body.querySelector(FORM);
-    if (!form) return [];
-    return [...form.elements].filter(control => control.name && !['hidden', 'submit', 'button', 'reset', 'file'].includes(control.type))
-      .map(control => ({ name: control.name, value: control.value, checked: control.checked }));
-  }
-
-  function restoreSnapshot(snapshot) {
-    const form = body.querySelector(FORM);
-    if (!form) return;
-    snapshot.forEach(saved => [...form.elements].filter(control => control.name === saved.name).forEach(control => {
-      if (control.type === 'checkbox' || control.type === 'radio') control.checked = saved.checked;
-      else control.value = saved.value;
+  function snapshotCalendarForm(form) {
+    if (!form) return null;
+    return [...form.querySelectorAll('[data-reminder-rows] [data-reminder-row]')].map(row => ({
+      presetKey: row.dataset.presetKey,
+      fields: [...row.querySelectorAll('input, select, textarea')].filter(control => control.name)
+        .map(control => ({ name: control.name, value: control.value })),
     }));
   }
+
+  function restoreCalendarForm(form, snapshot) {
+    const api = form?._specialtyReminderRows;
+    if (!api || !snapshot?.length) return;
+    while (api.rowList().length < snapshot.length) { if (!api.addRow()) break; }
+    while (api.rowList().length > snapshot.length) api.rowList().at(-1).remove();
+    snapshot.forEach((saved, index) => {
+      const row = api.rowList()[index];
+      if (!row) return;
+      saved.fields.forEach(field => {
+        const target = api.control(row, field.name.replace(/\[\]$/, ''));
+        if (target) target.value = field.value;
+      });
+      if (saved.presetKey !== undefined) row.dataset.presetKey = saved.presetKey;
+    });
+    api.renumber(); api.inferPresets(); api.update();
+  }
+
+  function snapshotForm() { return snapshotCalendarForm(body.querySelector(FORM)); }
+  function restoreSnapshot(snapshot) { restoreCalendarForm(body.querySelector(FORM), snapshot); }
 
   function controlsBusy(busy) {
     closeButton.disabled = busy;
@@ -95,6 +271,7 @@
   function render(payload) {
     // Only the authenticated same-origin endpoint's Django-escaped fragment is inserted.
     body.innerHTML = payload.html;
+    wireCalendarForm(body.querySelector(FORM), setNotice);
     lockUncertainSave();
   }
 
@@ -111,7 +288,7 @@
     dialog.setAttribute('aria-modal', 'true');
     dialog.setAttribute('aria-labelledby', 'specialtyRemindersDialogTitle');
     const head = doc.createElement('header'); head.className = 'specialty-reminder-dialog-head';
-    const title = doc.createElement('h2'); title.id = 'specialtyRemindersDialogTitle'; title.textContent = 'Recordatorios de tratamiento';
+    const title = doc.createElement('h2'); title.id = 'specialtyRemindersDialogTitle'; title.textContent = 'Recordatorios al calendario';
     closeButton = doc.createElement('button'); closeButton.type = 'button'; closeButton.className = 'specialty-reminder-close'; closeButton.textContent = '×'; closeButton.setAttribute('aria-label', 'Cerrar recordatorios'); closeButton.addEventListener('click', close);
     head.append(title, closeButton);
     notice = doc.createElement('div'); notice.className = 'specialty-reminder-notice'; notice.hidden = true; notice.setAttribute('role', 'alert');
@@ -187,7 +364,7 @@
     const oldLabel = saveButton?.textContent;
     posting = true; controlsBusy(true); setNotice('');
     disabled.forEach(([control]) => { control.disabled = true; });
-    if (saveButton) saveButton.textContent = 'Programando…';
+    if (saveButton) saveButton.textContent = 'Enviando al calendario…';
     const activeController = new root.AbortController();
     const timeout = root.setTimeout(() => activeController.abort(), 20000);
     try {
@@ -232,5 +409,5 @@
     });
   }
 
-  return { init, safeURL, requestJSON, RequestError };
+  return { init, safeURL, requestJSON, RequestError, suggestedDate, wireCalendarForm, snapshotCalendarForm, restoreCalendarForm };
 });

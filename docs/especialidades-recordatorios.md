@@ -1,7 +1,7 @@
 # Recordatorios desde las especialidades
 
 Debajo del campo editable «Diagnóstico» aparece «Abrir recordatorios». El botón
-abre una ventana compacta para consultar y programar recordatorios del paciente
+abre una ventana compacta para consultar y programar recordatorios de calendario del paciente
 actual. Funciona en web y app para las ocho especialidades con seguimiento
 médico; Enfermería mantiene su formulario actual.
 
@@ -12,15 +12,25 @@ clínica privada al recordatorio.
 
 ## Programación existente
 
-En Hospital Mía se utiliza el planificador de WhatsApp instalado, cuando está
-disponible: fecha de envío a las 9:00 a. m. de Honduras, fecha recomendada,
-profesional y servicio. Una integración instalada que falle no se sustituye por
-una cita de calendario. Las otras empresas reutilizan el motor de recordatorios
-de calendario, con fecha, hora y profesional opcional.
+La ventana muestra las mismas 24 casillas del panel «Recordatorios de tratamiento
+al calendario»: Botox, Fillers, Alopecia y los demás tratamientos, con sus plazos
+originales. Cada selección prepara una fila editable con tratamiento, fecha,
+hora, AM/PM, profesional opcional y nota opcional. Se pueden agregar o quitar
+filas antes de enviarlas. Los plazos sugieren una sola fecha; no crean recurrencias.
+
+Las cuatro empresas, incluyendo Hospital Mía, reutilizan el motor de calendario
+de `treatment_reminders.py`. Este acceso no usa la cola independiente de WhatsApp
+ni exige servicio, contacto de WhatsApp o fecha recomendada. Las integraciones
+anteriores de WhatsApp y cirugía se mantienen intactas.
 
 El profesional seleccionado corresponde a la próxima cita; no cambia el autor
 del formulario clínico. La programación conserva al usuario autenticado y las
-validaciones existentes, incluido NO AGENDAR. Los recordatorios existentes y el
+validaciones existentes, incluido NO AGENDAR. Se validan todas las filas antes
+de iniciar el guardado. Cada fila conserva la validación y los bloqueos del
+modelo; si el estado cambia mientras se guarda, se confirman las filas creadas y
+solo se ofrecen las pendientes. No se prolonga el bloqueo del paciente durante
+la sincronización, que conserva sus propios bloqueos de agenda.
+Los recordatorios existentes y el
 historial clínico permanecen intactos.
 
 ## Acceso y errores
