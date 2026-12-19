@@ -9,10 +9,22 @@ import 'clinical_form_models.dart';
 
 /// Non-PHI reminder only. No payload, patient identifier or credential.
 class ClinicalSaveWarning {
-  const ClinicalSaveWarning(this.intent, this.companySlug, this.resource);
+  const ClinicalSaveWarning(
+    this.intent,
+    this.companySlug,
+    this.resource, {
+    this.sourceScoped = false,
+  });
   final int intent;
   final String companySlug;
   final ClinicalFormResource resource;
+  final bool sourceScoped;
+}
+
+/// Confirmed document with administrative follow-up. Never an unknown save.
+class ClinicalAdministrativeReviewNotice {
+  const ClinicalAdministrativeReviewNotice(this.companySlug);
+  final String companySlug;
 }
 
 enum ClinicalSessionPhase { signedOut, signingIn, bootstrapping, ready }
@@ -36,6 +48,22 @@ class ClinicalSessionController extends ChangeNotifier {
   int sourceGeneration = 0;
   ClinicalFailure? sourceFailure;
   ClinicalSaveWarning? saveWarning;
+  ClinicalAdministrativeReviewNotice? administrativeReviewNotice;
+  ClinicalAdministrativeReviewNotice markAdministrativeReview() {
+    final notice = ClinicalAdministrativeReviewNotice(api.company!.slug);
+    administrativeReviewNotice = notice;
+    if (!_disposed) notifyListeners();
+    return notice;
+  }
+
+  void acknowledgeAdministrativeReview(
+    ClinicalAdministrativeReviewNotice notice,
+  ) {
+    if (!identical(administrativeReviewNotice, notice)) return;
+    administrativeReviewNotice = null;
+    if (!_disposed) notifyListeners();
+  }
+
   ClinicalSaveWarning? _pendingSave;
   int _nextSaveIntent = 0;
   Timer? _nativeFileTimer;
@@ -159,9 +187,18 @@ class ClinicalSessionController extends ChangeNotifier {
     unawaited(ClinicalFiles.clear(preserveExports: preserveExports));
   }
 
-  int beginNativeSave(ClinicalFormResource resource, {int? intent}) {
+  int beginNativeSave(
+    ClinicalFormResource resource, {
+    int? intent,
+    bool sourceScoped = false,
+  }) {
     final key = intent ?? ++_nextSaveIntent;
-    _pendingSave = ClinicalSaveWarning(key, api.company!.slug, resource);
+    _pendingSave = ClinicalSaveWarning(
+      key,
+      api.company!.slug,
+      resource,
+      sourceScoped: sourceScoped,
+    );
     return key;
   }
 
@@ -205,6 +242,7 @@ class ClinicalSessionController extends ChangeNotifier {
     String deviceName = 'App clínica nativa',
   }) async {
     if (busy) return;
+    administrativeReviewNotice = null;
     final attempt = ++generation;
     api.clearSession();
     suspended = false;
@@ -255,6 +293,7 @@ class ClinicalSessionController extends ChangeNotifier {
   }
 
   void invalidate(ClinicalFailure? error) {
+    administrativeReviewNotice = null;
     _cancelNativeFileInteraction();
     _interruptNativeSave();
     generation++;
@@ -271,10 +310,11 @@ class ClinicalSessionController extends ChangeNotifier {
 
   void invalidateSource(ClinicalFailure failure) {
     if ({
-      ClinicalFormResource.appointment,
-      ClinicalFormResource.appointmentAction,
-      ClinicalFormResource.linkedControlSession,
-    }.contains(_pendingSave?.resource)) {
+          ClinicalFormResource.appointment,
+          ClinicalFormResource.appointmentAction,
+          ClinicalFormResource.linkedControlSession,
+        }.contains(_pendingSave?.resource) ||
+        _pendingSave?.sourceScoped == true) {
       _interruptNativeSave();
     }
     sourceGeneration++;
@@ -330,6 +370,7 @@ class ClinicalSessionController extends ChangeNotifier {
 
   @override
   void dispose() {
+    administrativeReviewNotice = null;
     _cancelNativeFileInteraction();
     _interruptNativeSave();
     _disposed = true;

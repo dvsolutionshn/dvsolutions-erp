@@ -1825,6 +1825,51 @@ def paciente_detalle(request, empresa_slug, paciente_id):
     )
 
 
+def _guardar_historia_general_formulario(form, paciente, usuario, ip_cliente, *,
+        campos_fuera_del_formulario, general_original, requiere_registro_interno, finalizacion_original):
+    """Original internal completion; preserve answers not offered by its HTML."""
+    from .mobile_general_history import CAMPOS_HISTORIA_GENERAL_APP
+    form.cleaned_data.update(campos_fuera_del_formulario)
+    preconsulta = form.save(commit=False)
+    for nombre, valor in campos_fuera_del_formulario.items():
+        setattr(preconsulta, nombre, valor)
+    datos = form.datos_generales_limpios()
+    if isinstance(general_original, dict):
+        datos.setdefault("formulario_general", {}).update({
+            nombre: valor for nombre, valor in general_original.items()
+            if nombre not in CAMPOS_HISTORIA_GENERAL_APP
+        })
+    if requiere_registro_interno:
+        _token_raw, token_hash, token_preview = generar_token_preconsulta()
+        preconsulta.pk = None
+        preconsulta._state.adding = True
+        preconsulta.token_hash = token_hash
+        preconsulta.token_preview = token_preview
+        preconsulta.fecha_expiracion = timezone.now() + timezone.timedelta(days=30)
+        preconsulta.sin_datos_previos = False
+        preconsulta.creada_por = usuario
+        preconsulta.fecha_primera_apertura = None
+        preconsulta.fecha_ultima_actividad = None
+        preconsulta.fecha_ultimo_intento = None
+        preconsulta.cantidad_aperturas = 0
+        preconsulta.intentos_envio = 0
+        preconsulta.paso_maximo = 0
+        preconsulta.ultimo_resultado = "sin_intento"
+        datos["registro_interno"] = True
+    datos.pop("formulario_general_pendiente_doctor", None)
+    preconsulta.datos_generales = datos
+    preconsulta.estado = "completada"
+    if finalizacion_original is None:
+        preconsulta.fecha_completada = timezone.now()
+        preconsulta.ip_completada = ip_cliente
+    else:
+        preconsulta.fecha_completada, preconsulta.ip_completada = finalizacion_original
+    preconsulta.creada_por = preconsulta.creada_por or usuario
+    preconsulta.save()
+    _actualizar_paciente_desde_preconsulta(paciente, form)
+    return preconsulta
+
+
 @login_required
 @transaction.atomic
 @clinical_workflow_view
@@ -1895,49 +1940,12 @@ def completar_historia_clinica_paciente(request, empresa_slug, paciente_id):
         # editan y debe actualizarse cuando se reciben esas respuestas.
         campos_fuera_del_formulario.pop("funciones_organicas", None)
     if request.method == "POST" and form.is_valid():
-        # Mantener también cleaned_data impide que la compatibilidad histórica
-        # archive como cambiado un texto que esta pantalla no llegó a editar.
-        form.cleaned_data.update(campos_fuera_del_formulario)
-        preconsulta = form.save(commit=False)
-        for nombre, valor in campos_fuera_del_formulario.items():
-            setattr(preconsulta, nombre, valor)
-        datos = form.datos_generales_limpios()
-        if isinstance(general_original, dict):
-            datos.setdefault("formulario_general", {}).update({
-                nombre: valor for nombre, valor in general_original.items()
-                if nombre not in CAMPOS_HISTORIA_GENERAL_APP
-            })
-        if requiere_registro_interno:
-            # Un enlace todavía pendiente puede estar abierto por el paciente.
-            # El registro profesional debe ser independiente: cerrarlo aquí
-            # hacía que el paciente recibiera éxito sin guardar sus respuestas.
-            _token_raw, token_hash, token_preview = generar_token_preconsulta()
-            preconsulta.pk = None
-            preconsulta._state.adding = True
-            preconsulta.token_hash = token_hash
-            preconsulta.token_preview = token_preview
-            preconsulta.fecha_expiracion = timezone.now() + timezone.timedelta(days=30)
-            preconsulta.sin_datos_previos = False
-            preconsulta.creada_por = request.user
-            preconsulta.fecha_primera_apertura = None
-            preconsulta.fecha_ultima_actividad = None
-            preconsulta.fecha_ultimo_intento = None
-            preconsulta.cantidad_aperturas = 0
-            preconsulta.intentos_envio = 0
-            preconsulta.paso_maximo = 0
-            preconsulta.ultimo_resultado = "sin_intento"
-            datos["registro_interno"] = True
-        datos.pop("formulario_general_pendiente_doctor", None)
-        preconsulta.datos_generales = datos
-        preconsulta.estado = "completada"
-        if finalizacion_original is None:
-            preconsulta.fecha_completada = timezone.now()
-            preconsulta.ip_completada = _ip_cliente(request)
-        else:
-            preconsulta.fecha_completada, preconsulta.ip_completada = finalizacion_original
-        preconsulta.creada_por = preconsulta.creada_por or request.user
-        preconsulta.save()
-        _actualizar_paciente_desde_preconsulta(paciente, form)
+        preconsulta = _guardar_historia_general_formulario(
+            form, paciente, request.user, _ip_cliente(request),
+            campos_fuera_del_formulario=campos_fuera_del_formulario,
+            general_original=general_original, requiere_registro_interno=requiere_registro_interno,
+            finalizacion_original=finalizacion_original,
+        )
         messages.success(request, "Historia clinica completada correctamente.")
         if modo_app:
             return volver_historia_general_app(request, empresa, paciente)
@@ -3294,6 +3302,69 @@ def plan_tratamiento_crear_app(request, empresa_slug, paciente_id):
     return render_plan_form_app(request, empresa, paciente, PlanTratamientoPacienteForm())
 
 
+@transaction.atomic
+def _guardar_antecedentes_adicionales(empresa, paciente, texto_nuevo, usuario, profesional):
+    """Original single record and append-only before/after audit save."""
+    antecedente = (AntecedenteAdicionalPaciente.objects.select_for_update()
+                   .filter(empresa=empresa, paciente=paciente).first())
+    texto_anterior = antecedente.contenido if antecedente else ""
+    cambiado = texto_nuevo != texto_anterior
+    if cambiado:
+        if antecedente is None:
+            antecedente = AntecedenteAdicionalPaciente.objects.create(
+                empresa=empresa, paciente=paciente, contenido=texto_nuevo,
+                profesional=profesional, actualizado_por=usuario,
+            )
+        else:
+            antecedente.contenido = texto_nuevo
+            antecedente.profesional = profesional
+            antecedente.actualizado_por = usuario
+            antecedente.save(update_fields=["contenido", "profesional", "actualizado_por", "fecha_actualizacion"])
+        AntecedenteAdicionalHistorial.objects.create(
+            antecedente=antecedente, empresa=empresa, paciente=paciente,
+            texto_anterior=texto_anterior, texto_nuevo=texto_nuevo,
+            profesional=profesional, usuario=usuario,
+        )
+    return antecedente, cambiado
+
+
+def _guardar_captura_historia_especial(form, empresa, paciente, usuario, profesional, *, tipo="evaluacion_integral"):
+    """Original specialized form projection and shared-plan save, no new rules."""
+    datos = form.datos_estructurados()
+    valores = {
+        "empresa": empresa, "paciente": paciente, "tipo": tipo, "profesional": profesional,
+        "fecha_atencion": form.cleaned_data["fecha_atencion"],
+        "historia_enfermedad_actual": form.cleaned_data.get("historia_enfermedad_actual", ""),
+        "plan_tratamiento": form.cleaned_data.get("plan_tratamiento", ""),
+        "datos_especialidad": datos, "estado": form.cleaned_data["estado"],
+        "creado_por": usuario, "actualizado_por": usuario,
+    }
+    if tipo == "tricopigmentacion":
+        valores.update({"evaluacion_clinica": form.cleaned_data.get("evaluacion", ""),
+            "procedimiento": form.cleaned_data.get("procedimiento", ""),
+            "indicaciones": form.cleaned_data.get("indicaciones", ""),
+            "observaciones": form.cleaned_data.get("observaciones", "")})
+    else:
+        examen_resumen = [f"{etiqueta}: {datos['examen_fisico'].get(codigo)}"
+            for codigo, etiqueta in EXAMEN_FISICO_CAMPOS if datos["examen_fisico"].get(codigo)]
+        funciones_resumen = []
+        for codigo, etiqueta in FUNCIONES_ORGANICAS_SISTEMAS:
+            funcion = datos["funciones_organicas"].get(codigo, {})
+            if funcion.get("estado"):
+                texto = f"{etiqueta}: {funcion['estado'].title()}"
+                if funcion.get("detalle"):
+                    texto += f" - {funcion['detalle']}"
+                funciones_resumen.append(texto)
+        valores.update({"signos_vitales": "\n".join(examen_resumen),
+            "examen_fisico": form.cleaned_data.get("examen_fisico", ""),
+            "evaluacion_clinica": "\n".join(funciones_resumen)})
+    historia = HistoriaClinicaEspecialidad(**valores)
+    from .specialty_plans import actualizar_plan_compartido
+    actualizar_plan_compartido(historia, nuevo=True)
+    historia.save()
+    return historia
+
+
 @login_required
 @clinical_workflow_view
 @transaction.atomic
@@ -3426,45 +3497,9 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
         )
         if antecedente_adicional_form.is_valid():
             texto_nuevo = antecedente_adicional_form.cleaned_data["contenido"]
-            cambio_guardado = False
-            with transaction.atomic():
-                antecedente_bloqueado = (
-                    AntecedenteAdicionalPaciente.objects.select_for_update()
-                    .filter(empresa=empresa, paciente=paciente)
-                    .first()
-                )
-                texto_anterior = antecedente_bloqueado.contenido if antecedente_bloqueado else ""
-                if texto_nuevo != texto_anterior:
-                    if antecedente_bloqueado is None:
-                        antecedente_bloqueado = AntecedenteAdicionalPaciente.objects.create(
-                            empresa=empresa,
-                            paciente=paciente,
-                            contenido=texto_nuevo,
-                            profesional=profesional_usuario,
-                            actualizado_por=request.user,
-                        )
-                    else:
-                        antecedente_bloqueado.contenido = texto_nuevo
-                        antecedente_bloqueado.profesional = profesional_usuario
-                        antecedente_bloqueado.actualizado_por = request.user
-                        antecedente_bloqueado.save(
-                            update_fields=[
-                                "contenido",
-                                "profesional",
-                                "actualizado_por",
-                                "fecha_actualizacion",
-                            ]
-                        )
-                    AntecedenteAdicionalHistorial.objects.create(
-                        antecedente=antecedente_bloqueado,
-                        empresa=empresa,
-                        paciente=paciente,
-                        texto_anterior=texto_anterior,
-                        texto_nuevo=texto_nuevo,
-                        profesional=profesional_usuario,
-                        usuario=request.user,
-                    )
-                    cambio_guardado = True
+            _antecedente, cambio_guardado = _guardar_antecedentes_adicionales(
+                empresa, paciente, texto_nuevo, request.user, profesional_usuario,
+            )
             if cambio_guardado:
                 messages.success(request, "Antecedentes adicionales actualizados correctamente.")
             else:
@@ -3554,39 +3589,9 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
             examen_form = evaluacion_form
             seccion_activa = "examen_fisico"
         if evaluacion_form.is_valid():
-            datos = evaluacion_form.datos_estructurados()
-            examen_resumen = [
-                f"{etiqueta}: {datos['examen_fisico'].get(codigo)}"
-                for codigo, etiqueta in EXAMEN_FISICO_CAMPOS
-                if datos["examen_fisico"].get(codigo)
-            ]
-            funciones_resumen = []
-            for codigo, etiqueta in FUNCIONES_ORGANICAS_SISTEMAS:
-                funcion = datos["funciones_organicas"].get(codigo, {})
-                if funcion.get("estado"):
-                    texto = f"{etiqueta}: {funcion['estado'].title()}"
-                    if funcion.get("detalle"):
-                        texto += f" - {funcion['detalle']}"
-                    funciones_resumen.append(texto)
-            historia = HistoriaClinicaEspecialidad(
-                empresa=empresa,
-                paciente=paciente,
-                tipo="evaluacion_integral",
-                profesional=profesional_usuario,
-                fecha_atencion=evaluacion_form.cleaned_data["fecha_atencion"],
-                historia_enfermedad_actual=evaluacion_form.cleaned_data.get("historia_enfermedad_actual", ""),
-                plan_tratamiento=evaluacion_form.cleaned_data.get("plan_tratamiento", ""),
-                signos_vitales="\n".join(examen_resumen),
-                examen_fisico=evaluacion_form.cleaned_data.get("examen_fisico", ""),
-                evaluacion_clinica="\n".join(funciones_resumen),
-                datos_especialidad=datos,
-                estado=evaluacion_form.cleaned_data["estado"],
-                creado_por=request.user,
-                actualizado_por=request.user,
+            historia = _guardar_captura_historia_especial(
+                evaluacion_form, empresa, paciente, request.user, profesional_usuario,
             )
-            from .specialty_plans import actualizar_plan_compartido
-            actualizar_plan_compartido(historia, nuevo=True)
-            historia.save()
             if seccion_formulario == "funciones_organicas":
                 mensaje = "Funciones orgánicas guardadas correctamente."
             elif seccion_formulario == "examen_fisico":
@@ -3613,26 +3618,10 @@ def historial_clinico_consolidado(request, empresa_slug, paciente_id):
             prefix="tricopigmentacion",
         )
         if tricopigmentacion_form.is_valid():
-            historia = HistoriaClinicaEspecialidad(
-                empresa=empresa,
-                paciente=paciente,
+            historia = _guardar_captura_historia_especial(
+                tricopigmentacion_form, empresa, paciente, request.user, profesional_usuario,
                 tipo="tricopigmentacion",
-                profesional=profesional_usuario,
-                fecha_atencion=tricopigmentacion_form.cleaned_data["fecha_atencion"],
-                historia_enfermedad_actual=tricopigmentacion_form.cleaned_data.get("historia_enfermedad_actual", ""),
-                plan_tratamiento=tricopigmentacion_form.cleaned_data.get("plan_tratamiento", ""),
-                evaluacion_clinica=tricopigmentacion_form.cleaned_data.get("evaluacion", ""),
-                procedimiento=tricopigmentacion_form.cleaned_data.get("procedimiento", ""),
-                indicaciones=tricopigmentacion_form.cleaned_data.get("indicaciones", ""),
-                observaciones=tricopigmentacion_form.cleaned_data.get("observaciones", ""),
-                datos_especialidad=tricopigmentacion_form.datos_estructurados(),
-                estado=tricopigmentacion_form.cleaned_data["estado"],
-                creado_por=request.user,
-                actualizado_por=request.user,
             )
-            from .specialty_plans import actualizar_plan_compartido
-            actualizar_plan_compartido(historia, nuevo=True)
-            historia.save()
             messages.success(request, "Control de tricopigmentación guardado correctamente.")
             if formulario_especial_app:
                 return volver_historia_especial_app(request, empresa, paciente, formulario_especial_app)
@@ -5767,6 +5756,17 @@ def editar_plantilla_receta(request, empresa_slug, plantilla_id):
     return _plantilla_receta_form_view(request, empresa, plantilla)
 
 
+def _validar_nombre_catalogo_agenda(empresa, valor, opcion_id=None):
+    """Original treatment-option normalization and duplicate checks."""
+    nombre = " ".join((valor or "").split())
+    if len(nombre) < 3 or len(nombre) > 180:
+        return nombre, "length"
+    opciones = OpcionServicioAgenda.objects.filter(empresa=empresa, categoria="tratamientos", nombre__iexact=nombre)
+    if opcion_id is not None:
+        opciones = opciones.exclude(id=opcion_id)
+    return nombre, "duplicate" if opciones.exists() else None
+
+
 @login_required
 def tratamientos(request, empresa_slug):
     from .mobile_agenda_catalog import (
@@ -5787,16 +5787,12 @@ def tratamientos(request, empresa_slug):
         if not puede_administrar_catalogo:
             messages.error(request, "Solo administradores de la empresa pueden administrar este catálogo.")
             return redirect("clinica_tratamientos", empresa_slug=empresa.slug)
-        nombre = " ".join((request.POST.get("nombre") or "").split())
-        if len(nombre) < 3 or len(nombre) > 180:
+        nombre, error_nombre = _validar_nombre_catalogo_agenda(empresa, request.POST.get("nombre"))
+        if error_nombre == "length":
             messages.error(request, "Escriba un nombre de tratamiento entre 3 y 180 caracteres.")
             if catalogo_app:
                 return render_catalogo_agenda_app(request, empresa, modo="crear", status=400)
-        elif OpcionServicioAgenda.objects.filter(
-            empresa=empresa,
-            categoria="tratamientos",
-            nombre__iexact=nombre,
-        ).exists():
+        elif error_nombre == "duplicate":
             messages.warning(request, "Ese tratamiento ya existe en el catálogo de citas.")
             if catalogo_app:
                 return render_catalogo_agenda_app(request, empresa, modo="crear", status=400)
@@ -5848,16 +5844,12 @@ def editar_opcion_tratamiento_agenda(request, empresa_slug, opcion_id):
         empresa=empresa,
         categoria="tratamientos",
     )
-    nombre = " ".join((request.POST.get("nombre") or "").split())
-    if len(nombre) < 3 or len(nombre) > 180:
+    nombre, error_nombre = _validar_nombre_catalogo_agenda(empresa, request.POST.get("nombre"), opcion.id)
+    if error_nombre == "length":
         messages.error(request, "Escriba un nombre de tratamiento entre 3 y 180 caracteres.")
         if catalogo_app:
             return render_catalogo_agenda_app(request, empresa, modo="editar", opcion=opcion, status=400)
-    elif OpcionServicioAgenda.objects.filter(
-        empresa=empresa,
-        categoria="tratamientos",
-        nombre__iexact=nombre,
-    ).exclude(id=opcion.id).exists():
+    elif error_nombre == "duplicate":
         messages.error(request, "Ya existe otro tratamiento con ese nombre.")
         if catalogo_app:
             return render_catalogo_agenda_app(request, empresa, modo="editar", opcion=opcion, status=400)
@@ -5939,6 +5931,14 @@ def _guardar_tratamiento_formulario(form, empresa):
     return tratamiento
 
 
+def _guardar_catalogo_configuracion_formulario(form, empresa):
+    """Original creation shared by clinical configuration transports."""
+    registro = form.save(commit=False)
+    registro.empresa = empresa
+    registro.save()
+    return registro
+
+
 @login_required
 def profesionales(request, empresa_slug):
     empresa = _empresa_desde_slug(empresa_slug)
@@ -5952,9 +5952,7 @@ def profesionales(request, empresa_slug):
         autorizar_configuracion_app(request, empresa, "profesionales", campos=ProfesionalSaludForm.base_fields)
     form = ProfesionalSaludForm(request.POST or None, empresa=empresa)
     if request.method == "POST" and form.is_valid():
-        profesional = form.save(commit=False)
-        profesional.empresa = empresa
-        profesional.save()
+        profesional = _guardar_catalogo_configuracion_formulario(form, empresa)
         messages.success(request, "Profesional guardado correctamente.")
         if modo_app:
             return volver_catalogo_app(empresa, "profesionales")
@@ -6038,9 +6036,7 @@ def servicios(request, empresa_slug):
         autorizar_configuracion_app(request, empresa, "servicios", campos=ServicioClinicoForm.base_fields)
     form = ServicioClinicoForm(request.POST or None, empresa=empresa)
     if request.method == "POST" and form.is_valid():
-        servicio = form.save(commit=False)
-        servicio.empresa = empresa
-        servicio.save()
+        servicio = _guardar_catalogo_configuracion_formulario(form, empresa)
         messages.success(request, "Servicio clinico guardado correctamente.")
         if modo_app:
             return volver_catalogo_app(empresa, "servicios")

@@ -3,6 +3,7 @@ enum ClinicalFormResource {
   registrationLink('patients', 'enlace de registro'),
   product('products', 'producto'),
   stockOperation('inventory', 'operación de inventario'),
+  workspace('workspace', 'gestión autorizada'),
   appointment('agenda', 'cita'),
   appointmentAction('agenda', 'acción de cita'),
   note('notes', 'nota clínica'),
@@ -17,6 +18,41 @@ enum ClinicalFormResource {
   const ClinicalFormResource(this.path, this.label);
   final String path;
   final String label;
+}
+
+class ClinicalWorkspaceScope {
+  const ClinicalWorkspaceScope({
+    required this.family,
+    required this.feature,
+    required this.action,
+    this.recordId,
+    this.patientId,
+  });
+  final String family, feature, action;
+  final String? recordId, patientId;
+  bool get sourceScoped =>
+      family == 'clinical' && {'availability', 'series'}.contains(feature);
+  Map<String, Object?> toJson() => {
+    'family': family,
+    'feature': feature,
+    'action': action,
+    'record_id': recordId == null ? null : int.parse(recordId!),
+    'patient_id': patientId == null ? null : int.parse(patientId!),
+  };
+}
+
+class ClinicalSavedResult {
+  const ClinicalSavedResult(
+    this.id, {
+    this.selected,
+    this.outcome = 'saved',
+    this.warnings = const [],
+  });
+  final String id;
+  final ClinicalRelationOption? selected;
+  final String outcome;
+  final List<String> warnings;
+  bool get requiresReview => outcome == 'saved_requires_review';
 }
 
 const clinicalNoteTypes = {
@@ -214,6 +250,10 @@ class ClinicalFormDefinition {
     this.title,
     this.helpText,
     this.stockScope,
+    this.workspaceScope,
+    this.purchase,
+    this.sourceName,
+    this.subjectName,
   });
   final ClinicalFormResource resource;
   final String? id;
@@ -233,8 +273,39 @@ class ClinicalFormDefinition {
   final ClinicalAppointmentActionScope? appointmentScope;
   final String? title, helpText;
   final ClinicalStockScope? stockScope;
+  final ClinicalWorkspaceScope? workspaceScope;
+  final ClinicalPurchaseForm? purchase;
+  final String? sourceName;
+  final String? subjectName;
   Iterable<ClinicalFormField> get fields =>
       sections.expand((section) => section.fields);
+}
+
+class ClinicalPurchaseForm {
+  const ClinicalPurchaseForm({
+    required this.lineFields,
+    required this.maxLines,
+    required this.canCreateSupplier,
+    required this.canCreateProduct,
+    this.title = 'Productos de la compra',
+    this.lines = const [],
+  });
+  final List<ClinicalFormField> lineFields;
+  final int maxLines;
+  final bool canCreateSupplier, canCreateProduct;
+  final String title;
+  final List<ClinicalPurchaseLine> lines;
+}
+
+class ClinicalPurchaseLine {
+  ClinicalPurchaseLine(this.localId, Map<String, Object?> values)
+    : values = Map.unmodifiable(values);
+  final int localId;
+  final Map<String, Object?> values;
+  Map<String, Object?> toJson() => values.map(
+    (key, value) =>
+        MapEntry(key, value is ClinicalRelationOption ? value.id : value ?? ''),
+  );
 }
 
 class ClinicalMedicationLine {

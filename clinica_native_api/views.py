@@ -40,6 +40,9 @@ registration_links = SimpleLazyObject(lambda: import_module("clinica_native_api.
 inventory_reads = SimpleLazyObject(lambda: import_module("clinica_native_api.inventory_reads"))
 product_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.product_writes"))
 stock_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.stock_writes"))
+operations = SimpleLazyObject(lambda: import_module("clinica_native_api.operations"))
+administration = SimpleLazyObject(lambda: import_module("clinica_native_api.administration"))
+clinical_workspace = SimpleLazyObject(lambda: import_module("clinica_native_api.clinical_workspace"))
 
 
 logger = logging.getLogger(__name__)
@@ -257,7 +260,7 @@ def bootstrap(request):
                          **treatments.permissions(request), **controls.permissions(request), **linked_controls.permissions(request),
                          **agenda_actions.permissions(request), **registration_links.permissions(request),
                          **inventory_reads.permissions(request), **product_writes.permissions(request),
-                         **stock_writes.permissions(request)},
+                         **stock_writes.permissions(request), **_workspace_permissions(request)},
     }
 
 
@@ -383,7 +386,15 @@ def _inventory_mode(request):
 @endpoint(("GET", "POST"))
 def products(request):
     if request.method == "POST":
-        return {"company": _company(request.empresa_erp), "data": product_writes.submit(request, _write_payload(request))}
+        result = product_writes.submit(request, _write_payload(request))
+        # Only the result of this authorized create, not a catalog lookup right.
+        # A replay may confirm an ID whose record was subsequently removed.
+        from facturacion.models import Producto
+        from django.utils.html import strip_tags
+        created = Producto.objects.filter(pk=result["id"], empresa=request.empresa_erp, eliminado=False).first()
+        if created is not None:
+            result = {**result, "selected": {"id": created.pk, "label": strip_tags(created.nombre)}}
+        return {"company": _company(request.empresa_erp), "data": result}
     filters = request.GET.getlist("filter")
     if len(filters) > 1 or (filters and filters[0] not in {"all", "low", "empty", "expiring"}):
         raise ValueError("Invalid stock filter")
@@ -459,6 +470,101 @@ def stock_operation_options(request, operation):
 def stock_operation_save(request, operation):
     return {"company": _company(request.empresa_erp),
             "data": stock_writes.submit(request, operation, _write_payload(request), product_id=_optional_inventory_id(request))}
+
+
+def _workspace_module(family, feature=None):
+    from .workspace_contract import FEATURES
+    if family not in FEATURES or (feature is not None and feature not in FEATURES[family]):
+        raise ValueError("Invalid workspace function")
+    return {"operations": operations, "administration": administration, "clinical": clinical_workspace}[family]
+
+
+def _workspace_permissions(request):
+    return {key: value for module in (operations, administration, clinical_workspace)
+            for key, value in module.permissions(request).items()}
+
+
+def _workspace_query(request, allowed):
+    if set(request.GET) - set(allowed) or any(len(request.GET.getlist(name)) != 1 for name in request.GET):
+        raise ValueError("Invalid workspace query")
+    return _optional_inventory_id(request, "patient_id")
+
+
+def _workspace_write_context(request, family, feature, *, options=False):
+    from .workspace_contract import scope
+    patient_id = _workspace_query(request, {"action", "record_id", "patient_id"}
+        | ({"field", "q", "page", "page_size"} if options else set()))
+    return scope(family, feature, request.GET.get("action", ""),
+                 _optional_inventory_id(request, "record_id"), patient_id)
+
+
+@endpoint("GET")
+def workspace_catalog(request):
+    _workspace_query(request, set())
+    modules = [entry for module in (operations, administration, clinical_workspace) for entry in module.catalog(request)]
+    return {"company": _company(request.empresa_erp), "data": {"modules": modules}}
+
+
+@endpoint(("GET", "POST"))
+def workspace_collection(request, family, feature):
+    module = _workspace_module(family, feature)
+    if request.method == "POST":
+        context = _workspace_write_context(request, family, feature)
+        return {"company": _company(request.empresa_erp), "data": module.submit(request, feature,
+            context["action"], _write_payload(request), record_id=context["record_id"], patient_id=context["patient_id"])}
+    patient_id = _workspace_query(request, {"q", "page", "page_size", "patient_id"})
+    if family != "clinical" and patient_id is not None:
+        raise ValueError("Unexpected patient context")
+    result = module.listing(request, feature, q=_query(request), patient_id=patient_id,
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET")
+def workspace_detail(request, family, feature, record_id):
+    patient_id = _workspace_query(request, {"patient_id"})
+    if family != "clinical" and patient_id is not None:
+        raise ValueError("Unexpected patient context")
+    result = _workspace_module(family, feature).detail(request, feature, record_id, patient_id=patient_id)
+    return {"company": _company(request.empresa_erp), "data": result}
+
+
+@endpoint("GET", writing=True)
+def workspace_form(request, family, feature):
+    context = _workspace_write_context(request, family, feature)
+    result = _workspace_module(family, feature).prepare(request, feature, context["action"],
+        record_id=context["record_id"], patient_id=context["patient_id"])
+    return {"company": _company(request.empresa_erp), "data": result}
+
+
+@endpoint("GET", writing=True)
+def workspace_options(request, family, feature):
+    context = _workspace_write_context(request, family, feature, options=True)
+    result = _workspace_module(family, feature).options(request, feature, context["action"],
+        request.GET.get("field", ""), record_id=context["record_id"], patient_id=context["patient_id"],
+        q=_query(request), page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint(("GET", "HEAD"), binary=True)
+def workspace_document(request, family, feature, record_id):
+    patient_id = _workspace_query(request, {"patient_id"})
+    if family != "clinical" and patient_id is not None:
+        raise ValueError("Unexpected patient context")
+    module = _workspace_module(family, feature)
+    if not hasattr(module, "document"):
+        raise Http404("No document")
+    response = module.document(request, feature, record_id, patient_id=patient_id)
+    # Original views may deny/redirect; never transport HTML or a web login as PDF.
+    if (not isinstance(response, HttpResponseBase) or response.status_code != 200
+            or response.get("Content-Type", "").split(";", 1)[0].lower() != "application/pdf"):
+        if isinstance(response, HttpResponseBase) and response.status_code in {401, 403, 404}:
+            raise PermissionDenied
+        raise APIError("service_unavailable", "No se pudo preparar el documento autorizado.", 503)
+    response["Content-Disposition"] = 'inline; filename="documento.pdf"'
+    if request.method == "HEAD":
+        response.content = b""
+    return response
 
 
 @endpoint("POST", writing=True)

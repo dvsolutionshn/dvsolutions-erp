@@ -39,6 +39,7 @@ class AgendaScreen extends StatefulWidget {
     this.initialQuery = '',
     this.initialPeriod = 'all',
     this.onCreateAppointment,
+    this.onAvailability,
     this.initialView = 'day',
     this.calendar,
     this.onViewChanged,
@@ -54,6 +55,7 @@ class AgendaScreen extends StatefulWidget {
   final String initialQuery;
   final String initialPeriod;
   final VoidCallback? onCreateAppointment;
+  final VoidCallback? onAvailability;
   final String initialView;
   final ClinicalAgendaCalendar? calendar;
   final ValueChanged<String>? onViewChanged;
@@ -270,6 +272,19 @@ class _AgendaScreenState extends State<AgendaScreen> {
                             : 'Nueva cita',
                       ),
                     ),
+                  if (widget.onAvailability != null) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      key: const Key('agenda-availability'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white70),
+                      ),
+                      onPressed: widget.onAvailability,
+                      icon: const Icon(Icons.event_busy_outlined),
+                      label: const Text('No disponible / bloqueos'),
+                    ),
+                  ],
                 ],
               ),
             ),

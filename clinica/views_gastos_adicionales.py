@@ -178,6 +178,29 @@ def productos_buscar(request, empresa_slug):
     return _resultados_paginados(productos.order_by("nombre", "empresa__nombre", "pk"), request, _producto_payload)
 
 
+def _guardar_gasto_formulario(form, lineas, empresa, usuario, gasto=None):
+    """Shared exact document save; no invoice conversion or external delivery."""
+    with transaction.atomic():
+        if gasto:
+            documento = GastoAdicional.objects.select_for_update().get(pk=gasto.pk, empresa=empresa)
+            if documento.factura_id:
+                raise ValidationError("El gasto ya fue convertido y se conserva como documento histórico.")
+        else:
+            documento = GastoAdicional(empresa=empresa, creado_por=usuario)
+        for campo in ("paciente", "fecha", "profesional", "tipo_cirugia", "observacion"):
+            setattr(documento, campo, form.cleaned_data[campo])
+        documento.profesional_nombre = "Dr. Luis González"
+        documento.tipo_cirugia_nombre = nombre_cirugia_gasto_adicional(documento.tipo_cirugia)
+        documento.actualizado_por = usuario
+        documento.save()
+        documento.lineas.all().delete()
+        for datos in lineas:
+            LineaGastoAdicional.objects.create(gasto=documento, descripcion=datos["producto"].nombre, **datos)
+        documento.calcular_totales()
+        documento.save()
+    return documento
+
+
 def _formulario(request, empresa, gasto=None):
     if gasto and gasto.factura_id:
         messages.warning(request, "Este gasto tiene una factura asociada y se conserva como documento histórico. Revise la factura vinculada.")
@@ -211,24 +234,7 @@ def _formulario(request, empresa, gasto=None):
             lineas = None
         if valido and lineas:
             try:
-                with transaction.atomic():
-                    if gasto:
-                        documento = GastoAdicional.objects.select_for_update().get(pk=gasto.pk, empresa=empresa)
-                        if documento.factura_id:
-                            raise ValidationError("El gasto ya fue convertido y se conserva como documento histórico.")
-                    else:
-                        documento = GastoAdicional(empresa=empresa, creado_por=request.user)
-                    for campo in ("paciente", "fecha", "profesional", "tipo_cirugia", "observacion"):
-                        setattr(documento, campo, form.cleaned_data[campo])
-                    documento.profesional_nombre = "Dr. Luis González"
-                    documento.tipo_cirugia_nombre = nombre_cirugia_gasto_adicional(documento.tipo_cirugia)
-                    documento.actualizado_por = request.user
-                    documento.save()
-                    documento.lineas.all().delete()
-                    for datos in lineas:
-                        LineaGastoAdicional.objects.create(gasto=documento, descripcion=datos["producto"].nombre, **datos)
-                    documento.calcular_totales()
-                    documento.save()
+                documento = _guardar_gasto_formulario(form, lineas, empresa, request.user, gasto)
             except ValidationError as exc:
                 form.add_error(None, exc)
             else:

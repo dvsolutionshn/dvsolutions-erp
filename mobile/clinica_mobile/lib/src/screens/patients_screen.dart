@@ -26,6 +26,7 @@ class PatientsScreen extends StatefulWidget {
     this.onOpenTherapies,
     this.onOpenCamera,
     this.onOpenPostSurgical,
+    this.onMoreClinical,
   });
   final ClinicSnapshot snapshot;
   final VoidCallback onBack;
@@ -39,6 +40,7 @@ class PatientsScreen extends StatefulWidget {
   final ValueChanged<PatientSummary>? onOpenRecord;
   final ValueChanged<PatientSummary>? onOpenRecipes, onOpenDocuments;
   final ValueChanged<PatientSummary>? onChoosePatient;
+  final ValueChanged<PatientSummary>? onMoreClinical;
   final bool Function(PatientSummary)? canChoosePatient;
   final ValueChanged<PatientSummary>? onOpenTreatments,
       onOpenPlans,
@@ -192,7 +194,8 @@ class _PatientsScreenState extends State<PatientsScreen> {
                             : Icons.lock_outline,
                       )
                     : !preview &&
-                          ((patient.canViewRecipes &&
+                          (widget.onMoreClinical != null ||
+                              (patient.canViewRecipes &&
                                   widget.onOpenRecipes != null) ||
                               (patient.canViewDocuments &&
                                   widget.onOpenDocuments != null) ||
@@ -228,9 +231,16 @@ class _PatientsScreenState extends State<PatientsScreen> {
                               widget.onOpenCamera?.call(patient);
                             case 'post':
                               widget.onOpenPostSurgical?.call(patient);
+                            case 'more':
+                              widget.onMoreClinical?.call(patient);
                           }
                         },
                         itemBuilder: (context) => [
+                          if (widget.onMoreClinical != null)
+                            const PopupMenuItem(
+                              value: 'more',
+                              child: Text('Más opciones clínicas'),
+                            ),
                           if (patient.canViewTreatments &&
                               widget.onOpenTreatments != null)
                             const PopupMenuItem(

@@ -5,6 +5,12 @@ from . import views
 
 app_name = "clinica_native_api"
 urlpatterns = [
+    path("workspace/", views.workspace_catalog, name="workspace_catalog"),
+    path("workspace/<slug:family>/<slug:feature>/form/", views.workspace_form, name="workspace_form"),
+    path("workspace/<slug:family>/<slug:feature>/options/", views.workspace_options, name="workspace_options"),
+    path("workspace/<slug:family>/<slug:feature>/<int:record_id>/document/", views.workspace_document, name="workspace_document"),
+    path("workspace/<slug:family>/<slug:feature>/<int:record_id>/", views.workspace_detail, name="workspace_detail"),
+    path("workspace/<slug:family>/<slug:feature>/", views.workspace_collection, name="workspace_collection"),
     path("auth/login/", views.login, name="login"),
     path("auth/logout/", views.logout, name="logout"),
     path("bootstrap/", views.bootstrap, name="bootstrap"),

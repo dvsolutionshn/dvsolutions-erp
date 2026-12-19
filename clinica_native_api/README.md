@@ -287,7 +287,46 @@ Esta publicación no cambia facturación ni sus operaciones, no despliega y no
 activa `CLINICA_NATIVE_API_ENABLED`/`CLINICA_NATIVE_WRITES_ENABLED`, ambas false por
 defecto. Tampoco completa los demás módulos pendientes de la app.
 
-## Antes de activar una conexión real
+## Espacios nativos de operación, configuración y clínica
+
+`workspace/` es un registro cerrado de adaptadores, no un visor web ni un CRUD
+genérico de modelos. Sus descriptores y capacidades separan consultar, crear,
+editar y configurar; un permiso de acción no concede el directorio. El scope del
+recibo liga familia, función, acción, registro y paciente con la empresa/sesión.
+
+Operación incorpora proveedores y registro de compras con los Forms/formset y
+guardados originales. La compra nueva conserva cabecera y líneas al abrir el
+alta auxiliar autorizada de proveedor/producto. Tras el alta obtiene un grant
+nuevo sólo si el esquema sigue idéntico, sin descartar valores ni reenviar POST.
+Los recibos se consultan/abren/comparten como PDF original: no se registran pagos
+ni se incorpora edición de recibos. Si el proceso original guarda una compra
+pero reporta un problema administrativo, el resultado y su replay conservan un
+enum de revisión pendiente, nunca un éxito incondicional ni texto financiero
+persistido en el recibo nativo.
+
+Configuración adapta profesionales, servicios, catálogo de agenda, usuarios y
+permisos por empresa, roles clínicos explicados de consulta, empresa, avanzado y
+comunicación. Crear cuentas/editar roles globales sigue fuera. Empresa mantiene
+su puerta exclusiva de superadministrador y sólo permite identidad/contacto:
+fiscales, licencia y módulos se conservan sin ejecutar la activación de perfil.
+Avanzado conserva los permisos originales de Django; no expone credenciales.
+
+Clínica agrega captura especializada de evaluación/tricopigmentación, antecedentes
+con antes/después, completar historia general, restricciones auditadas de nuevas
+citas y bloqueos de disponibilidad con las mismas guardas y confirmaciones.
+Completar una historia preserva respuestas no ofrecidas y no consume un enlace
+público que sigue pendiente. Las citas futuras no se cancelan automáticamente.
+Disponibilidad conserva su origen autorizado; no crea derechos sobre otra empresa.
+
+Gastos Adicionales reutiliza su documento interno, líneas, auditoría y PDF, sin
+conversión fiscal. Una configuración necesaria ausente se informa sin inicializar
+o reparar Facturación. Los archivos y datos históricos permanecen intactos.
+
+Los módulos adicionales aún separados se detallan en el estado nativo actual,
+no en los marcadores históricos `pending_native` del inventario inicial. Este
+bloque no instala una app, activa la API ni certifica un teléfono físico.
+
+## Revisión de activación
 
 Este commit no despliega el servicio. Deben revisarse el release realmente activo,
 su configuración y un rollback, sin reemplazar cambios ajenos por un checkout de

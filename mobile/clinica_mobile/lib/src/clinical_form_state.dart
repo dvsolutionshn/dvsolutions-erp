@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'dart:convert';
+
 import 'clinical_api.dart';
 import 'clinical_form_models.dart';
 import 'clinical_state.dart';
@@ -20,6 +22,7 @@ class ClinicalFormController extends ChangeNotifier {
     this.linkedScope,
     this.appointmentScope,
     this.stockScope,
+    this.workspaceScope,
   }) {
     _scope = session.generation;
     _sourceScope = session.sourceGeneration;
@@ -36,6 +39,8 @@ class ClinicalFormController extends ChangeNotifier {
   final ClinicalLinkedControlScope? linkedScope;
   final ClinicalAppointmentActionScope? appointmentScope;
   final ClinicalStockScope? stockScope;
+  final ClinicalWorkspaceScope? workspaceScope;
+  ClinicalRelationOption? savedSelection;
   late final int _scope;
   late final int _sourceScope;
   int _request = 0;
@@ -53,6 +58,8 @@ class ClinicalFormController extends ChangeNotifier {
   bool dirty = false;
   String? savedId;
   ClinicalLinkedControlSave? linkedSave;
+  ClinicalSavedResult? reviewResult;
+  ClinicalAdministrativeReviewNotice? _reviewNotice;
   Map<String, Object?>? _frozen;
   final _changedNames = <String>{};
   int? _saveIntent;
@@ -61,11 +68,12 @@ class ClinicalFormController extends ChangeNotifier {
       !_disposed &&
       session.ready &&
       session.generation == _scope &&
-      (!{
-            ClinicalFormResource.appointment,
-            ClinicalFormResource.appointmentAction,
-            ClinicalFormResource.linkedControlSession,
-          }.contains(resource) ||
+      (!({
+                ClinicalFormResource.appointment,
+                ClinicalFormResource.appointmentAction,
+                ClinicalFormResource.linkedControlSession,
+              }.contains(resource) ||
+              workspaceScope?.sourceScoped == true) ||
           session.sourceGeneration == _sourceScope);
   bool get editable =>
       current &&
@@ -76,6 +84,120 @@ class ClinicalFormController extends ChangeNotifier {
       !needsReload &&
       linkedSave == null &&
       savedId == null;
+
+  bool get newPurchase =>
+      resource == ClinicalFormResource.workspace &&
+      id == null &&
+      workspaceScope?.family == 'operations' &&
+      workspaceScope?.feature == 'purchases' &&
+      workspaceScope?.action == 'create';
+
+  void auxiliaryUnconfirmed() {
+    if (!current || !newPurchase || saving) return;
+    needsReload = true;
+    failure = const ClinicalFailure('workspace_auxiliary_unconfirmed');
+    notifyListeners();
+  }
+
+  String _rebaseShape(ClinicalFormDefinition form) {
+    Map<String, Object?> field(ClinicalFormField value) => {
+      'name': value.name,
+      'label': value.label,
+      'type': value.type,
+      'required': value.required,
+      'read_only': value.readOnly,
+      'max_length': value.maxLength,
+      'help': value.helpText,
+      'lookup': value.lookupField,
+      'choices': [
+        for (final choice in value.choices) [choice.value, choice.label],
+      ],
+      'enabled_if': value.enabledIf == null
+          ? null
+          : [value.enabledIf!.field, value.enabledIf!.value],
+    };
+    final confirmation = form.submitConfirmation, purchase = form.purchase;
+    return jsonEncode({
+      'scope': form.workspaceScope?.toJson(),
+      'id': form.id,
+      'sections': [
+        for (final section in form.sections)
+          {
+            'title': section.title,
+            'fields': [for (final value in section.fields) field(value)],
+          },
+      ],
+      'confirmation': confirmation == null
+          ? null
+          : [
+              confirmation.field,
+              confirmation.value,
+              confirmation.always,
+              confirmation.title,
+              confirmation.message,
+              confirmation.confirmLabel,
+            ],
+      'lines': purchase == null
+          ? null
+          : {
+              'max': purchase.maxLines,
+              'title': purchase.title,
+              'supplier': purchase.canCreateSupplier,
+              'product': purchase.canCreateProduct,
+              'fields': [for (final value in purchase.lineFields) field(value)],
+            },
+    });
+  }
+
+  /// A successful auxiliary insert changes the original purchase revision.
+  /// Renew only this NEW purchase intent, preserving the complete RAM draft.
+  Future<bool> rebaseNewPurchaseAfterAuxiliary() async {
+    if (!newPurchase ||
+        !editable ||
+        session.saveWarning != null ||
+        _frozen != null) {
+      if (newPurchase && current) auxiliaryUnconfirmed();
+      return false;
+    }
+    final prior = definition!, request = ++_request;
+    loading = true;
+    failure = null;
+    notifyListeners();
+    try {
+      final fresh = await session.api.formDefinition(
+        resource,
+        id: id,
+        workspaceScope: workspaceScope,
+      );
+      if (!current || request != _request) return false;
+      if (_rebaseShape(prior) != _rebaseShape(fresh)) {
+        loading = false;
+        needsReload = true;
+        failure = const ClinicalFailure('workspace_rebase_conflict');
+        notifyListeners();
+        return false;
+      }
+      definition = fresh;
+      loading = false;
+      _saveIntent = null;
+      // values (including stable line UIDs), validation feedback and dirtiness
+      // are deliberately not replaced with fresh defaults.
+      notifyListeners();
+      return true;
+    } catch (error) {
+      if (!current || request != _request) return false;
+      if (error is ClinicalFailure && error.endsSession) {
+        session.invalidate(error);
+        return false;
+      }
+      loading = false;
+      needsReload = true;
+      failure = const ClinicalFailure('workspace_rebase_required');
+      notifyListeners();
+      return false;
+    }
+  }
+
   bool get permitted {
     final caps = session.bootstrap?.capabilities;
     if (caps == null) return false;
@@ -83,6 +205,12 @@ class ClinicalFormController extends ChangeNotifier {
       ClinicalFormResource.patient =>
         id == null ? caps.patientCreate : caps.patientEdit,
       ClinicalFormResource.registrationLink => false,
+      ClinicalFormResource.workspace =>
+        workspaceScope != null &&
+            id == workspaceScope!.recordId &&
+            caps.allows(
+              'workspace_${workspaceScope!.family}_${workspaceScope!.feature}',
+            ),
       ClinicalFormResource.product =>
         id == null
             ? caps.allows('product_create')
@@ -138,7 +266,10 @@ class ClinicalFormController extends ChangeNotifier {
     definition = null;
     failure = null;
     savedId = null;
+    savedSelection = null;
     linkedSave = null;
+    reviewResult = null;
+    _reviewNotice = null;
     values.clear();
     _changedNames.clear();
     _frozen = null;
@@ -185,6 +316,7 @@ class ClinicalFormController extends ChangeNotifier {
         linkedScope: linkedScope,
         appointmentScope: appointmentScope,
         stockScope: stockScope,
+        workspaceScope: workspaceScope,
         date: resource == ClinicalFormResource.appointment && id == null
             ? clinicDate(session.selectedDate)
             : null,
@@ -198,6 +330,7 @@ class ClinicalFormController extends ChangeNotifier {
         values['medications'] = form.recipe!.medications;
         values['manuales'] = form.recipe!.manualIds;
       }
+      if (form.purchase != null) values['lines'] = form.purchase!.lines;
       loading = false;
       notifyListeners();
     } catch (error) {
@@ -228,6 +361,7 @@ class ClinicalFormController extends ChangeNotifier {
   }
 
   bool fieldEnabled(String name) {
+    if (name == 'lines' && definition?.purchase != null) return true;
     if (definition?.recipe != null &&
         {'medications', 'manuales'}.contains(name)) {
       return true;
@@ -260,6 +394,10 @@ class ClinicalFormController extends ChangeNotifier {
         key,
         value is ClinicalRelationOption
             ? value.id
+            : value is List<ClinicalPurchaseLine>
+            ? List.unmodifiable(
+                value.map((line) => Map.unmodifiable(line.toJson())),
+              )
             : value is List<ClinicalMedicationLine>
             ? List.unmodifiable(
                 value.map((line) => Map.unmodifiable(line.toJson())),
@@ -294,7 +432,11 @@ class ClinicalFormController extends ChangeNotifier {
     final form = definition!, request = ++_request;
     // A retry after an unknown network outcome uses this exact same intent/body.
     _frozen ??= _payload();
-    _saveIntent = session.beginNativeSave(resource, intent: _saveIntent);
+    _saveIntent = session.beginNativeSave(
+      resource,
+      intent: _saveIntent,
+      sourceScoped: workspaceScope?.sourceScoped == true,
+    );
     saving = true;
     failure = null;
     fieldErrors = const {};
@@ -304,9 +446,10 @@ class ClinicalFormController extends ChangeNotifier {
       final linkedResult = resource == ClinicalFormResource.linkedControlSession
           ? await session.api.saveLinkedControlForm(form, _frozen!)
           : null;
-      final result =
-          linkedResult?.id ??
-          await session.api.saveForm(form, _frozen!, files: uploads);
+      final genericResult = linkedResult == null
+          ? await session.api.saveFormResult(form, _frozen!, files: uploads)
+          : null;
+      final result = linkedResult?.id ?? genericResult!.id;
       if (!current || request != _request) return;
       session.finishNativeSave(_saveIntent!, confirmed: true);
       if (!current || request != _request) return;
@@ -341,13 +484,34 @@ class ClinicalFormController extends ChangeNotifier {
         return;
       }
       _discard();
+      if (genericResult?.requiresReview == true) {
+        reviewResult = genericResult;
+        saving = false;
+        ambiguous = false;
+        _reviewNotice = session.markAdministrativeReview();
+        notifyListeners();
+        return;
+      }
       savedId = result;
+      savedSelection = genericResult?.selected;
       saving = false;
       ambiguous = false;
       notifyListeners();
     } catch (error) {
       if (current && request == _request) _error(error);
     }
+  }
+
+  void acknowledgeReviewResult() {
+    final result = reviewResult;
+    if (!current || result == null || saving) return;
+    final notice = _reviewNotice;
+    if (notice != null) session.acknowledgeAdministrativeReview(notice);
+    reviewResult = null;
+    _reviewNotice = null;
+    savedId = result.id;
+    savedSelection = result.selected;
+    notifyListeners();
   }
 
   void _error(Object error) {
@@ -389,6 +553,7 @@ class ClinicalFormController extends ChangeNotifier {
           <String>{};
       names.addAll(definition?.uploads.map((item) => item.field) ?? const []);
       if (definition?.recipe != null) names.addAll({'medications', 'manuales'});
+      if (definition?.purchase != null) names.add('lines');
       fieldErrors = Map.unmodifiable(
         Map<String, List<String>>.fromEntries(
           safe.fieldErrors.entries.where((entry) => names.contains(entry.key)),

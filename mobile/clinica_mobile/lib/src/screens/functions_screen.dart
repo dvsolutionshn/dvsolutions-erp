@@ -176,6 +176,18 @@ class _FunctionsScreenState extends State<FunctionsScreen> {
 }
 
 const _connectedEntries = {
+  'proveedores',
+  'compras',
+  'recibos',
+  'configuracion',
+  'usuarios',
+  'empresa',
+  'catalogo_tratamientos',
+  'configuracion_avanzada',
+  'configuracion_crm',
+  'antecedentes',
+  'evaluaciones',
+  'gastos_adicionales',
   'catalogo_productos',
   'crear_producto',
   'entradas_lotes',

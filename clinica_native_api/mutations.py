@@ -25,7 +25,7 @@ KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
 ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit",
                      "history_note_create", "history_note_edit", "recipe_create", "document_create",
                      "treatment_create", "plan_create", "control_session_save", "control_slot_add", "linked_control_edit", "agenda_action",
-                     "registration_link_create", "product_create", "product_edit", "stock_operation"})
+                     "registration_link_create", "product_create", "product_edit", "stock_operation", "workspace_save"})
 LINKED_OUTCOMES = frozenset({"draft", "finalized", "draft_saved"})
 
 
@@ -61,6 +61,9 @@ def _store(row, data, native):
 def _scope(action, resource_id, scope=None):
     if action not in ACTIONS or (resource_id is not None and (isinstance(resource_id, bool) or not isinstance(resource_id, int) or resource_id <= 0)):
         raise APIError("invalid_request", "La operación no es válida.")
+    if action == "workspace_save":
+        from .workspace_contract import validate_scope
+        return validate_scope(scope, resource_id)
     if action == "registration_link_create":
         if resource_id is not None or scope is not None:
             raise APIError("invalid_request", "El enlace nuevo no admite un paciente o contexto externo.")
@@ -221,7 +224,14 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
         if "result_id" in grant:
             if not constant_time_compare(str(grant.get("payload_hash", "")), payload_hash):
                 raise APIError("submission_conflict", "Este intento ya fue utilizado. Consultá el registro antes de continuar.", 409)
-            return _linked_receipt(grant) if action == "linked_control_edit" else {"id": grant["result_id"], "saved": True}
+            if action == "linked_control_edit":
+                return _linked_receipt(grant)
+            result = {"id": grant["result_id"], "saved": True}
+            if action == "workspace_save" and "workspace_outcome" in grant:
+                if grant["workspace_outcome"] != "saved_requires_review":
+                    raise APIError("service_unavailable", "No se pudo confirmar el resultado guardado.", 503)
+                result["outcome"] = grant["workspace_outcome"]
+            return result
         if not constant_time_compare(str(revision(context)), supplied_revision):
             raise APIError("revision_conflict", "El registro cambió desde otra sesión. Volvé a abrirlo para no sobrescribir cambios.", 409)
         result_id = save(context, fields)
@@ -230,11 +240,20 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
             result_id = linked["id"]
             if result_id != resource_id:
                 raise APIError("service_unavailable", "No se pudo confirmar la sesión seleccionada.", 503)
+        workspace_review = None
+        if action == "workspace_save" and isinstance(result_id, dict):
+            if (set(result_id) != {"id", "outcome"} or not _positive_id(result_id.get("id"))
+                    or result_id.get("outcome") != "saved_requires_review"):
+                raise APIError("service_unavailable", "No se pudo confirmar el documento guardado.", 503)
+            workspace_review = {"id": result_id["id"], "saved": True, "outcome": "saved_requires_review"}
+            result_id = result_id["id"]
         if isinstance(result_id, bool) or not isinstance(result_id, int) or result_id <= 0:
             raise APIError("service_unavailable", "No se pudo confirmar el guardado.", 503)
         grant.update({"payload_hash": payload_hash, "result_id": result_id})
         if linked is not None:
             grant["result_outcome"] = linked["outcome"]
+        if workspace_review is not None:
+            grant["workspace_outcome"] = workspace_review["outcome"]
         data[SESSION_KEY] = grants
         _store(row, data, native)
-        return linked if linked is not None else {"id": result_id, "saved": True}
+        return linked if linked is not None else workspace_review if workspace_review is not None else {"id": result_id, "saved": True}

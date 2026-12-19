@@ -92,9 +92,14 @@ en un teléfono ni se distribuyó como sustituto de la app actual.
 
 ## Contratos y alcance pendiente
 
+- [Estado nativo por bloques](docs/native_status.json): separa lo implementado,
+  lo parcial y lo todavía pendiente. El catálogo conectado usa capacidades y
+  descriptores actuales del servidor, no los marcadores de la referencia offline.
+
 - [Inventario de paridad](docs/parity_inventory.json): familias y subflujos
-  identificados en el código de la PWA; todos siguen `pending_native`. Una
-  familia agrupa recorridos, no representa una pantalla nativa terminada.
+  identificados en el código de la PWA. Sus marcadores `pending_native` conservan
+  el estado de la auditoría inicial; no describen la disponibilidad actual del
+  cliente. Una familia agrupa recorridos y no certifica una pantalla terminada.
 - [Propuesta de API](docs/api_contract.json): siete contratos iniciales propuestos,
   conservada como documento histórico, no como contrato runtime actual.
 - [Contrato implementado](docs/api_v1_contract.json): acceso/consulta y formularios
@@ -283,6 +288,48 @@ No se modifican facturas, cobros ni pantallas web. La API y escrituras continúa
 apagadas por defecto, y los flags live del cliente siguen siendo una activación
 separada. Este bloque no despliega el servidor, no distribuye una aplicación de
 producción ni compila/firma iOS; Mac/Xcode y validación física siguen pendientes.
+
+## Operación, configuración y opciones clínicas — bloque 1
+
+El espacio nativo reutiliza el catálogo autorizado del servidor y las mismas
+tarjetas, colores y formularios para las cuatro empresas. No abre la web. Cada
+formulario queda ligado a familia, función, acción, registro y paciente; un
+botón visible no sustituye la autorización del backend.
+
+Proveedores permite consulta y altas/ediciones autorizadas. Compras conserva la
+cabecera y todas las líneas al abrir un alta auxiliar de proveedor o producto.
+Después de un alta confirmada se renueva la revisión de la compra **nueva** sin
+reemplazar el borrador: si los campos o permisos cambiaron, se bloquea el envío
+y se exige revisar/recargar expresamente. No se repiten POST automáticamente.
+Aplicar una compra requiere confirmación y conserva los efectos originales.
+Si el documento quedó guardado pero requiere revisión administrativa, se muestra
+ese resultado sin presentarlo como finalización completa ni repetir el guardado.
+Su aviso no sensible queda sólo en RAM y no reemplaza un aviso de resultado
+incierto. Recibos incorpora consulta, detalle y PDF original; su editor documental
+no forma parte de este bloque.
+
+Configuración conecta profesionales, servicios, catálogo de agenda, usuarios,
+roles explicados de consulta y las opciones autorizadas de empresa, avanzadas y
+comunicación. Las dos acciones de usuario separan asignar un rol existente y
+editar permisos locales; no crean cuentas ni alteran roles compartidos. Un
+guardado confirmado de usuarios vuelve a autorizar la sesión y descarta las
+vistas anteriores. Empresa mantiene su guarda de superadministrador: identidad y
+contacto autorizados no convierten licencia, módulos ni datos fiscales en campos
+editables. No se muestran credenciales ni se realizan envíos de prueba.
+
+«Más opciones clínicas» mantiene el paciente seleccionado para antecedentes,
+captura especializada de evaluación/tricopigmentación, historia general y
+restricciones de agenda. «No agendar» y «Habilitar citas» son acciones distintas,
+con motivos y confirmaciones originales. Disponibilidad/bloqueos se abre desde
+Agenda sin volver a hoy ni cambiar de vista. Sólo disponibilidad y series dependen
+del origen central; las secciones propias de la empresa no se limpian por una
+denegación exclusiva de ese origen. Gastos Adicionales conserva su función
+documental original, con líneas y PDF; no añade conversión a facturas.
+
+Preconsultas, series, fotografías de citas y los demás subflujos separados siguen
+pendientes de su siguiente bloque. Facturación y cobros no se amplían. Los
+flags de activación siguen apagados y no se certifica un teléfono físico ni una
+publicación de iOS por añadir estas pantallas.
 
 ## Despliegue
 

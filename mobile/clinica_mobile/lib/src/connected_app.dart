@@ -20,6 +20,10 @@ import 'screens/clinical_controls_screen.dart';
 import 'screens/clinical_registration_screen.dart';
 import 'screens/clinical_products_screen.dart';
 import 'screens/clinical_product_history_screen.dart';
+import 'clinical_workspace_models.dart';
+import 'clinical_record_state.dart';
+import 'screens/clinical_workspace_screen.dart';
+import 'clinical_administrative_review.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -162,6 +166,7 @@ class ClinicalReadShell extends StatefulWidget {
 class _ClinicalReadShellState extends State<ClinicalReadShell> {
   late final ClinicalReadController<PatientSummary> _patients;
   late final ClinicalReadController<AppointmentSummary> _agenda;
+  late final ClinicalScopedRead<List<ClinicalWorkspaceModule>> _workspace;
   ClinicSection _section = ClinicSection.home;
   late DateTime _date;
   late String _agendaView;
@@ -215,10 +220,19 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       sourceScoped: true,
     );
     _agenda.date = clinicDate(_date);
+    _workspace = ClinicalScopedRead(
+      _session,
+      () => _session.api.workspaceCatalog(),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_session.ready) return;
       if (_session.bootstrap!.capabilities.patientsList) _patients.refresh();
       if (_session.bootstrap!.capabilities.agendaRead) _agenda.refresh();
+      if (_session.bootstrap!.capabilities.authorizationFlags.entries.any(
+        (entry) => entry.key.startsWith('workspace_') && entry.value,
+      )) {
+        unawaited(_workspace.load());
+      }
     });
   }
 
@@ -226,6 +240,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
   void dispose() {
     _patients.dispose();
     _agenda.dispose();
+    _workspace.dispose();
     super.dispose();
   }
 
@@ -292,6 +307,12 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       load: () => _session.api.patientDetail(id),
       builder: (context, values) => _PatientDetails(
         values: values,
+        onMoreClinical: _patientModules.isEmpty
+            ? null
+            : () {
+                Navigator.pop(context);
+                unawaited(_patientWorkspace(id));
+              },
         onTreatments:
             values['can_view_treatments'] == true &&
                 _canWork(ClinicalPatientWorkArea.treatments)
@@ -395,6 +416,57 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                 unawaited(_edit(ClinicalFormResource.patient, id: id));
               }
             : null,
+      ),
+    );
+  }
+
+  List<ClinicalWorkspaceModule> get _patientModules =>
+      _workspace.data
+          ?.where(
+            (item) =>
+                item.kind == 'patient' &&
+                _session.bootstrap!.capabilities.allows(
+                  'workspace_${item.family}_${item.feature}',
+                ),
+          )
+          .toList() ??
+      const [];
+  Future<void> _patientWorkspace(String id) async {
+    if (!_session.ready || _patientModules.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => FractionallySizedBox(
+        heightFactor: .85,
+        child: ListView(
+          padding: const EdgeInsets.all(18),
+          children: [
+            const Text(
+              'Más opciones clínicas',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 12),
+            for (final module in _patientModules)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: ClinicCard(
+                  child: ListTile(
+                    title: Text(module.title),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => showClinicalWorkspace(
+                      context,
+                      session: _session,
+                      module: module,
+                      patientId: id,
+                      onSaved: () => unawaited(_workspace.load()),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -544,7 +616,8 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
         caps = _session.bootstrap!.capabilities;
     if (warning == null ||
         warning.companySlug != _session.bootstrap!.company.slug ||
-        warning.resource == ClinicalFormResource.registrationLink) {
+        warning.resource == ClinicalFormResource.registrationLink ||
+        warning.resource == ClinicalFormResource.workspace) {
       return null;
     }
     if ({
@@ -718,7 +791,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([_patients, _agenda]),
+    animation: Listenable.merge([_patients, _agenda, _workspace]),
     builder: (context, _) {
       final bootstrap = _session.bootstrap!;
       final capabilities = bootstrap.capabilities;
@@ -765,6 +838,9 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
         ClinicSection.patients when capabilities.patientsList => PatientsScreen(
           snapshot: snapshot,
           onBack: () => _open(ClinicSection.home),
+          onMoreClinical: _patientModules.isEmpty
+              ? null
+              : (patient) => unawaited(_patientWorkspace(patient.id)),
           readStatus: _status(_patients),
           initialQuery: _patients.query,
           onGenerateRegistrationLink:
@@ -854,6 +930,23 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
         ClinicSection.agenda when capabilities.agendaRead => AgendaScreen(
           snapshot: snapshot,
           onBack: () => _open(ClinicSection.home),
+          onAvailability:
+              capabilities.allows('workspace_clinical_availability') &&
+                  _workspace.data?.any(
+                        (module) => module.key == 'clinical/availability',
+                      ) ==
+                      true
+              ? () => unawaited(
+                  showClinicalWorkspace(
+                    context,
+                    session: _session,
+                    module: _workspace.data!.singleWhere(
+                      (module) => module.key == 'clinical/availability',
+                    ),
+                    onSaved: () => unawaited(_workspace.load()),
+                  ),
+                )
+              : null,
           onDateChanged: (value) {
             setState(() => _date = value);
             _session.selectedDate = value;
@@ -890,6 +983,35 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           connected: true,
           onBack: () => _open(ClinicSection.home),
           activeActions: {
+            for (final entry in const {
+              'proveedores': 'operations/suppliers',
+              'compras': 'operations/purchases',
+              'recibos': 'operations/receipts',
+              'configuracion': 'administration/clinical',
+              'usuarios': 'administration/users',
+              'empresa': 'administration/company',
+              'catalogo_tratamientos': 'administration/agenda_catalog',
+              'configuracion_avanzada': 'administration/advanced',
+              'configuracion_crm': 'administration/communication',
+              'antecedentes': 'clinical/antecedents',
+              'evaluaciones': 'clinical/evaluation',
+              'gastos_adicionales': 'clinical/expenses',
+            }.entries)
+              if (_workspace.data?.any((module) => module.key == entry.value) ==
+                      true &&
+                  capabilities.allows(
+                    'workspace_${entry.value.replaceAll('/', '_')}',
+                  ))
+                entry.key: () => unawaited(
+                  showClinicalWorkspace(
+                    context,
+                    session: _session,
+                    module: _workspace.data!.singleWhere(
+                      (module) => module.key == entry.value,
+                    ),
+                    onSaved: () => unawaited(_workspace.load()),
+                  ),
+                ),
             if (capabilities.allows('products_read'))
               'catalogo_productos': () => unawaited(
                 showClinicalProducts(
@@ -1002,6 +1124,29 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                 ClinicalSaveWarningBanner(
                   session: _session,
                   onReview: _reviewSaveWarning(),
+                ),
+              if (_session.administrativeReviewNotice != null)
+                ClinicalAdministrativeReviewBanner(
+                  session: _session,
+                  onReview:
+                      _workspace.data?.any(
+                                (module) =>
+                                    module.key == 'operations/purchases' &&
+                                    module.canRead,
+                              ) ==
+                              true &&
+                          capabilities.allows('workspace_operations_purchases')
+                      ? () => unawaited(
+                          showClinicalWorkspace(
+                            context,
+                            session: _session,
+                            module: _workspace.data!.singleWhere(
+                              (module) => module.key == 'operations/purchases',
+                            ),
+                            onSaved: () => unawaited(_workspace.load()),
+                          ),
+                        )
+                      : null,
                 ),
               Expanded(
                 child: KeyedSubtree(
@@ -1295,10 +1440,12 @@ class _PatientDetails extends StatelessWidget {
     this.onTherapies,
     this.onCamera,
     this.onPostSurgical,
+    this.onMoreClinical,
   });
   final Map<String, dynamic> values;
   final VoidCallback? onEdit;
   final VoidCallback? onRecord;
+  final VoidCallback? onMoreClinical;
   final VoidCallback? onRecipes, onDocuments;
   final VoidCallback? onTreatments,
       onPlans,
@@ -1363,6 +1510,7 @@ class _PatientDetails extends StatelessWidget {
           'Terapias': onTherapies,
           'Cámara hiperbárica': onCamera,
           'Seguimiento postquirúrgico': onPostSurgical,
+          'Más opciones clínicas': onMoreClinical,
         }.entries)
           if (entry.value != null)
             Padding(

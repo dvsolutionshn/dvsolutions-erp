@@ -1753,11 +1753,7 @@ def guardar_bloqueo_disponibilidad(request, empresa_slug):
                     "citas_afectadas": afectadas,
                 },
             )
-        registro = form.save(commit=False)
-        registro.empresa = empresa_agenda
-        if not registro.creado_por_id:
-            registro.creado_por = request.user
-        registro.save()
+        registro = _guardar_bloqueo_formulario(form, empresa_agenda, request.user)
         messages.success(
             request,
             "Bloqueo de disponibilidad actualizado." if bloqueo else "Horario marcado como No disponible.",
@@ -1785,6 +1781,16 @@ def guardar_bloqueo_disponibilidad(request, empresa_slug):
         },
         status=400,
     )
+
+
+def _guardar_bloqueo_formulario(form, empresa, usuario):
+    """Original availability save after permission/conflict confirmation."""
+    registro = form.save(commit=False)
+    registro.empresa = empresa
+    if not registro.creado_por_id:
+        registro.creado_por = usuario
+    registro.save()
+    return registro
 
 
 @login_required

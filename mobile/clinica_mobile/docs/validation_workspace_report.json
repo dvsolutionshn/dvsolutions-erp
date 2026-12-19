@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-19",
+  "block": "Native completions 1: operations, authorized administration and clinical workspace",
+  "base_commit": "b2b2e1ee05b09014c8f69a06acfe3166725a3e47",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "backend": {
+    "native_tests": {"passed": 497, "failed": 0, "skipped": 0},
+    "native_test_breakdown": {"previous": 432, "operations": 20, "additional_expenses": 12, "administration": 13, "clinical_workspace": 13, "workspace_boundary": 7},
+    "private_policy_http_cases": {"distinct_passed": 10, "operations_including_expenses": 4, "administration": 3, "clinical_workspace": 3},
+    "original_supplier_purchase_expense_regressions": {"passed": 10, "failed": 0},
+    "original_administrative_regressions": {"passed": 123, "preexisting_failed": 2},
+    "original_clinical_availability_regressions": {"passed": 149, "preexisting_failed": 5},
+    "preexisting_failure_proof": {
+      "checkout": "clean b2b2e1ee05b09014c8f69a06acfe3166725a3e47",
+      "reproduced_failures": 7,
+      "description": "The same seven assertions fail on the untouched parent: two existing administrative permissions/treatment assertions, three specialized-history prior-read assertions and two legacy antecedent JSON expectations. They were not hidden or repaired by changing out-of-scope web behavior."
+    },
+    "django_check": "no issues",
+    "model_migration_check": "No changes detected",
+    "data": "Synthetic SQLite in memory, fake transports, no operational records or credentials",
+    "private_device_policy": "Existing policy implementation remains outside this branch and unchanged; real-policy synthetic HTTP checks do not certify physical devices"
+  },
+  "flutter": {"tests_passed": 360, "tests_failed": 0, "previous_tests": 309, "new_wire_contract_cases": 31, "new_widget_cases": 19, "new_target_identity_case": 1, "analyzer": "No issues found", "notes": "The previous debounce test now awaits actual start/data signals instead of depending on a 10 ms timer margin; its privacy and latest-search assertions are unchanged."},
+  "responsive": {"status": "renderer exit 0; 2/2 rendering tests passed", "synthetic_renders": 424, "matrix": "53 scenes x 4 clinics x 320/390 logical pixels", "root_samples_reviewed": 4, "physical_devices": false},
+  "android_debug_build": {"status": "build apk --debug --no-pub exited 0", "bytes": 161498116, "sha256": "08bfc198b2b96d8f1f49efbf4e1fc2ed76a45ec902f0eb26d788086d5f338a62", "live": false, "distributed": false, "committed": false},
+  "preserved": [
+    "Original Django forms, models, permissions, validation, audit and company/source isolation",
+    "Existing web interface and original financial/fiscal behavior; only exact original save blocks are extracted into shared helpers",
+    "All previous native patient, agenda, clinical, document, treatment and inventory flows",
+    "Purchase header and every draft line across inline supplier/product creation and safe grant refresh",
+    "Durable saved-requires-review purchase receipts, explicit acknowledgment and no blind resubmission",
+    "Global ERP accounts, shared role definitions, modules, license, billing configuration and credentials"
+  ],
+  "not_performed": [
+    "Production deployment or controlled API/write activation",
+    "Real stock, patient, account or permission writes and real message sends",
+    "Physical iPhone or Android acceptance testing",
+    "Mac/Xcode iOS build, signing, App Store/TestFlight configuration or publication"
+  ],
+  "remaining_source_subblocks": [
+    "Preconsultation links and monitoring",
+    "Recurring appointment series and protected photos",
+    "Recipe-template and manual administration"
+  ],
+  "excluded": ["Invoice or accounting expansion", "Clinical note deletion", "New privileges or global account administration"],
+  "release_conclusion": "This report verifies a source block, not completion or production readiness of the entire native application. Default live/API/write gates remain disabled."
+}

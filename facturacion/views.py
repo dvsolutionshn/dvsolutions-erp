@@ -3670,6 +3670,14 @@ def ver_proveedor(request, empresa_slug, proveedor_id):
     })
 
 
+def _guardar_proveedor_formulario(form, empresa):
+    """Shared original supplier save; no catalog or accounting initialization."""
+    proveedor = form.save(commit=False)
+    proveedor.empresa = empresa
+    proveedor.save()
+    return proveedor
+
+
 @login_required
 def crear_proveedor(request, empresa_slug):
     from .mobile_suppliers import autorizar_proveedores_app, es_proveedores_app, render_proveedor_app, volver_proveedor_app
@@ -3687,9 +3695,7 @@ def crear_proveedor(request, empresa_slug):
         form = ProveedorForm(post_data)
         if form.is_valid():
             try:
-                proveedor = form.save(commit=False)
-                proveedor.empresa = empresa
-                proveedor.save()
+                proveedor = _guardar_proveedor_formulario(form, empresa)
                 messages.success(request, "Proveedor creado correctamente.")
                 if modo_app:
                     return volver_proveedor_app(request, empresa, proveedor)
@@ -3740,7 +3746,7 @@ def editar_proveedor(request, empresa_slug, proveedor_id):
         form = ProveedorForm(post_data, instance=proveedor)
         if form.is_valid():
             try:
-                form.save()
+                _guardar_proveedor_formulario(form, empresa)
             except ValidationError as exc:
                 if not modo_app:
                     raise
@@ -5615,6 +5621,37 @@ def anular_registro_compra_fiscal(request, empresa_slug, registro_id):
     return redirect("libro_compras_fiscal", empresa_slug=empresa.slug)
 
 
+def _guardar_compra_formulario(form, lineas_validas, empresa, usuario, proveedor_nombre):
+    """Exact creation orchestration shared by the existing and native forms."""
+    error_asiento = error_pago = None
+    with transaction.atomic():
+        estado_destino = form.cleaned_data['estado']
+        compra = form.save(commit=False)
+        compra.empresa = empresa
+        if compra.proveedor:
+            compra.proveedor_nombre = compra.proveedor.nombre
+            if not compra.pk:
+                compra.condicion_pago = compra.condicion_pago or compra.proveedor.condicion_pago
+        else:
+            compra.proveedor_nombre = proveedor_nombre
+        compra.estado = 'borrador'
+        compra.save()
+        for f in lineas_validas:
+            linea = f.save(commit=False)
+            linea.compra = compra
+            if not linea.impuesto_id and linea.producto_id and linea.producto.impuesto_predeterminado_id:
+                linea.impuesto = linea.producto.impuesto_predeterminado
+            linea.save()
+        if estado_destino == 'aplicada':
+            _aplicar_compra_documento(compra, usuario=usuario)
+            compra.estado = 'aplicada'
+            compra.save(update_fields=['estado'])
+            error_asiento = _registrar_asiento_compra_aplicada_seguro(compra)
+            if compra.condicion_pago == 'contado':
+                _pago_contado, error_pago = _registrar_pago_contado_compra_si_aplica(compra, usuario)
+    return compra, error_asiento, error_pago
+
+
 @login_required
 def crear_compra(request, empresa_slug):
     empresa = get_object_or_404(Empresa, slug=empresa_slug)
@@ -5728,33 +5765,9 @@ def crear_compra(request, empresa_slug):
             error_asiento = None
             error_pago = None
             try:
-                with transaction.atomic():
-                    estado_destino = form.cleaned_data['estado']
-                    compra = form.save(commit=False)
-                    compra.empresa = empresa
-                    if compra.proveedor:
-                        compra.proveedor_nombre = compra.proveedor.nombre
-                        if not compra.pk:
-                            compra.condicion_pago = compra.condicion_pago or compra.proveedor.condicion_pago
-                    else:
-                        compra.proveedor_nombre = proveedor_nombre
-                    compra.estado = 'borrador'
-                    compra.save()
-
-                    for f in lineas_validas:
-                        linea = f.save(commit=False)
-                        linea.compra = compra
-                        if not linea.impuesto_id and linea.producto_id and linea.producto.impuesto_predeterminado_id:
-                            linea.impuesto = linea.producto.impuesto_predeterminado
-                        linea.save()
-
-                    if estado_destino == 'aplicada':
-                        _aplicar_compra_documento(compra, usuario=request.user)
-                        compra.estado = 'aplicada'
-                        compra.save(update_fields=['estado'])
-                        error_asiento = _registrar_asiento_compra_aplicada_seguro(compra)
-                        if compra.condicion_pago == 'contado':
-                            _pago_contado, error_pago = _registrar_pago_contado_compra_si_aplica(compra, request.user)
+                compra, error_asiento, error_pago = _guardar_compra_formulario(
+                    form, lineas_validas, empresa, request.user, proveedor_nombre,
+                )
             except ValidationError as exc:
                 if hasattr(exc, "message_dict"):
                     for campo, errores in exc.message_dict.items():

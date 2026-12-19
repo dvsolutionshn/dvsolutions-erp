@@ -1,5 +1,6 @@
 // Offline presentation fixture derived from docs/parity_inventory.json.
-// NOT a permission resolver. Every destination remains pending_native.
+// NOT a permission resolver. Its historical markers are not live availability.
+// Connected destinations come from current server capabilities and descriptors.
 // Tests compare all entries against the audited source reference.
 import 'navigation_reference.dart';
 

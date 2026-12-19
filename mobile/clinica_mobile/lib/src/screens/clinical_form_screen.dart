@@ -9,11 +9,13 @@ import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'clinical_form_extras.dart';
+import 'clinical_purchase_fields.dart';
 
 const _readOnlyFormFailures = {
   'note_locked',
   'control_locked',
   'linked_control_read_only',
+  'document_locked',
 };
 
 Future<String?> showClinicalForm(
@@ -30,6 +32,8 @@ Future<String?> showClinicalForm(
   String? sourceCompanyName,
   ClinicalAppointmentActionScope? appointmentScope,
   ClinicalStockScope? stockScope,
+  ClinicalWorkspaceScope? workspaceScope,
+  ValueChanged<ClinicalSavedResult>? onSaved,
 }) => showModalBottomSheet<String>(
   context: context,
   isScrollControlled: true,
@@ -49,6 +53,8 @@ Future<String?> showClinicalForm(
     sourceCompanyName: sourceCompanyName,
     appointmentScope: appointmentScope,
     stockScope: stockScope,
+    workspaceScope: workspaceScope,
+    onSaved: onSaved,
   ),
 );
 
@@ -67,6 +73,8 @@ class ClinicalFormScreen extends StatefulWidget {
     this.sourceCompanyName,
     this.appointmentScope,
     this.stockScope,
+    this.workspaceScope,
+    this.onSaved,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
@@ -78,6 +86,8 @@ class ClinicalFormScreen extends StatefulWidget {
   final String? sourceCompanyName;
   final ClinicalAppointmentActionScope? appointmentScope;
   final ClinicalStockScope? stockScope;
+  final ClinicalWorkspaceScope? workspaceScope;
+  final ValueChanged<ClinicalSavedResult>? onSaved;
   @override
   State<ClinicalFormScreen> createState() => _ClinicalFormScreenState();
 }
@@ -109,6 +119,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       linkedScope: widget.linkedScope,
       appointmentScope: widget.appointmentScope,
       stockScope: widget.stockScope,
+      workspaceScope: widget.workspaceScope,
     )..addListener(_changed);
     unawaited(_state.load());
   }
@@ -166,7 +177,15 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       _savedHandled = true;
       _allowClose = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.pop(context, _state.savedId);
+        if (mounted && _state.current && _state.savedId != null) {
+          widget.onSaved?.call(
+            ClinicalSavedResult(
+              _state.savedId!,
+              selected: _state.savedSelection,
+            ),
+          );
+          Navigator.pop(context, _state.savedId);
+        }
       });
     }
     if (_state.linkedSave?.draftSaved == true && !_linkedDraftHandled) {
@@ -184,6 +203,39 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
 
   Future<void> _close() async {
     if (_closing || (_state.current && _state.saving)) return;
+    if (_state.current && _state.reviewResult != null) {
+      _closing = true;
+      final result = _state.reviewResult!;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text(
+            'Compra guardada; requiere revisión administrativa',
+          ),
+          content: SingleChildScrollView(
+            child: Text(
+              [
+                'El guardado está confirmado. No registres esta compra otra vez.',
+                ...result.warnings,
+              ].join('\n\n'),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Seguir revisando'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Entendido, cerrar'),
+            ),
+          ],
+        ),
+      );
+      _closing = false;
+      if (mounted && accepted == true) _state.acknowledgeReviewResult();
+      return;
+    }
     _closing = true;
     var close = true;
     if (_state.current && _state.ambiguous) {
@@ -316,7 +368,10 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _state.current;
-    final title = widget.stockScope != null
+    final title = widget.workspaceScope != null
+        ? (_state.definition?.title??_state.definition?.sections.firstOrNull?.title ??
+              'Formulario autorizado')
+        : widget.stockScope != null
         ? switch (widget.stockScope!.operation) {
             'lot' => 'Registrar lote nuevo',
             'entry' => 'Registrar entrada',
@@ -338,7 +393,10 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       canPop:
           _allowClose ||
           !current ||
-          (!_state.dirty && !_state.saving && !_state.ambiguous),
+          (!_state.dirty &&
+              !_state.saving &&
+              !_state.ambiguous &&
+              _state.reviewResult == null),
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) unawaited(_close());
       },
@@ -422,11 +480,16 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                   ),
                                 ),
                               ],
+                              if(_state.definition?.subjectName!=null) ...[
+                                const SizedBox(height:8),Text(_state.definition!.subjectName!,key:const Key('native-form-user-context'),
+                                  style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700,fontSize:17)),
+                              ],
                               if (widget.linkedScope != null ||
-                                  widget.appointmentScope != null) ...[
+                                  widget.appointmentScope != null ||
+                                  _state.definition?.sourceName != null) ...[
                                 const SizedBox(height: 8),
                                 Text(
-                                  'Origen: ${widget.sourceCompanyName ?? 'Hospital Mía'}${widget.linkedScope != null ? ' · Sesión vinculada a la cita' : ''}',
+                                  'Origen: ${widget.sourceCompanyName ?? _state.definition?.sourceName ?? 'Hospital Mía'}${widget.linkedScope != null ? ' · Sesión vinculada a la cita' : ''}',
                                   key: const Key(
                                     'native-linked-control-source',
                                   ),
@@ -551,6 +614,40 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                             ),
                           ),
                         ],
+                        if (_state.reviewResult != null)
+                          ClinicCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Text(
+                                  'Compra guardada; requiere revisión administrativa',
+                                  key: Key('workspace-review-result'),
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                const Text(
+                                  'El documento quedó guardado. No registres esta compra nuevamente. No se repetirá ningún envío automático.',
+                                ),
+                                for (final warning
+                                    in _state.reviewResult!.warnings)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 10),
+                                    child: Text(warning),
+                                  ),
+                                const SizedBox(height: 16),
+                                FilledButton(
+                                  key: const Key('workspace-review-ack'),
+                                  onPressed: _state.acknowledgeReviewResult,
+                                  child: const Text(
+                                    'Entendido; cerrar y revisar',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         if (_state.definition != null) ...[
                           for (final section
                               in _state.definition!.sections) ...[
@@ -581,6 +678,10 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                           if (_state.definition!.recipe != null) ...[
                             const SizedBox(height: 14),
                             ClinicalRecipeFields(controller: _state),
+                          ],
+                          if (_state.definition!.purchase != null) ...[
+                            const SizedBox(height: 14),
+                            ClinicalPurchaseFields(controller: _state),
                           ],
                           if (_state.definition!.uploads.isNotEmpty) ...[
                             const SizedBox(height: 14),
@@ -857,6 +958,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                 patientId: widget.patientId,
                                 controlScope: widget.controlScope,
                                 stockScope: widget.stockScope,
+                                workspaceScope: widget.workspaceScope,
                               ),
                             );
                         if (mounted && _state.editable && option != null) {
@@ -983,6 +1085,7 @@ class ClinicalRelationPicker extends StatefulWidget {
     this.patientId,
     this.controlScope,
     this.stockScope,
+    this.workspaceScope,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
@@ -993,6 +1096,7 @@ class ClinicalRelationPicker extends StatefulWidget {
   final String? patientId;
   final ClinicalControlScope? controlScope;
   final ClinicalStockScope? stockScope;
+  final ClinicalWorkspaceScope? workspaceScope;
   @override
   State<ClinicalRelationPicker> createState() => _ClinicalRelationPickerState();
 }
@@ -1004,7 +1108,8 @@ class _ClinicalRelationPickerState extends State<ClinicalRelationPicker> {
   bool get _current =>
       widget.session.ready &&
       widget.session.generation == _scope &&
-      (widget.resource != ClinicalFormResource.appointment ||
+      (!(widget.resource == ClinicalFormResource.appointment ||
+              widget.workspaceScope?.sourceScoped == true) ||
           widget.session.sourceGeneration == _sourceScope);
   @override
   void initState() {
@@ -1021,11 +1126,14 @@ class _ClinicalRelationPickerState extends State<ClinicalRelationPicker> {
         patientId: widget.patientId,
         controlScope: widget.controlScope,
         stockScope: widget.stockScope,
+        workspaceScope: widget.workspaceScope,
         resourceId: widget.resourceId,
         query: query,
         page: page,
       ),
-      sourceScoped: widget.resource == ClinicalFormResource.appointment,
+      sourceScoped:
+          widget.resource == ClinicalFormResource.appointment ||
+          widget.workspaceScope?.sourceScoped == true,
     );
     _items.refresh();
   }

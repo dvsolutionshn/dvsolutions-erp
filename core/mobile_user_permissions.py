@@ -194,6 +194,31 @@ def _registrar_cambio_permisos(request, empresa, usuario, asignacion, rol_anteri
     )
 
 
+def guardar_permisos_locales_app(request, empresa, usuario, asignacion, rol, anteriores, nuevos):
+    """Original local snapshot save; caller owns authorization/version/locks."""
+    if anteriores == nuevos:
+        return asignacion
+    valores = {campo.attname: campo.value_from_object(rol)
+               for campo in rol._meta.concrete_fields if not campo.primary_key}
+    valores.update(nombre="Permisos clínicos de asignación local", codigo=f"local-{uuid.uuid4().hex}")
+    valores.update(nuevos)
+    copia = RolSistema.objects.create(**valores)
+    if asignacion is None:
+        try:
+            asignacion = UsuarioEmpresaPermiso.objects.create(
+                usuario=usuario, empresa=empresa, rol_sistema=copia, activo=True,
+            )
+        except IntegrityError as error:
+            raise _VersionObsoleta from error
+    else:
+        asignacion.rol_sistema = copia
+        asignacion.activo = True
+        asignacion.permisos_personalizados = None
+        asignacion.save(update_fields=["rol_sistema", "activo", "permisos_personalizados", "fecha_actualizacion"])
+    _registrar_cambio_permisos(request, empresa, usuario, asignacion, rol, copia, anteriores, nuevos)
+    return asignacion
+
+
 class _VersionObsoleta(Exception):
     pass
 
@@ -240,24 +265,7 @@ def gestionar_permisos_usuario_app(request, empresa, usuario_id):
             anteriores = {campo: bool(getattr(rol, campo)) for campo in TODOS_LOS_PERMISOS_CLINICOS}
             nuevos = {campo: request.POST.get(campo) == "1" for campo in TODOS_LOS_PERMISOS_CLINICOS}
             if anteriores != nuevos:
-                valores = {campo.attname: campo.value_from_object(rol)
-                           for campo in rol._meta.concrete_fields if not campo.primary_key}
-                valores.update(nombre="Permisos clínicos de asignación local", codigo=f"local-{uuid.uuid4().hex}")
-                valores.update(nuevos)
-                copia = RolSistema.objects.create(**valores)
-                if asignacion is None:
-                    try:
-                        asignacion = UsuarioEmpresaPermiso.objects.create(
-                            usuario=usuario, empresa=empresa_actual, rol_sistema=copia, activo=True,
-                        )
-                    except IntegrityError as error:
-                        raise _VersionObsoleta from error
-                else:
-                    asignacion.rol_sistema = copia
-                    asignacion.activo = True
-                    asignacion.permisos_personalizados = None
-                    asignacion.save(update_fields=["rol_sistema", "activo", "permisos_personalizados", "fecha_actualizacion"])
-                _registrar_cambio_permisos(request, empresa_actual, usuario, asignacion, rol, copia, anteriores, nuevos)
+                asignacion = guardar_permisos_locales_app(request, empresa_actual, usuario, asignacion, rol, anteriores, nuevos)
             else:
                 messages.info(request, "Los permisos ya coincidían; no se realizaron cambios.")
     except _VersionObsoleta:

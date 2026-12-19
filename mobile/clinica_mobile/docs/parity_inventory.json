@@ -4,6 +4,7 @@
   "source_commit": "dc32b75038334bfad844b6ed9709938f3bc273d9",
   "audited_at": "2026-12-09",
   "audit_status": "initial_source_inventory_not_runtime_parity_certification",
+  "runtime_status_document": "native_status.json",
   "state": "pending_native",
   "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
   "counts": {"modules": 8, "screen_families": 60, "subflows": 178},

@@ -734,6 +734,7 @@ void main() {
     'Última búsqueda gana y una denegación vieja no cierra la sesión nueva',
     () async {
       final old = Completer<ClinicalResponse>();
+      final oldStarted = Completer<void>(), latestReady = Completer<void>();
       final transport = FakeClinicalTransport((request) {
         if (request.uri.path.endsWith('/auth/login/')) {
           return jsonResponse(testLogin());
@@ -744,7 +745,10 @@ void main() {
         if (request.uri.path.endsWith('/auth/logout/')) {
           return jsonResponse({'ok': true});
         }
-        if (request.uri.queryParameters['q'] == 'old') return old.future;
+        if (request.uri.queryParameters['q'] == 'old') {
+          if (!oldStarted.isCompleted) oldStarted.complete();
+          return old.future;
+        }
         return jsonResponse(testPatients(name: 'Resultado vigente'));
       });
       final session = ClinicalSessionController(testClient(transport));
@@ -752,13 +756,19 @@ void main() {
         session,
         (q, d, p, page) => session.api.patients(query: q),
       );
+      pages.addListener(() {
+        if (!latestReady.isCompleted &&
+            pages.data?.items.firstOrNull?.name == 'Resultado vigente') {
+          latestReady.complete();
+        }
+      });
       addTearDown(session.dispose);
       addTearDown(pages.dispose);
       await session.login(username: 'synthetic', password: 'secret');
       pages.search('old');
-      await Future<void>.delayed(const Duration(milliseconds: 310));
+      await oldStarted.future.timeout(const Duration(seconds: 5));
       pages.search('new');
-      await Future<void>.delayed(const Duration(milliseconds: 310));
+      await latestReady.future.timeout(const Duration(seconds: 5));
       expect(pages.data?.items.single.name, 'Resultado vigente');
       session.logout();
       await session.login(username: 'synthetic', password: 'secret');
