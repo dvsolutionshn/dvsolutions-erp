@@ -184,7 +184,7 @@ class SpecialtyReminderTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b"")
         self.assert_no_writes(queries)
-        for table in ("clinica_paciente", "clinica_citaclinica", "clinica_profesionalsalud"):
+        for table in ("clinica_paciente", "clinica_citaclinica", "clinica_profesionalsalud", "clinica_tiporecordatoriotratamiento"):
             self.assertFalse(any(table in row["sql"].lower() for row in queries))
         self.seed.assert_not_called(); self.sync.assert_not_called()
 
@@ -449,12 +449,15 @@ class SpecialtyReminderTests(TestCase):
                 markup = _ReminderMarkup(html)
                 self.assertEqual(presets(markup), reference)
                 self.assertIn("Recordatorios de tratamiento al calendario", html)
-                self.assertEqual(len(markup.forms), 1)
+                self.assertEqual(len(markup.forms), 2)
                 self.assertEqual(markup.max_depth, 1)
                 self.assertNotIn('name="servicio"', html)
                 self.assertNotIn('name="fecha_recomendada"', html)
-                self.assertTrue({"tratamiento[]", "fecha[]", "hora[]", "periodo[]", "profesional[]", "nota[]"}
-                                .issubset(markup.forms[0]["fields"]))
+                schedule = next(form for form in markup.forms if "hora[]" in form["fields"])
+                create = next(form for form in markup.forms if "nombre" in form["fields"])
+                self.assertTrue({"tipo_recordatorio[]", "fecha_atencion", "hora[]", "periodo[]", "profesional[]", "nota[]"}
+                                .issubset(schedule["fields"]))
+                self.assertTrue({"accion", "nombre", "plazo"}.issubset(create["fields"]))
         self.seed.assert_not_called(); self.sync.assert_not_called()
 
     def test_multiple_selected_treatments_create_distinct_calendar_reminders_in_every_company(self):
@@ -513,7 +516,7 @@ class SpecialtyReminderTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIs(response.json()["ok"], False)
         html = self.html(response)
-        controls = _ReminderMarkup(html).forms[0]["controls"]
+        controls = next(form["controls"] for form in _ReminderMarkup(html).forms if "hora[]" in form["fields"])
         self.assertEqual([item["value"] for item in controls if item.get("name") == "tratamiento[]"],
                          ["Retoque de Botox", "Seguimiento de Alopecia"])
         self.assertIn("FIRST ROW KEPT QA", html)
@@ -621,8 +624,9 @@ class SpecialtyReminderTests(TestCase):
         self.assertFalse(CitaClinica.objects.filter(tratamiento_recordatorio="UNSAVED PROFESSIONAL ROW QA").exists())
         self.assertTrue(CitaClinica.objects.filter(tratamiento_recordatorio="SAVED UNASSIGNED ROW QA").exists())
         markup = _ReminderMarkup(self.html(response))
-        self.assertEqual(len(markup.forms), 1)
-        self.assertEqual([item.get("value") for item in markup.forms[0]["controls"] if item.get("name") == "tratamiento[]"],
+        self.assertEqual(len(markup.forms), 2)
+        controls = next(form["controls"] for form in markup.forms if "hora[]" in form["fields"])
+        self.assertEqual([item.get("value") for item in controls if item.get("name") == "tratamiento[]"],
                          ["UNSAVED PROFESSIONAL ROW QA"])
         self.sync.assert_called_once()
 

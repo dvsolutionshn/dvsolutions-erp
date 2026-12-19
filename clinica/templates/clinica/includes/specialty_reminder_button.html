@@ -1,3 +1,3 @@
 {% load static %}
-{% if reminder_assets %}<link rel="stylesheet" href="{% static 'clinica/specialty_reminders.css' %}?v=20261217a"><script src="{% static 'clinica/specialty_reminders.js' %}?v=20261217a" defer></script>{% endif %}
+{% if reminder_assets %}<link rel="stylesheet" href="{% static 'clinica/specialty_reminders.css' %}?v=20261219a"><script src="{% static 'clinica/specialty_reminders.js' %}?v=20261219a" defer></script>{% endif %}
 <div class="specialty-reminder-launch"><button type="button" class="specialty-reminder-open" data-specialty-reminders-open data-reminders-url="{{ specialty_reminders_url|default:reminder_url }}" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg><span>Abrir recordatorios</span></button></div>

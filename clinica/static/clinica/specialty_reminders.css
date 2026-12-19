@@ -39,3 +39,16 @@
 .specialty-reminder-catalog-tools>span{color:#6d8392;font-size:12px;line-height:1.5}
 .specialty-reminder-review{padding:8px 11px;min-height:36px;border:1px solid #c6ded8;border-radius:10px;background:#f0f9f5;color:#287c6b;font:inherit;font-size:11px;font-weight:800;line-height:1.5;cursor:pointer}
 .specialty-reminder-row:focus{outline:2px solid #97cbbd;outline-offset:3px}
+.specialty-reminder-base{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;margin:0 0 16px;padding:11px 14px;border:1px solid #d4e7e4;border-radius:12px;background:#f4faf8;font-size:12px;line-height:1.6}
+.specialty-reminder-base>span{color:#6b8390}.specialty-reminder-base>strong{color:#285d63;font-weight:700;overflow-wrap:anywhere}
+.specialty-reminder-catalog-tools>div{display:flex;flex-wrap:wrap;gap:8px}
+.specialty-reminder-preset:has(input:disabled){cursor:default;background:#f9fafb;opacity:.7}.specialty-reminder-preset input:disabled{cursor:default}
+.specialty-reminder-field input:disabled{opacity:1;color:#426478;background:#f0f5f7;border-color:#d6e2e8;-webkit-text-fill-color:#426478}
+.specialty-reminder-form-actions>.specialty-reminder-preset-help{margin:0;max-width:58%}
+.specialty-reminder-type-builder{margin-top:24px;padding:16px;border:1px solid #cddfe5;border-radius:15px;background:#f8fcfb}
+.specialty-reminder-type-builder>summary{cursor:pointer;color:#285b67;font-size:14px;font-weight:800;line-height:1.6}
+.specialty-reminder-type-builder>summary small{display:block;margin:3px 0 0 18px;color:#738a96;font-size:12px;font-weight:400}
+.specialty-reminder-type-builder[open]>summary{margin-bottom:18px}
+.specialty-reminder-type-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px}
+.specialty-reminder-type-builder summary:focus-visible{outline:3px solid #78bfb5;outline-offset:3px;border-radius:5px}
+@media(max-width:600px){.specialty-reminder-type-fields{grid-template-columns:1fr}.specialty-reminder-type-builder{padding:14px 12px}.specialty-reminder-form-actions>.specialty-reminder-preset-help{max-width:100%}.specialty-reminder-catalog-tools>div{width:100%}.specialty-reminder-catalog-tools>div>button{flex:1}}

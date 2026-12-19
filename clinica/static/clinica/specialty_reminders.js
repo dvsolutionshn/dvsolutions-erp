@@ -8,15 +8,31 @@
   'use strict';
   const OPEN = '[data-specialty-reminders-open]';
   const FORM = '[data-specialty-reminder-form]';
+  const TYPE_FORM = '[data-specialty-reminder-type-form]';
   const POST_UNCERTAIN = 'No se pudo confirmar si el recordatorio se guardó. Actualice la lista y revísela antes de programarlo nuevamente.';
+  const TYPE_UNCERTAIN = 'No se pudo confirmar si el tipo de recordatorio se creó. Actualice y revise el catálogo antes de crearlo otra vez.';
   const GET_FAILED = 'No se pudieron cargar los recordatorios. Puede volver a consultar sin salir de la atención.';
   let initialized = false;
   let dialog, body, notice, closeButton, finishButton, refreshButton;
   let opener = null, currentURL = '', fallbackCSRF = '', generation = 0, controller = null, posting = false;
   const uncertain = new Set();
+  const uncertainTypes = new Set();
 
   class RequestError extends Error {
     constructor(message, uncertainResult = false) { super(message); this.name = 'ReminderRequestError'; this.uncertain = uncertainResult; }
+  }
+
+  function attentionValue(value) {
+    const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value || '');
+    if (!match || Number(match[2]) > 23 || Number(match[3]) > 59 || Number(match[4] || 0) > 59) return '';
+    try { suggestedDate(match[1]); } catch (_) { return ''; }
+    return value;
+  }
+
+  function attentionFrom(button) {
+    const fields = [...(button.closest('form')?.querySelectorAll('input') || [])]
+      .filter(field => field.name === 'fecha_atencion' || field.name?.endsWith('-fecha_atencion'));
+    return fields.length === 1 ? attentionValue(fields[0].value) : '';
   }
 
   function safeURL(value) {
@@ -25,14 +41,15 @@
       url.origin !== root.location.origin || !['https:', 'http:'].includes(url.protocol)
       || url.username || url.password
       || !/\/pacientes\/\d+\/recordatorios-tratamiento\/especialidad\/[a-z_]+\/$/.test(url.pathname)
-      || [...url.searchParams.keys()].some(key => key !== 'app')
+      || [...url.searchParams.keys()].some(key => !['app', 'fecha_atencion'].includes(key))
       || (url.searchParams.has('app') && (url.searchParams.getAll('app').length !== 1 || url.searchParams.get('app') !== '1'))
+      || (url.searchParams.has('fecha_atencion') && (url.searchParams.getAll('fecha_atencion').length !== 1 || !attentionValue(url.searchParams.get('fecha_atencion'))))
     ) throw new RequestError('Este acceso a recordatorios no está disponible. Actualice la pantalla e inténtelo nuevamente.');
     url.hash = '';
     return url.href;
   }
 
-  async function requestJSON(url, { method = 'GET', data, csrf = '', signal } = {}) {
+  async function requestJSON(url, { method = 'GET', data, csrf = '', signal, uncertainMessage = POST_UNCERTAIN } = {}) {
     if (!['GET', 'POST'].includes(method)) throw new RequestError(GET_FAILED);
     const target = safeURL(url);
     const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
@@ -40,40 +57,46 @@
     try {
       const response = await root.fetch(target, { method, headers, credentials: 'same-origin', mode: 'same-origin', redirect: 'error', signal, ...(method === 'POST' ? { body: data } : {}) });
       if (response.status === 401) throw new RequestError('La sesión venció. Guarde su atención antes de volver a ingresar al sistema.');
-      const allowed = method === 'GET' ? [200, 403] : [200, 201, 400, 403];
-      if (!allowed.includes(response.status)) throw new RequestError(method === 'POST' ? POST_UNCERTAIN : GET_FAILED, method === 'POST');
+      const allowed = method === 'GET' ? [200, 400, 403] : [200, 201, 400, 403];
+      if (!allowed.includes(response.status)) throw new RequestError(method === 'POST' ? uncertainMessage : GET_FAILED, method === 'POST');
       let payload;
-      try { payload = await response.json(); } catch (_) { throw new RequestError(method === 'POST' ? POST_UNCERTAIN : GET_FAILED, method === 'POST'); }
+      try { payload = await response.json(); } catch (_) { throw new RequestError(method === 'POST' ? uncertainMessage : GET_FAILED, method === 'POST'); }
       if (response.status === 403 && (!payload || !payload.html)) throw new RequestError('No tiene permiso para programar recordatorios desde este acceso o la sesión venció.');
       if (
         !payload || typeof payload.ok !== 'boolean' || typeof payload.html !== 'string'
         || payload.html.length > 2 * 1024 * 1024 || !payload.html.includes('data-specialty-reminder-content')
-      ) throw new RequestError(method === 'POST' ? POST_UNCERTAIN : GET_FAILED, method === 'POST');
+      ) throw new RequestError(method === 'POST' ? uncertainMessage : GET_FAILED, method === 'POST');
       return { ...payload, status: response.status };
     } catch (error) {
       if (error instanceof RequestError) throw error;
-      throw new RequestError(method === 'POST' ? POST_UNCERTAIN : GET_FAILED, method === 'POST');
+      throw new RequestError(method === 'POST' ? uncertainMessage : GET_FAILED, method === 'POST');
     }
   }
 
   function suggestedDate(baseISO, interval = {}) {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(baseISO || '');
-    if (!match) throw new RequestError('No se pudo leer la fecha de referencia. Actualice los recordatorios.');
-    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    if (!match || Number(match[1]) < 1) throw new RequestError('No se pudo leer la fecha de referencia. Actualice los recordatorios.');
+    const date = new Date(0);
+    date.setUTCFullYear(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    date.setUTCHours(0, 0, 0, 0);
     if (date.toISOString().slice(0, 10) !== baseISO) throw new RequestError(GET_FAILED);
     const months = Number(interval.months || 0), weeks = Number(interval.weeks || 0), days = Number(interval.days || 0);
-    if (![months, weeks, days].every(value => Number.isInteger(value) && value >= 0 && value <= 120)) throw new RequestError(GET_FAILED);
-    if (months) {
-      // Same month-end clamp as the existing patient reminder panel.
+    if (!Number.isFinite(months) || months < 0 || months > 120 || !Number.isInteger(months * 2)
+      || ![weeks, days].every(value => Number.isInteger(value) && value >= 0 && value <= 120)) throw new RequestError(GET_FAILED);
+    if (Math.floor(months)) {
       const day = date.getUTCDate();
-      date.setUTCMonth(date.getUTCMonth() + months);
+      date.setUTCMonth(date.getUTCMonth() + Math.floor(months));
       if (date.getUTCDate() !== day) date.setUTCDate(0);
-    } else if (weeks || days) date.setUTCDate(date.getUTCDate() + (weeks ? weeks * 7 : days));
+    }
+    // Half a month is 15 days, added after clamping the whole calendar months.
+    date.setUTCDate(date.getUTCDate() + (months % 1 ? 15 : 0) + weeks * 7 + days);
+    if (date.getUTCFullYear() > 9999) throw new RequestError(GET_FAILED);
     return date.toISOString().slice(0, 10);
   }
 
   function intervalLabel(preset) {
-    if (Number(preset.dataset.months)) return `${Number(preset.dataset.months)} mes(es)`;
+    if (preset.dataset.plazoLabel) return preset.dataset.plazoLabel;
+    if (Number(preset.dataset.months)) return `${String(Number(preset.dataset.months)).replace('.', ',')} mes(es)`;
     if (Number(preset.dataset.weeks)) return `${Number(preset.dataset.weeks)} semana(s)`;
     if (Number(preset.dataset.days)) return `${Number(preset.dataset.days)} día(s)`;
     return 'fecha sugerida';
@@ -92,8 +115,15 @@
     const reviewCount = form.querySelector('[data-reminder-review-count]');
     const rowList = () => [...rows.querySelectorAll('[data-reminder-row]')];
     const control = (row, name) => [...(row?.querySelectorAll('input, select, textarea') || [])].find(field => field.name === name + '[]');
-    const emptyRow = row => !control(row, 'tratamiento')?.value.trim() && !control(row, 'fecha')?.value;
+    const legacy = form.dataset.reminderMode === 'legacy';
+    const emptyRow = row => legacy ? !control(row, 'tratamiento')?.value.trim() && !control(row, 'fecha')?.value : !control(row, 'tipo_recordatorio')?.value;
     const maxRows = Number(form.dataset.reminderMaxRows || 40);
+    const hasBase = form.dataset.reminderBlocked !== 'true' && (legacy || Boolean(attentionValue(form.dataset.reminderAttentionValue)
+      && form.dataset.reminderBaseDate === form.dataset.reminderAttentionValue.slice(0, 10)));
+    // These fields are previews. The server calculates them from the saved type.
+    const readonlyNames = legacy ? [] : ['tratamiento', 'fecha', 'recomendacion'];
+    rowList().forEach(row => readonlyNames.forEach(name => { const field = control(row, name); if (field) field.disabled = true; }));
+    presets.forEach(preset => { preset.disabled = !hasBase; });
 
     function renumber() {
       rowList().forEach((row, index) => {
@@ -126,9 +156,16 @@
     function inferPresets() {
       const occupied = new Set();
       rowList().forEach(row => {
-        const treatment = control(row, 'tratamiento')?.value.trim();
-        const preset = presets.find(item => item.dataset.treatment === treatment && !occupied.has(item.dataset.presetKey));
-        if (preset) { row.dataset.presetKey = preset.dataset.presetKey; occupied.add(preset.dataset.presetKey); }
+        const key = control(row, 'tipo_recordatorio')?.value;
+        const preset = presets.find(item => (legacy ? item.dataset.treatment === control(row, 'tratamiento')?.value.trim() : item.dataset.presetKey === key) && !occupied.has(item.dataset.presetKey));
+        if (preset) {
+          row.dataset.presetKey = preset.dataset.presetKey; occupied.add(preset.dataset.presetKey);
+          if (!legacy) {
+            control(row, 'tratamiento').value = preset.dataset.treatment || '';
+            if (control(row, 'recomendacion')) control(row, 'recomendacion').value = preset.dataset.plazoLabel || intervalLabel(preset);
+            if (hasBase) control(row, 'fecha').value = suggestedDate(form.dataset.reminderBaseDate, preset.dataset);
+          }
+        }
         else delete row.dataset.presetKey;
       });
       syncPresets();
@@ -136,11 +173,12 @@
 
     function update() {
       const active = rowList();
-      const prepared = active.filter(row => control(row, 'tratamiento')?.value.trim());
-      if (saveButton) saveButton.disabled = !prepared.some(row => control(row, 'fecha')?.value && control(row, 'hora')?.value && control(row, 'periodo')?.value);
+      const prepared = active.filter(row => legacy ? control(row, 'tratamiento')?.value.trim() : control(row, 'tipo_recordatorio')?.value);
+      if (saveButton) saveButton.disabled = !hasBase || form.dataset.reminderUncertain === 'true'
+        || !prepared.some(row => control(row, 'fecha')?.value && control(row, 'hora')?.value && control(row, 'periodo')?.value);
       if (review) review.disabled = prepared.length === 0;
       if (reviewCount) reviewCount.textContent = String(prepared.length);
-      if (count) count.textContent = prepared.length ? `${prepared.length} seguimiento${prepared.length === 1 ? '' : 's'} preparado${prepared.length === 1 ? '' : 's'}` : 'Seleccione un tratamiento o agregue un seguimiento';
+      if (count) count.textContent = prepared.length ? `${prepared.length} seguimiento${prepared.length === 1 ? '' : 's'} preparado${prepared.length === 1 ? '' : 's'}` : 'Seleccione un tipo de recordatorio';
       syncPresets();
     }
 
@@ -159,6 +197,7 @@
       if (rowList().length >= maxRows) { feedback(`Puede preparar hasta ${maxRows} seguimientos a la vez.`); return null; }
       const row = template.content.firstElementChild?.cloneNode(true);
       if (!row) return null;
+      readonlyNames.forEach(name => { const field = control(row, name); if (field) field.disabled = true; });
       rows.append(row);
       renumber();
       return row;
@@ -167,16 +206,8 @@
     form.addEventListener('click', event => {
       if (event.target.closest('[data-review-reminders]')) {
         event.preventDefault();
-        const first = rowList().find(row => control(row, 'tratamiento')?.value.trim());
+        const first = rowList().find(row => legacy ? control(row, 'tratamiento')?.value.trim() : control(row, 'tipo_recordatorio')?.value);
         if (first) { first.setAttribute('tabindex', '-1'); first.focus({ preventScroll: true }); first.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-        return;
-      }
-      const add = event.target.closest('[data-add-reminder]');
-      if (add) {
-        event.preventDefault();
-        const row = rowList().length === 1 && emptyRow(rowList()[0]) && !control(rowList()[0], 'nota')?.value.trim() && !control(rowList()[0], 'profesional')?.value ? rowList()[0] : addRow();
-        control(row, 'tratamiento')?.focus();
-        update();
         return;
       }
       const remove = event.target.closest('[data-remove-reminder]');
@@ -191,6 +222,7 @@
     form.addEventListener('change', event => {
       const preset = event.target.closest('[data-reminder-preset]');
       if (!preset) { inferPresets(); update(); return; }
+      if (!hasBase) { preset.checked = false; feedback('Complete la fecha de atención antes de seleccionar recordatorios.'); return; }
       const existing = rowList().find(row => row.dataset.presetKey === preset.dataset.presetKey);
       if (!preset.checked) {
         if (existing) { if (rowList().length === 1) resetRow(existing); else existing.remove(); }
@@ -198,21 +230,22 @@
         return;
       }
       let date;
-      try { date = suggestedDate(form.dataset.reminderToday, preset.dataset); }
+      try { date = suggestedDate(legacy ? form.dataset.reminderToday : form.dataset.reminderBaseDate, preset.dataset); }
       catch (error) { preset.checked = false; feedback(error.message); return; }
       const row = existing || rowList().find(candidate => candidate.dataset.presetKey === undefined && emptyRow(candidate)) || addRow();
       if (!row) { preset.checked = false; return; }
       row.dataset.presetKey = preset.dataset.presetKey;
+      if (!legacy) control(row, 'tipo_recordatorio').value = preset.dataset.presetKey;
       control(row, 'tratamiento').value = preset.dataset.treatment || '';
+      if (control(row, 'recomendacion')) control(row, 'recomendacion').value = preset.dataset.plazoLabel || intervalLabel(preset);
       control(row, 'fecha').value = date;
       const note = control(row, 'nota');
-      if (note && !note.value.trim()) note.value = `Retoque automatico sugerido a ${intervalLabel(preset)}.`;
+      if (note && !note.value.trim()) note.value = `Seguimiento recomendado en ${intervalLabel(preset)} desde la atención.`;
       renumber(); update();
     });
     form.addEventListener('input', event => {
       // Native checkboxes emit input before change; leave the pending selection intact.
       if (event.target.closest('[data-reminder-preset]')) return;
-      if (event.target.name === 'tratamiento[]') inferPresets();
       update();
     });
     form._specialtyReminderRows = { rowList, addRow, resetRow, inferPresets, renumber, update, control };
@@ -230,26 +263,27 @@
 
   function snapshotCalendarForm(form) {
     if (!form) return null;
-    return [...form.querySelectorAll('[data-reminder-rows] [data-reminder-row]')].map(row => ({
-      presetKey: row.dataset.presetKey,
-      fields: [...row.querySelectorAll('input, select, textarea')].filter(control => control.name)
-        .map(control => ({ name: control.name, value: control.value })),
-    }));
+    return {
+      attentionValue: form.dataset.reminderAttentionValue || '',
+      rows: [...form.querySelectorAll('[data-reminder-rows] [data-reminder-row]')].map(row => ({
+        fields: [...row.querySelectorAll('input, select, textarea')].filter(control => control.name && (form.dataset.reminderMode === 'legacy' || !['tratamiento[]', 'fecha[]', 'recomendacion[]'].includes(control.name)))
+          .map(control => ({ name: control.name, value: control.value })),
+      })),
+    };
   }
 
   function restoreCalendarForm(form, snapshot) {
     const api = form?._specialtyReminderRows;
-    if (!api || !snapshot?.length) return;
-    while (api.rowList().length < snapshot.length) { if (!api.addRow()) break; }
-    while (api.rowList().length > snapshot.length) api.rowList().at(-1).remove();
-    snapshot.forEach((saved, index) => {
+    if (!api || !snapshot?.rows?.length || snapshot.attentionValue !== (form.dataset.reminderAttentionValue || '')) return;
+    while (api.rowList().length < snapshot.rows.length) { if (!api.addRow()) break; }
+    while (api.rowList().length > snapshot.rows.length) api.rowList().at(-1).remove();
+    snapshot.rows.forEach((saved, index) => {
       const row = api.rowList()[index];
       if (!row) return;
       saved.fields.forEach(field => {
         const target = api.control(row, field.name.replace(/\[\]$/, ''));
         if (target) target.value = field.value;
       });
-      if (saved.presetKey !== undefined) row.dataset.presetKey = saved.presetKey;
     });
     api.renumber(); api.inferPresets(); api.update();
   }
@@ -264,8 +298,12 @@
   }
 
   function lockUncertainSave() {
-    if (!uncertain.has(currentURL)) return;
-    body.querySelectorAll(`${FORM} button[type="submit"]`).forEach(button => { button.disabled = true; });
+    const form = body.querySelector(FORM);
+    if (form) {
+      form.dataset.reminderUncertain = String(uncertain.has(currentURL));
+      form._specialtyReminderRows?.update();
+    }
+    if (uncertainTypes.has(currentURL)) body.querySelectorAll(`${TYPE_FORM} button[type="submit"]`).forEach(button => { button.disabled = true; });
   }
 
   function render(payload) {
@@ -312,9 +350,17 @@
       if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) close();
     });
     dialog.addEventListener('submit', event => {
-      if (!event.target.matches(FORM)) return;
+      const isType = event.target.matches(TYPE_FORM);
+      if (!isType && !event.target.matches(FORM)) return;
       event.preventDefault();
-      if (!posting && !uncertain.has(currentURL) && event.target.reportValidity()) save(event.target);
+      if (!posting && !(isType ? uncertainTypes : uncertain).has(currentURL) && event.target.reportValidity()) save(event.target, isType);
+    });
+    dialog.addEventListener('click', event => {
+      const link = event.target.closest?.('[data-reminder-create-type]');
+      if (!link) return;
+      event.preventDefault();
+      const section = body.querySelector('[data-reminder-type-builder]');
+      if (section) { section.open = true; section.querySelector('[name="nombre"]')?.focus(); section.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
     });
   }
 
@@ -326,7 +372,8 @@
     const previous = preserve ? snapshotForm() : [];
     const previousNodes = preserve ? [...body.childNodes] : [];
     const checking = uncertain.has(currentURL);
-    setNotice(checking ? POST_UNCERTAIN : '');
+    const checkingType = uncertainTypes.has(currentURL);
+    setNotice([checking ? POST_UNCERTAIN : '', checkingType ? TYPE_UNCERTAIN : ''].filter(Boolean).join(' '));
     body.textContent = '';
     const loading = root.document.createElement('p'); loading.className = 'specialty-reminder-loading'; loading.textContent = 'Cargando recordatorios…'; body.append(loading);
     body.setAttribute('aria-busy', 'true'); refreshButton.disabled = true;
@@ -335,14 +382,18 @@
       const payload = await requestJSON(currentURL, { signal: activeController.signal });
       if (requestId !== generation || !dialog.open) return;
       uncertain.delete(currentURL);
+      uncertainTypes.delete(currentURL);
       render(payload);
       restoreSnapshot(previous);
-      if (checking) setNotice('La programación anterior no se pudo confirmar. Revise la lista antes de programar el mismo recordatorio otra vez.');
+      if (checking || checkingType) setNotice([
+        checking ? 'La programación anterior no se pudo confirmar. Revise la lista antes de programar el mismo recordatorio otra vez.' : '',
+        checkingType ? 'La creación anterior no se pudo confirmar. Revise el catálogo antes de crear el mismo tipo otra vez.' : '',
+      ].filter(Boolean).join(' '));
     } catch (error) {
       if (requestId === generation && dialog.open) {
         body.replaceChildren(...previousNodes);
         lockUncertainSave();
-        setNotice(checking ? POST_UNCERTAIN : error.message);
+        setNotice(checking ? POST_UNCERTAIN : checkingType ? TYPE_UNCERTAIN : error.message);
       }
     } finally {
       root.clearTimeout(timeout);
@@ -350,31 +401,48 @@
     }
   }
 
-  async function save(form) {
-    if (posting || uncertain.has(currentURL)) return;
+  function calendarData(form) {
+    const data = new root.FormData(form);
+    if (form.dataset.reminderMode === 'legacy') {
+      data.delete('fecha_atencion'); data.delete('tipo_recordatorio[]');
+    } else {
+      data.delete('tratamiento[]'); data.delete('fecha[]'); data.delete('recomendacion[]');
+    }
+    return data;
+  }
+
+  async function save(form, isType = false) {
+    const unresolved = isType ? uncertainTypes : uncertain;
+    if (posting || unresolved.has(currentURL)) return;
     let target;
     try {
       target = safeURL(form.getAttribute('action') || currentURL);
       if (target !== currentURL) throw new RequestError(GET_FAILED);
+      if (!isType && form.dataset.reminderMode !== 'legacy' && (!attentionFrom(opener) || attentionFrom(opener) !== form.dataset.reminderAttentionValue)) {
+        throw new RequestError('La fecha de atención cambió. Cierre y vuelva a abrir los recordatorios para calcular las fechas nuevas.');
+      }
     } catch (error) { setNotice(error.message); return; }
-    const data = new root.FormData(form);
+    const previous = isType ? snapshotForm() : null;
+    const data = isType ? new root.FormData(form) : calendarData(form);
+    if (isType && !data.get('fecha_atencion')) data.delete('fecha_atencion');
     const csrf = form.querySelector('[name="csrfmiddlewaretoken"]')?.value || fallbackCSRF;
-    const disabled = [...form.elements].map(control => [control, control.disabled]);
+    const disabled = [...body.querySelectorAll('input, select, textarea, button')].map(control => [control, control.disabled]);
     const saveButton = form.querySelector('button[type="submit"]');
     const oldLabel = saveButton?.textContent;
     posting = true; controlsBusy(true); setNotice('');
     disabled.forEach(([control]) => { control.disabled = true; });
-    if (saveButton) saveButton.textContent = 'Enviando al calendario…';
+    if (saveButton) saveButton.textContent = isType ? 'Creando tipo…' : 'Enviando al calendario…';
     const activeController = new root.AbortController();
     const timeout = root.setTimeout(() => activeController.abort(), 20000);
     try {
-      const payload = await requestJSON(target, { method: 'POST', data, csrf, signal: activeController.signal });
+      const payload = await requestJSON(target, { method: 'POST', data, csrf, signal: activeController.signal, uncertainMessage: isType ? TYPE_UNCERTAIN : POST_UNCERTAIN });
       render(payload);
+      if (isType) restoreSnapshot(previous);
       if (payload.ok) body.scrollTop = 0;
-      const focusTarget = body.querySelector('[aria-invalid="true"]') || body.querySelector('[data-reminder-saved]');
+      const focusTarget = body.querySelector('[aria-invalid="true"]') || body.querySelector(isType ? '[data-reminder-type-saved]' : '[data-reminder-saved]');
       if (focusTarget) { focusTarget.setAttribute('tabindex', '-1'); focusTarget.focus({ preventScroll: Boolean(payload.ok) }); }
     } catch (error) {
-      if (error.uncertain) uncertain.add(currentURL);
+      if (error.uncertain) unresolved.add(currentURL);
       setNotice(error.message);
     } finally {
       root.clearTimeout(timeout);
@@ -388,7 +456,13 @@
   function open(button) {
     if (posting) return;
     let url;
-    try { url = safeURL(button.dataset.remindersUrl); } catch (_) { return; }
+    try {
+      const target = new root.URL(safeURL(button.dataset.remindersUrl));
+      target.searchParams.delete('fecha_atencion');
+      const attention = attentionFrom(button);
+      if (attention) target.searchParams.set('fecha_atencion', attention);
+      url = safeURL(target.href);
+    } catch (_) { return; }
     createDialog();
     if (opener && opener !== button) opener.setAttribute('aria-expanded', 'false');
     const sameURL = url === currentURL;
@@ -409,5 +483,5 @@
     });
   }
 
-  return { init, safeURL, requestJSON, RequestError, suggestedDate, wireCalendarForm, snapshotCalendarForm, restoreCalendarForm };
+  return { init, safeURL, requestJSON, RequestError, attentionValue, attentionFrom, suggestedDate, wireCalendarForm, snapshotCalendarForm, restoreCalendarForm, calendarData };
 });

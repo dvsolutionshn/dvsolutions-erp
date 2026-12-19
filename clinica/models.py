@@ -85,6 +85,72 @@ class ConfiguracionClinica(models.Model):
         return f"Clinica - {self.empresa.nombre}"
 
 
+class TipoRecordatorioTratamiento(models.Model):
+    """Recomendación reutilizable de la empresa, con plazo fijado al crearla."""
+
+    empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name="tipos_recordatorio_tratamiento")
+    nombre = models.CharField(max_length=180)
+    clave_normalizada = models.CharField(max_length=180, editable=False)
+    meses = models.PositiveSmallIntegerField()
+    dias = models.PositiveSmallIntegerField(default=0)
+    activo = models.BooleanField(default=True)
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="tipos_recordatorio_tratamiento_creados",
+    )
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["nombre", "pk"]
+        verbose_name = "Tipo de recordatorio de tratamiento"
+        verbose_name_plural = "Tipos de recordatorio de tratamiento"
+        constraints = [
+            models.UniqueConstraint(
+                fields=("empresa", "clave_normalizada"), name="clinica_tipo_rec_nombre_unico",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(meses__gte=1, meses__lte=11, dias__in=(0, 15))
+                    | models.Q(meses=12, dias=0)
+                ),
+                name="clinica_tipo_rec_plazo_valido",
+            ),
+        ]
+
+    @staticmethod
+    def normalizar_nombre(nombre):
+        nombre = " ".join(unicodedata.normalize("NFKC", str(nombre or "")).split())
+        return nombre, nombre.casefold()
+
+    def clean(self):
+        super().clean()
+        self.nombre, self.clave_normalizada = self.normalizar_nombre(self.nombre)
+        if not self.nombre:
+            raise ValidationError({"nombre": "Indique el nombre del tipo de recordatorio."})
+        if (
+            not isinstance(self.meses, int) or isinstance(self.meses, bool)
+            or not isinstance(self.dias, int) or isinstance(self.dias, bool)
+            or not 1 <= self.meses <= 12 or self.dias not in (0, 15)
+            or (self.meses == 12 and self.dias)
+        ):
+            raise ValidationError({"meses": "Seleccione un plazo entre 1 y 12 meses, en pasos de medio mes."})
+        if not self._state.adding and self.pk:
+            anterior = type(self).objects.filter(pk=self.pk).values("meses", "dias").first()
+            if anterior and (anterior["meses"], anterior["dias"]) != (self.meses, self.dias):
+                raise ValidationError("El plazo de este tipo de recordatorio quedó fijado al crearlo.")
+
+    def save(self, *args, **kwargs):
+        # La restricción única decide también las creaciones simultáneas.
+        self.nombre, self.clave_normalizada = self.normalizar_nombre(self.nombre)
+        self.full_clean(validate_unique=False, validate_constraints=False)
+        if kwargs.get("update_fields") and {"nombre", "clave_normalizada"}.intersection(kwargs["update_fields"]):
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"nombre", "clave_normalizada"}
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.nombre
+
+
 class ProfesionalSalud(models.Model):
     empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name="profesionales_salud")
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
