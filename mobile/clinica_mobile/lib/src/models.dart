@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'clinical_form_models.dart';
+import 'clinical_photo_models.dart';
 
 const clinicCompanies = <ClinicCompany>[
   ClinicCompany('hospital_mia', 'Hospital Mía', 'H'),
@@ -122,6 +123,7 @@ class AppointmentSummary {
     this.canEdit = false,
     this.linkedControls = const [],
     this.actions = const [],
+    this.photos,
   });
   final String id;
   final String patientName;
@@ -141,6 +143,7 @@ class AppointmentSummary {
   final bool wallClock;
   final List<ClinicalLinkedControlDescriptor> linkedControls;
   final List<ClinicalAppointmentAction> actions;
+  final ClinicalPhotoDescriptor? photos;
   DateTime get displayStart => wallClock ? startsAt : startsAt.toLocal();
   DateTime get displayEnd => wallClock ? endsAt : endsAt.toLocal();
 }

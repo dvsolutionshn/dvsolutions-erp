@@ -33,6 +33,8 @@ from core.access import interfaz_clinica_activa, manuales_pdf_habilitados
 from core.audit_context import audit_scope
 from core.clinical_permissions import datos_paciente_limitados, pacientes_solo_tarjetas
 from core.read_only_permissions import rol_solo_lectura
+from crm.models import CitaCirugiaFoto, CitaCliente
+from facturacion.models import Producto
 
 from . import mutations, write_forms
 from .auth import ALLOWED_COMPANIES
@@ -57,6 +59,7 @@ PREFIXES = {("examen", "archivo"): "clinica/examenes/", ("evolucion", "imagen"):
             ("documento", "archivo"): "clinica/documentos/"}
 PDF_IMAGES = [".pdf", ".jpg", ".jpeg", ".png", ".webp"]
 FILE_FINGERPRINT_KEY = "_native_files"
+EVOLUTION_IMAGE_ALIAS_PREFIXES = ("clinica/pacientes/perfil/", "crm/citas/cirugias/")
 
 
 def native_mime_type(name):
@@ -199,20 +202,57 @@ def _foreign_aliases(company, patient, names):
     return forbidden
 
 
+def _read_path(context, patient, item, kind, part, field):
+    """Read original profile/surgery image aliases only in their own evolution.
+
+    The authorized historical evolution row is the authority, not the current
+    profile or an agenda permission. Existing references must still be original
+    compatible kinds owned by this same patient and company.
+    """
+    name = field.name or ""
+    prefix = next((value for value in EVOLUTION_IMAGE_ALIAS_PREFIXES if name.startswith(value)), None)
+    if kind != "evolucion" or part != "imagen" or prefix is None:
+        return _safe_path(field, PREFIXES[kind, part])
+    company = context.empresa_erp
+    _check_loaded(company, patient, kind, item)
+    name = _safe_path(field, prefix)
+    evolution = PacienteFotoEvolucion.objects.filter(imagen=name)
+    if (not evolution.filter(pk=item.pk, empresa=company, paciente=patient).exists()
+        or evolution.exclude(empresa=company, paciente=patient).exists()
+        or PacienteFotoEvolucion.objects.filter(video=name).exists()):
+        raise PermissionDenied("La imagen no corresponde a la evolución autorizada.")
+    for model_kind, model in MODELS.items():
+        if model is PacienteFotoEvolucion:
+            continue
+        if any(model.objects.filter(**{model_part: name}).exists() for model_part in PARTS[model_kind]):
+            raise PermissionDenied("La imagen contiene una referencia documental no compatible.")
+    profiles = Paciente.objects.filter(foto_perfil=name)
+    appointments = CitaCirugiaFoto.objects.filter(imagen=name)
+    if prefix == EVOLUTION_IMAGE_ALIAS_PREFIXES[0]:
+        profiles = profiles.exclude(pk=patient.pk, empresa=company)
+    else:
+        compatible = CitaCliente.objects.filter(empresa=company, paciente=patient).values("pk")
+        appointments = appointments.exclude(empresa=company, cita_id__in=compatible)
+    if (profiles.exists() or appointments.exists() or Producto.objects.filter(foto=name).exists()
+        or ManualReceta.objects.filter(archivo=name).exists()):
+        raise PermissionDenied("La imagen contiene una referencia fuera de su expediente autorizado.")
+    return name
+
+
 def _stamp(value):
     if isinstance(value, datetime):
         return timezone.localtime(value).replace(tzinfo=None).isoformat(timespec="seconds")
     return value.isoformat() if isinstance(value, date) else str(value or "")
 
 
-def _files(context, item, kind, forbidden):
+def _files(context, patient, item, kind, forbidden):
     allowed = puede_descargar_anexos(context, context.empresa_erp)
     result = []
     for part in PARTS[kind]:
         field = getattr(item, part)
         if not field:
             continue
-        name = _safe_path(field, PREFIXES[kind, part])
+        name = _read_path(context, patient, item, kind, part, field)
         if name in forbidden:
             raise PermissionDenied("El archivo pertenece a otro expediente.")
         size, available = None, False
@@ -249,7 +289,7 @@ def _serialize(context, patient, kind, item, forbidden):
             "occurred_at": _stamp(getattr(item, DATE_FIELDS[kind])), "created_at": _stamp(item.fecha_creacion),
             "status": getattr(item, "estado", ""), "status_label": item.get_estado_display() if kind == "consentimiento" else "",
             "description": getattr(item, "descripcion", "") or "", "metadata": metadata,
-            "files": _files(context, item, kind, forbidden)}
+            "files": _files(context, patient, item, kind, forbidden)}
 
 
 def listing(request, patient_id, kind="examen", category=None, q="", page=1, page_size=25):
@@ -304,7 +344,7 @@ def file(request, patient_id, kind, record_id, part="archivo"):
     field = getattr(item, part)
     if not field:
         raise Http404("El registro no tiene este archivo.")
-    name = _safe_path(field, PREFIXES[kind, part])
+    name = _read_path(context, patient, item, kind, part, field)
     if name in _foreign_aliases(context.empresa_erp, patient, {name}):
         raise PermissionDenied("El archivo pertenece a otro expediente.")
     try:
@@ -312,6 +352,11 @@ def file(request, patient_id, kind, record_id, part="archivo"):
             raise APIError("document_too_large", "El archivo se conserva completo; supera el límite de lectura de esta app (32 MiB).", 413)
     except (OSError, ValueError, SuspiciousFileOperation):
         raise Http404("El archivo no está disponible.")
+    if kind == "evolucion" and part == "imagen" and name.startswith(EVOLUTION_IMAGE_ALIAS_PREFIXES):
+        # Local import avoids a document/photo module import cycle. This helper
+        # verifies bytes only; clinical authorization above remains unchanged.
+        from .native_photos import _verify_image_file
+        return _verify_image_file(field)
     return field
 
 

@@ -628,9 +628,11 @@ class _ClinicalUploadFieldsState extends State<ClinicalUploadFields> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Archivos del documento',
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19),
+          Text(
+            controller.workspaceScope?.photo == true
+                ? 'Imagen de este registro'
+                : 'Archivos del documento',
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19),
           ),
           for (final upload
               in controller.definition?.uploads ??

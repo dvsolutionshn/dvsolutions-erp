@@ -2,7 +2,7 @@ import 'clinical_record_models.dart';
 import 'clinical_form_models.dart';
 
 const clinicalWorkspaceFeatures = {
-  'operations': {'suppliers', 'purchases', 'receipts'},
+  'operations': {'suppliers', 'purchases', 'receipts', 'product_photos'},
   'administration': {
     'clinical',
     'professionals',
@@ -27,6 +27,8 @@ const clinicalWorkspaceFeatures = {
     'preconsultations',
     'series',
     'photos',
+    'patient_photos',
+    'appointment_photos',
   },
 };
 
@@ -48,7 +50,8 @@ class ClinicalWorkspaceModule {
   final String? sourceName;
   final String createLabel, configureLabel;
   bool get sourceScoped =>
-      family == 'clinical' && {'availability', 'series'}.contains(feature);
+      family == 'clinical' &&
+      {'availability', 'series', 'appointment_photos'}.contains(feature);
   String get key => '$family/$feature';
   ClinicalWorkspaceScope scope({
     String action = 'create',

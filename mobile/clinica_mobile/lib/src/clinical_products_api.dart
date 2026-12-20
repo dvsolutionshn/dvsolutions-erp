@@ -166,6 +166,12 @@ extension ClinicalProductsApi on ClinicalApiClient {
     return ClinicalProductDetail(
       product,
       _clinicalReadSections(data['sections']),
+      photos: _photoDescriptor(
+        data['photos'],
+        family: 'operations',
+        feature: 'product_photos',
+        recordId: id,
+      ),
     );
   }
 

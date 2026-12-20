@@ -716,6 +716,8 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                           Text(
                             widget.stockScope != null
                                 ? 'Se usa la operación original de inventario. Revisá producto, lote, bodegas y cantidad. Los ajustes respetan FEFO y no se modifican facturas. Al pasar a segundo plano se descarta lo no guardado.'
+                                : widget.workspaceScope?.photo == true
+                                ? '${widget.workspaceScope!.feature == 'appointment_photos' ? 'Se añade una foto; las anteriores se conservan.' : 'Sólo se reemplaza la foto de este registro; el archivo anterior se conserva.'} Elegí una imagen JPG, PNG o WebP, sin cámara ni HEIC. El original del dispositivo no se modifica. La selección se descarta al cerrar sesión o pasar a segundo plano, salvo durante el selector iniciado aquí (hasta 2 minutos).'
                                 : widget.workspaceScope?.manual == true
                                 ? 'El PDF puede reemplazarse sólo al elegir otro archivo y guardar. Si no seleccionás otro, se conserva el PDF existente. Los datos y archivos seleccionados se descartan al cerrar sesión o pasar a segundo plano, salvo durante el selector iniciado aquí (hasta 2 minutos).'
                                 : widget.resource ==
@@ -769,6 +771,11 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                     ? 'Verificar el mismo intento'
                                     : widget.stockScope != null
                                     ? 'Revisar y guardar'
+                                    : widget.workspaceScope?.photo == true
+                                    ? widget.workspaceScope!.feature ==
+                                              'appointment_photos'
+                                          ? 'Añadir foto a la cirugía'
+                                          : 'Guardar foto'
                                     : widget.workspaceScope?.action ==
                                           'configure'
                                     ? 'Guardar cambios'

@@ -4,11 +4,11 @@ from .errors import APIError
 
 
 FEATURES = {
-    "operations": frozenset({"suppliers", "purchases", "receipts"}),
+    "operations": frozenset({"suppliers", "purchases", "receipts", "product_photos"}),
     "administration": frozenset({"clinical", "professionals", "services", "agenda_catalog",
         "users", "roles", "company", "advanced", "communication", "recipe_templates", "manuals"}),
     "clinical": frozenset({"expenses", "antecedents", "evaluation", "tricopigmentation",
-        "general", "preconsultations", "restrictions", "availability", "series", "photos"}),
+        "general", "preconsultations", "restrictions", "availability", "series", "photos", "patient_photos", "appointment_photos"}),
 }
 ACTIONS = frozenset({"create", "edit", "configure"})
 

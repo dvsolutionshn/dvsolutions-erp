@@ -1136,6 +1136,7 @@ class ClinicAppointmentDetails extends StatelessWidget {
     this.editableLinkedKinds = const {},
     this.onAction,
     this.executableActions = const {},
+    this.onPhotos,
   });
   final AppointmentSummary appointment;
   final bool isPreview;
@@ -1144,6 +1145,7 @@ class ClinicAppointmentDetails extends StatelessWidget {
   final Set<String> editableLinkedKinds;
   final ValueChanged<ClinicalAppointmentAction>? onAction;
   final Set<String> executableActions;
+  final VoidCallback? onPhotos;
 
   @override
   Widget build(BuildContext context) => FractionallySizedBox(
@@ -1231,6 +1233,15 @@ class ClinicAppointmentDetails extends StatelessWidget {
               onPressed: onEdit,
               icon: const Icon(Icons.edit_outlined),
               label: const Text('Editar cita'),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (onPhotos != null) ...[
+            OutlinedButton.icon(
+              key: const Key('appointment-photos'),
+              onPressed: onPhotos,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const Text('Fotos de la cirugía'),
             ),
             const SizedBox(height: 12),
           ],

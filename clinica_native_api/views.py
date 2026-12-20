@@ -2,6 +2,7 @@
 
 import json
 import logging
+from pathlib import PurePosixPath
 from importlib import import_module
 from datetime import date
 from functools import wraps
@@ -13,6 +14,7 @@ from django.http import Http404, JsonResponse
 from django.http.response import HttpResponseBase
 from django.http.multipartparser import MultiPartParserError
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.utils.functional import SimpleLazyObject
 from django.utils.cache import add_never_cache_headers
 from django.views.decorators.csrf import csrf_exempt
@@ -46,6 +48,8 @@ clinical_workspace = SimpleLazyObject(lambda: import_module("clinica_native_api.
 preconsultations = SimpleLazyObject(lambda: import_module("clinica_native_api.preconsultations"))
 native_agenda_extras = SimpleLazyObject(lambda: import_module("clinica_native_api.native_agenda_extras"))
 administration_documents = SimpleLazyObject(lambda: import_module("clinica_native_api.administration_documents"))
+native_photos = SimpleLazyObject(lambda: import_module("clinica_native_api.native_photos"))
+_PHOTO_FEATURES = {"product_photos", "patient_photos", "appointment_photos"}
 
 
 logger = logging.getLogger(__name__)
@@ -301,6 +305,7 @@ def patient(request, patient_id):
     result["data"]["can_view_recipes"] = recipes.can_open(request)
     result["data"]["can_view_documents"] = documents.can_open(request)
     result["data"].update(_patient_workflow_flags(request))
+    result["data"]["photos"] = native_photos.descriptor(request, "patient_photos", patient_id=patient_id)
     return {"company": _company(request.empresa_erp), **result}
 
 
@@ -344,6 +349,7 @@ def appointment(request, appointment_id):
                                            and appointment_writes.can_edit(request, appointment_id))
     result["data"]["linked_controls"] = linked_controls.by_appointment(request, appointment_id)
     result["data"]["actions"] = agenda_actions.descriptor(request, appointment_id)
+    result["data"]["photos"] = native_photos.descriptor(request, "appointment_photos", record_id=appointment_id)
     return {"company": _company(request.empresa_erp), **result}
 
 
@@ -412,8 +418,9 @@ def product(request, product_id):
     if request.method == "POST":
         return {"company": _company(request.empresa_erp),
                 "data": product_writes.submit(request, _write_payload(request), product_id=product_id)}
-    return {"company": _company(request.empresa_erp),
-            **inventory_reads.detail(request, product_id, mode=_inventory_mode(request))}
+    result = inventory_reads.detail(request, product_id, mode=_inventory_mode(request))
+    result["data"]["photos"] = native_photos.descriptor(request, "product_photos", record_id=product_id)
+    return {"company": _company(request.empresa_erp), **result}
 
 
 @endpoint("GET", writing=True)
@@ -479,6 +486,8 @@ def _workspace_module(family, feature=None):
     from .workspace_contract import FEATURES
     if family not in FEATURES or (feature is not None and feature not in FEATURES[family]):
         raise ValueError("Invalid workspace function")
+    if feature in _PHOTO_FEATURES:
+        return native_photos
     if family == "clinical" and feature == "preconsultations":
         return preconsultations
     if family == "clinical" and feature == "series":
@@ -493,8 +502,8 @@ def _workspace_modules():
 
 
 def _workspace_permissions(request):
-    return {key: value for module in _workspace_modules()
-            for key, value in module.permissions(request).items()}
+    return {**{key: value for module in _workspace_modules()
+            for key, value in module.permissions(request).items()}, **native_photos.permissions(request)}
 
 
 def _workspace_query(request, allowed):
@@ -523,6 +532,11 @@ def workspace_collection(request, family, feature):
     module = _workspace_module(family, feature)
     if request.method == "POST":
         context = _workspace_write_context(request, family, feature)
+        if feature in _PHOTO_FEATURES:
+            module._context(request, feature, context["action"], context["record_id"], context["patient_id"])
+            payload, files = _multipart_payload(request)
+            return {"company": _company(request.empresa_erp), "data": module.submit(request, feature,
+                context["action"], payload, record_id=context["record_id"], patient_id=context["patient_id"], files=files)}
         if family == "administration" and feature == "manuals":
             # Only this closed feature accepts an optional PDF. Check its
             # existing write permission/record before parsing an upload body.
@@ -535,6 +549,12 @@ def workspace_collection(request, family, feature):
                 context["action"], payload, record_id=context["record_id"], patient_id=context["patient_id"], files=files)}
         return {"company": _company(request.empresa_erp), "data": module.submit(request, feature,
             context["action"], _write_payload(request), record_id=context["record_id"], patient_id=context["patient_id"])}
+    if feature in _PHOTO_FEATURES:
+        context = _workspace_photo_context(request, family, feature, listing=True)
+        result = native_photos.listing(request, feature, context["action"], record_id=context["record_id"],
+            patient_id=context["patient_id"], page=_int_parameter(request, "page", 1, 9999),
+            page_size=_int_parameter(request, "page_size", 25, 50))
+        return {"company": _company(request.empresa_erp), **result}
     patient_id = _workspace_query(request, {"q", "page", "page_size", "patient_id"})
     if family != "clinical" and patient_id is not None:
         raise ValueError("Unexpected patient context")
@@ -545,11 +565,38 @@ def workspace_collection(request, family, feature):
 
 @endpoint("GET")
 def workspace_detail(request, family, feature, record_id):
+    if feature in _PHOTO_FEATURES:
+        raise Http404
     patient_id = _workspace_query(request, {"patient_id"})
     if family != "clinical" and patient_id is not None:
         raise ValueError("Unexpected patient context")
     result = _workspace_module(family, feature).detail(request, feature, record_id, patient_id=patient_id)
     return {"company": _company(request.empresa_erp), "data": result}
+
+
+def _workspace_photo_context(request, family, feature, *, listing=False):
+    if feature not in _PHOTO_FEATURES:
+        raise ValueError("Not a photo function")
+    from .workspace_contract import scope
+    patient_id = _workspace_query(request, {"action", "record_id", "patient_id"}
+        | ({"page", "page_size"} if listing else {"photo_id"}))
+    return scope(family, feature, request.GET.get("action", ""), _optional_inventory_id(request, "record_id"), patient_id)
+
+
+@endpoint(("GET", "HEAD"), binary=True)
+def workspace_photo_file(request, family, feature):
+    _workspace_module(family, feature)
+    context = _workspace_photo_context(request, family, feature)
+    # The request action describes the closed record context, not write rights.
+    native_photos._scope(feature, context["action"], context["record_id"], context["patient_id"])
+    file = native_photos.file(request, feature, record_id=context["record_id"], patient_id=context["patient_id"],
+        photo_id=_optional_inventory_id(request, "photo_id"))
+    from clinica.mobile_annexes import respuesta_archivo_anexo_app
+    response = respuesta_archivo_anexo_app(request, request.empresa_erp, file)
+    if response.status_code in (200, 206):
+        response["Content-Type"] = documents.native_mime_type(file.name)
+        response["Content-Disposition"] = content_disposition_header(False, "foto" + PurePosixPath(file.name).suffix.lower())
+    return response
 
 
 @endpoint("GET", writing=True)

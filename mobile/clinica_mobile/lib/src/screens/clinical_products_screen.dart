@@ -12,6 +12,7 @@ import '../widgets.dart';
 import 'clinical_form_screen.dart';
 import 'clinical_record_screen.dart';
 import 'clinical_product_history_screen.dart';
+import 'clinical_photos_screen.dart';
 
 const stockOperationLabels = {
   'lot': 'Registrar lote nuevo',
@@ -572,6 +573,31 @@ class _ProductDetailState extends State<_ProductDetail> {
             ),
             if (value != null) ...[
               ClinicCard(child: ProductSummaryCard(product: value.product)),
+              if (value.photos != null &&
+                  canOpenClinicalPhotos(widget.session, value.photos!))
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: OutlinedButton.icon(
+                    key: const Key('product-photos'),
+                    onPressed: _editing
+                        ? null
+                        : () async {
+                            setState(() => _editing = true);
+                            try {
+                              await showClinicalPhotos(
+                                context,
+                                session: widget.session,
+                                descriptor: value.photos!,
+                              );
+                              if (mounted && _read.current) await _read.load();
+                            } finally {
+                              if (mounted) setState(() => _editing = false);
+                            }
+                          },
+                    icon: const Icon(Icons.photo_outlined),
+                    label: const Text('Foto del producto'),
+                  ),
+                ),
               for (final section in value.sections)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),

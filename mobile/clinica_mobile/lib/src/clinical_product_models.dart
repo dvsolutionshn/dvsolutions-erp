@@ -1,5 +1,6 @@
 import 'clinical_record_models.dart';
 import 'clinical_form_models.dart';
+import 'clinical_photo_models.dart';
 
 const clinicalProductModes = {'catalog', 'stock'};
 const clinicalStockFilters = {'all', 'low', 'empty', 'expiring'};
@@ -46,9 +47,10 @@ class ClinicalProductPage {
 }
 
 class ClinicalProductDetail {
-  const ClinicalProductDetail(this.product, this.sections);
+  const ClinicalProductDetail(this.product, this.sections, {this.photos});
   final ClinicalProduct product;
   final List<ClinicalReadSection> sections;
+  final ClinicalPhotoDescriptor? photos;
 }
 
 class ClinicalProductLot {

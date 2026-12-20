@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-20",
+  "block": "Native completions 3: record-bound photos and preservation of evolution history",
+  "base_commit": "cb72c05a8e9e093173b5d463dad97ad985a50cf1",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "backend": {
+    "final_full_suite": {"distinct_passed": 610, "failed": 0, "skipped": 0, "collection": "Separate disjoint executions: 542 native auto-discovery cases; 37 explicit photo cases; 14 explicit series cases; 17 explicit document-administration cases", "system_check": "no issues"},
+    "photo_cases": 37,
+    "evolution_alias_cases": 12,
+    "photo_http_boundary_cases": 7,
+    "targeted_photo_alias_upload_document_tests": {"passed": 88, "failed": 0},
+    "original_web_native_patient_regressions": {"passed": 34, "failed": 0},
+    "real_policy_http": {"distinct_passed": 20, "failed": 0, "final_source_verified": true, "modules": 6, "extended_alias_photo_cases_included": 5},
+    "migrations": "No changes detected",
+    "independent_review": "Original permissions, filesystem aliases and Flutter contracts reviewed. The cross-feature evolution regression was caught and fixed: the two evolution-image read sites preserve historical original-save aliases under existing clinical authorization and strict known-reference quarantine, not a global writer-prefix relaxation."
+  },
+  "flutter": {"passed": 418, "failed": 0, "previous": 393, "new_contracts": 13, "new_widgets": 12, "analyzer": "No issues found"},
+  "responsive": {"renderer_tests_passed": 2, "synthetic_pngs": 60, "root_samples_reviewed": 4, "matrix": "10 original allowed contexts x 320/390 x form top/form bottom/gallery", "contexts": "Products and profiles in four clinics; surgery only in the originally authorized Hospital Mia/Servicios contexts", "physical_devices": false},
+  "android_debug_build": {"status": "build apk --debug --no-pub exited 0", "bytes": 185958162, "sha256": "668d3458d485463b5288eb846bd00c87bb95a2567299f5cc752320f5445fe647", "live": false, "distributed": false, "committed": false},
+  "preserved": ["Original patient/product/appointment data, stock, fiscal fields, roles and source gates", "Original upload bytes and all previous files", "Historical profile and surgery evolution aliases under their existing annex permissions", "No new catalogue, share permission, global account operation or physical deletion"],
+  "privacy": ["Photo metadata never reads whole image bytes; original references and paths are quarantined first", "Explicit private preview verifies JPEG/PNG/WebP and extension before streaming", "No media URL/path in DTOs, global image cache, automatic fetch/share/export or re-encoding", "Existing RAM-only privacy and stale-response rejection"],
+  "not_performed": ["Production deployment or activation", "Real patient, permission, account or stock mutations", "Real message sends", "Mac/Xcode iOS compilation/signing", "Physical phone file-provider/lifecycle acceptance", "Store purchases or publication"],
+  "remaining": ["Native invoicing UI scope decision: Facturar is still pending and was not implemented contrary to the no-invoicing-change instruction", "Separate source-board or financial subflows are not implied by per-record clinical controls", "Controlled activation and physical device acceptance; installed PWA not replaced"],
+  "conclusion": "Substantial source blocks validated, not the entire native app installed or production-ready. Historical web-test discrepancies are documented in the previous reports; no global zero-error claim."
+}

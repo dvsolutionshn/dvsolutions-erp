@@ -1,20 +1,23 @@
 {
   "schema_version": 1,
-  "reviewed_at": "2026-12-19",
+  "reviewed_at": "2026-12-20",
   "scope": "Native source status for four clinics; not a permission grant, deployment or phone certification",
   "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
-  "source_block": "Completions 1 and 2: operations, authorized administration, clinical workspace and clinical extras",
+  "source_block": "Completions 1, 2 and 3: operations, authorized administration, clinical workspace, extras and record photos",
   "validation": {
     "state": "synthetic_blocks_validation_and_android_debug_build_passed_not_phone_certification",
-    "backend_tests": 554,
-    "real_policy_http_cases": 15,
-    "latest_validation_report": "validation_extras_report.json",
-    "flutter_tests": 393,
+    "backend_tests": 610,
+    "backend_collection": "542 auto-discovered cases plus disjoint explicit modules: 37 record photos, 14 agenda series and 17 document administration; all passed on final source",
+    "real_policy_http_cases": 20,
+    "latest_validation_report": "validation_photos_report.json",
+    "flutter_tests": 418,
     "completions_2_new_contract_tests": 21,
     "completions_2_new_widget_tests": 12,
+    "completions_3_new_contract_tests": 13,
+    "completions_3_new_widget_tests": 12,
     "flutter_analyze_issues": 0,
-    "synthetic_rendered_pngs": 488,
-    "render_matrix": "Completions 1: 424; completions 2: 64; four companies at widths 320/390",
+    "synthetic_rendered_pngs": 548,
+    "render_matrix": "Completions 1: 424; completions 2: 64; completions 3: 60; four companies at widths 320/390, respecting original surgery restrictions",
     "render_transports": "No sockets, document sends or mutation POSTs"
   },
   "default_activation": "API, native writes and live client require separate controlled activation",
@@ -28,13 +31,14 @@
     "Product catalogue and forms, inventory, warehouses, FEFO lots, expiry filters, history, new lots, original negative adjustments and transfers"
   ],
   "new_workspace_source": {
-    "operations": ["suppliers", "purchases", "receipts_read_detail_pdf"],
+    "operations": ["suppliers", "purchases", "receipts_read_detail_pdf", "record_bound_product_photo"],
     "administration": ["clinical_hub", "professionals", "services", "agenda_catalog", "company_local_users_roles_permissions", "roles_readonly", "superuser_company_identity_contact", "authorized_advanced_options", "communication_without_credentials", "recipe_templates_create_edit", "manuals_create_edit_original_pdf"],
-    "clinical": ["antecedents", "specialized_evaluation", "specialized_tricopigmentation", "general_history_completion", "patient_booking_restrictions", "availability_blocks", "additional_expenses_documentary", "preconsultation_link_create_copy_and_scoped_monitoring", "original_recurring_series_creation"]
+    "clinical": ["antecedents", "specialized_evaluation", "specialized_tricopigmentation", "general_history_completion", "patient_booking_restrictions", "availability_blocks", "additional_expenses_documentary", "preconsultation_link_create_copy_and_scoped_monitoring", "original_recurring_series_creation", "record_bound_patient_profile_photo", "original_authorized_surgery_photo_append", "historical_evolution_photo_alias_reads"]
   },
   "partial_or_separate_work": [
     "Documentary receipt editing is not introduced by its read/detail/PDF adapter",
-    "Patient/product/appointment photo interfaces remain a separate subblock; existing clinical attachment/evolution uploads are preserved",
+    "Native Facturar/Ver facturas is not implemented: quickInvoice still resolves to the native pending screen. It was outside the no-invoicing-change boundary; explicit UI-only adaptation authorization was requested before expanding scope",
+    "Camera capture, HEIC conversion, video photo-gallery previews and real native file-provider behavior are not certified by the bounded JPEG/PNG/WebP picker",
     "Existing general and specialty reading is not permission to read every clinical area",
     "Calendar-linked control editing does not grant a foreign clinic control-board editor",
     "The initial parity inventory retains historical pending_native markers; it is not the connected app availability resolver"
@@ -46,6 +50,7 @@
     "Production deployment, real permission/account/stock mutations, automatic sends and App Store publication"
   ],
   "release_gates": [
+    "Resolve the native invoicing scope decision; do not declare whole-app parity while Facturar is pending",
     "Synthetic source validation does not replace controlled operational acceptance",
     "Review of server logging, controlled activation and authorized operational acceptance",
     "Physical iPhone/Android lifecycle, secure storage, file-provider and sharing validation",

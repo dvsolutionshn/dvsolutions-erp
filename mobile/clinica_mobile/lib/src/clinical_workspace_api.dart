@@ -13,6 +13,19 @@ void _validateWorkspaceScope(ClinicalWorkspaceScope scope) {
   }
   if (scope.recordId != null) _validateId(scope.recordId!);
   if (scope.patientId != null) _validateId(scope.patientId!);
+  if (scope.photo &&
+      (scope.feature == 'patient_photos'
+          ? scope.action != 'configure' ||
+                scope.recordId != null ||
+                scope.patientId == null
+          : scope.action !=
+                    (scope.feature == 'product_photos'
+                        ? 'edit'
+                        : 'configure') ||
+                scope.recordId == null ||
+                scope.patientId != null)) {
+    throw const ClinicalFailure('invalid_request');
+  }
   if ((scope.createsSeries || scope.createsPreconsultation) &&
       (scope.action != 'create' ||
           scope.recordId != null ||

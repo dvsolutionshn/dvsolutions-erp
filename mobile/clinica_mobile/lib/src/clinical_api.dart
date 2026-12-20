@@ -16,6 +16,7 @@ import 'clinical_files.dart';
 import 'clinical_registration_models.dart';
 import 'clinical_product_models.dart';
 import 'clinical_workspace_models.dart';
+import 'clinical_photo_models.dart';
 
 part 'clinical_documents_api.dart';
 part 'clinical_workflows_api.dart';
@@ -24,6 +25,7 @@ part 'clinical_agenda_api.dart';
 part 'clinical_registration_api.dart';
 part 'clinical_products_api.dart';
 part 'clinical_workspace_api.dart';
+part 'clinical_photos_api.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {
@@ -119,6 +121,8 @@ class ClinicalFailure implements Exception {
     'clinical_history_completed' => 'Esta historia clínica ya está completada. No se generó otro enlace. Cerrá el formulario y consultá el registro.',
     'administration_document_unavailable' => 'El formulario administrativo no está disponible. No se modificó la plantilla ni el manual.',
     'series_result_unavailable' => 'No se pudo confirmar el resultado completo de la serie. Revisá la agenda antes de crear otra; no se reintenta automáticamente.',
+    'photo_save_unavailable' => 'El guardado original de la foto no está disponible. Revisá el registro antes de volver a intentarlo; no se reintenta automáticamente.',
+    'invalid_upload' => 'El archivo no fue aceptado. Revisá su formato y tamaño; el original se conserva.',
     'workspace_rebase_conflict' => 'El formulario de la compra cambió después del alta auxiliar. Se conserva el borrador, pero no se enviará. Revisalo antes de recargar expresamente.',
     'workspace_rebase_required' => 'No se pudo actualizar la revisión de la compra después del alta auxiliar. El borrador se conserva sin enviar; revisalo antes de recargar.',
     'workspace_auxiliary_unconfirmed' => 'El alta auxiliar quedó sin confirmar. La compra se conserva sin enviar hasta revisar ese resultado y recargar expresamente.',
@@ -674,6 +678,14 @@ class ClinicalApiClient {
         projected[entry.key] = entry.value;
       }
     }
+    if (data['photos'] != null) {
+      projected['photos'] = _photoDescriptor(
+        data['photos'],
+        family: 'clinical',
+        feature: 'patient_photos',
+        patientId: id,
+      );
+    }
     return Map.unmodifiable(projected);
   }
 
@@ -759,8 +771,14 @@ class ClinicalApiClient {
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
     );
+    final data = _object(json['data']);
+    if (data['photos'] != null &&
+        !{'hospital_mia', 'serviciosmedicos'}.contains(scope.company.slug)) {
+      throw const ClinicalFailure('invalid_response');
+    }
     final appointment = _appointment(
-      _object(json['data']),
+      data,
+      includePhotos: true,
       sourceFromMeta: _optionalString(
         _object(json['meta'] ?? <String, dynamic>{}),
         'source_company_slug',
@@ -935,6 +953,10 @@ class ClinicalApiClient {
     String? documentCategory,
   }) async {
     final scope = _active();
+    if (resource == ClinicalFormResource.workspace &&
+        workspaceScope?.photo == true) {
+      _validatePhotoCompany(workspaceScope!, scope.company.slug);
+    }
     if (id != null) _validateId(id);
     if (date != null) _day(date);
     final json = await _request(
@@ -957,7 +979,9 @@ class ClinicalApiClient {
     if (resource == ClinicalFormResource.workspace &&
         (workspaceScope?.createsPreconsultation == true ||
             workspaceScope?.recipeTemplate == true ||
-            workspaceScope?.manual == true) &&
+            workspaceScope?.manual == true ||
+            (workspaceScope?.photo == true &&
+                workspaceScope?.sourceScoped != true)) &&
         data['source_company'] != null &&
         _company(data['source_company']).slug != scope.company.slug) {
       throw const ClinicalFailure('invalid_response');
@@ -1056,6 +1080,10 @@ class ClinicalApiClient {
     }
     final scope = _active();
     if (form.id != null) _validateId(form.id!);
+    if (form.resource == ClinicalFormResource.workspace &&
+        form.workspaceScope?.photo == true) {
+      _validatePhotoCompany(form.workspaceScope!, scope.company.slug);
+    }
     final permitted = form.fields
         .where((field) => !field.readOnly)
         .map((field) => field.name)
@@ -1082,7 +1110,27 @@ class ClinicalApiClient {
     final usesMultipart =
         form.resource == ClinicalFormResource.document ||
         (form.resource == ClinicalFormResource.workspace &&
-            form.workspaceScope?.manual == true);
+            (form.workspaceScope?.manual == true ||
+                form.workspaceScope?.photo == true));
+    if (form.resource == ClinicalFormResource.workspace &&
+        form.workspaceScope?.photo == true &&
+        (fields.isNotEmpty ||
+            files.length != 1 ||
+            !files.containsKey(form.workspaceScope!.photoPart))) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    if (form.resource == ClinicalFormResource.workspace &&
+        form.workspaceScope?.photo == true) {
+      final photoScope = form.workspaceScope!,
+          file = files[form.workspaceScope!.photoPart]!;
+      if (file.bytes.length > photoScope.photoMaximumBytes) {
+        throw const ClinicalFailure('upload_too_large', status: 413);
+      }
+      if (_photoMime['.${file.name.split('.').last.toLowerCase()}'] !=
+          file.mime) {
+        throw const ClinicalFailure('invalid_upload', status: 422);
+      }
+    }
     if (!usesMultipart && files.isNotEmpty) {
       throw const ClinicalFailure('invalid_request');
     }
@@ -1127,6 +1175,13 @@ class ClinicalApiClient {
           (form.resource != ClinicalFormResource.stockOperation &&
               form.id != null &&
               id != form.id)) {
+        throw const ClinicalFailure('invalid_response');
+      }
+      if (form.resource == ClinicalFormResource.workspace &&
+          form.workspaceScope?.photo == true &&
+          (id != form.workspaceScope!.photoOwnerId ||
+              data.length != 2 ||
+              !data.keys.every({'id', 'saved'}.contains))) {
         throw const ClinicalFailure('invalid_response');
       }
       final created = _workspaceCreatedResult(form, data, config.origin!);
@@ -1315,6 +1370,8 @@ class ClinicalApiClient {
         'clinical_history_completed',
         'administration_document_unavailable',
         'series_result_unavailable',
+        'photo_save_unavailable',
+        'invalid_upload',
       };
       final raw = json['code'];
       final code = raw is String && known.contains(raw)
@@ -1460,6 +1517,7 @@ int? _color(Map<String, dynamic> map, String key) {
 AppointmentSummary _appointment(
   Map<String, dynamic> map, {
   String? sourceFromMeta,
+  bool includePhotos = false,
 }) {
   final start = _wallTime(_string(map, 'starts_at')),
       end = _wallTime(_string(map, 'ends_at'));
@@ -1481,6 +1539,14 @@ AppointmentSummary _appointment(
     canEdit: _capability(map, 'can_edit'),
     linkedControls: _appointmentLinkedControls(map),
     actions: _appointmentActions(map, sourceFromMeta: sourceFromMeta),
+    photos: includePhotos
+        ? _photoDescriptor(
+            map['photos'],
+            family: 'clinical',
+            feature: 'appointment_photos',
+            recordId: _id(map),
+          )
+        : null,
   );
 }
 
@@ -1675,7 +1741,9 @@ ClinicalFormDefinition _clinicalForm(
   final rawSections = data['sections'];
   if (rawSections is! List ||
       (rawSections.isEmpty &&
-          resource != ClinicalFormResource.registrationLink) ||
+          resource != ClinicalFormResource.registrationLink &&
+          !(resource == ClinicalFormResource.workspace &&
+              workspaceScope?.photo == true)) ||
       rawSections.length >
           (resource == ClinicalFormResource.workspace ? 40 : 20)) {
     throw const ClinicalFailure('invalid_response');
@@ -1945,10 +2013,19 @@ ClinicalFormDefinition _clinicalForm(
   }
   String? patientName;
   String? subjectName;
+  if (resource == ClinicalFormResource.workspace &&
+      workspaceScope?.photo == true &&
+      (workspaceScope!.feature == 'patient_photos'
+          ? data['patient'] == null
+          : data['subject'] == null)) {
+    throw const ClinicalFailure('invalid_response');
+  }
   if (resource == ClinicalFormResource.workspace && data['subject'] != null) {
     final subject = _object(data['subject']);
-    if (workspaceScope?.family != 'administration' ||
-        workspaceScope?.feature != 'users' ||
+    if (!((workspaceScope?.family == 'administration' &&
+                workspaceScope?.feature == 'users') ||
+            (workspaceScope?.photo == true &&
+                workspaceScope?.feature != 'patient_photos')) ||
         workspaceScope?.recordId == null ||
         _id(subject) != workspaceScope!.recordId) {
       throw const ClinicalFailure('invalid_response');
@@ -2017,7 +2094,14 @@ ClinicalFormDefinition _clinicalForm(
         : null,
     uploads:
         resource == ClinicalFormResource.workspace &&
-            workspaceScope?.manual == true
+            workspaceScope?.photo == true
+        ? _photoUploads(
+            data,
+            workspaceScope!,
+            sections.expand((section) => section.fields),
+          )
+        : resource == ClinicalFormResource.workspace &&
+              workspaceScope?.manual == true
         ? _workspaceManualUploads(data, workspaceScope!)
         : resource == ClinicalFormResource.document
         ? _documentUploads(data['uploads'])

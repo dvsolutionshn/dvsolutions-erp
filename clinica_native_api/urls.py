@@ -8,6 +8,7 @@ urlpatterns = [
     path("workspace/", views.workspace_catalog, name="workspace_catalog"),
     path("workspace/<slug:family>/<slug:feature>/form/", views.workspace_form, name="workspace_form"),
     path("workspace/<slug:family>/<slug:feature>/options/", views.workspace_options, name="workspace_options"),
+    path("workspace/<slug:family>/<slug:feature>/file/", views.workspace_photo_file, name="workspace_photo_file"),
     path("workspace/<slug:family>/<slug:feature>/<int:record_id>/document/", views.workspace_document, name="workspace_document"),
     path("workspace/<slug:family>/<slug:feature>/<int:record_id>/", views.workspace_detail, name="workspace_detail"),
     path("workspace/<slug:family>/<slug:feature>/", views.workspace_collection, name="workspace_collection"),

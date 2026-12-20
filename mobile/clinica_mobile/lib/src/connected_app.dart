@@ -21,6 +21,8 @@ import 'screens/clinical_registration_screen.dart';
 import 'screens/clinical_products_screen.dart';
 import 'screens/clinical_product_history_screen.dart';
 import 'clinical_workspace_models.dart';
+import 'clinical_photo_models.dart';
+import 'screens/clinical_photos_screen.dart';
 import 'clinical_record_state.dart';
 import 'screens/clinical_workspace_screen.dart';
 import 'clinical_administrative_review.dart';
@@ -307,6 +309,25 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       load: () => _session.api.patientDetail(id),
       builder: (context, values) => _PatientDetails(
         values: values,
+        onPhotos:
+            values['photos'] is ClinicalPhotoDescriptor &&
+                canOpenClinicalPhotos(
+                  _session,
+                  values['photos'] as ClinicalPhotoDescriptor,
+                )
+            ? () {
+                final descriptor = values['photos'] as ClinicalPhotoDescriptor;
+                Navigator.pop(context);
+                unawaited(
+                  showClinicalPhotos(
+                    this.context,
+                    session: _session,
+                    descriptor: descriptor,
+                    onSaved: _patients.refresh,
+                  ),
+                );
+              }
+            : null,
         onMoreClinical: _patientModules.isEmpty
             ? null
             : () {
@@ -482,6 +503,21 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       builder: (context, item) => ClinicAppointmentDetails(
         appointment: item,
         isPreview: false,
+        onPhotos:
+            item.photos != null && canOpenClinicalPhotos(_session, item.photos!)
+            ? () {
+                final descriptor = item.photos!;
+                Navigator.pop(context);
+                unawaited(
+                  showClinicalPhotos(
+                    this.context,
+                    session: _session,
+                    descriptor: descriptor,
+                    onSaved: _agenda.refresh,
+                  ),
+                );
+              }
+            : null,
         editableLinkedKinds: {
           for (final descriptor in item.linkedControls)
             if (canEditClinicalLinkedControl(_session, descriptor))
@@ -1462,11 +1498,13 @@ class _PatientDetails extends StatelessWidget {
     this.onCamera,
     this.onPostSurgical,
     this.onMoreClinical,
+    this.onPhotos,
   });
   final Map<String, dynamic> values;
   final VoidCallback? onEdit;
   final VoidCallback? onRecord;
   final VoidCallback? onMoreClinical;
+  final VoidCallback? onPhotos;
   final VoidCallback? onRecipes, onDocuments;
   final VoidCallback? onTreatments,
       onPlans,
@@ -1549,6 +1587,16 @@ class _PatientDetails extends StatelessWidget {
               onPressed: onRecipes,
               icon: const Icon(Icons.medication_outlined),
               label: const Text('Recetas'),
+            ),
+          ),
+        if (onPhotos != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: OutlinedButton.icon(
+              key: const Key('patient-photos'),
+              onPressed: onPhotos,
+              icon: const Icon(Icons.photo_outlined),
+              label: const Text('Foto del paciente'),
             ),
           ),
         if (onDocuments != null)

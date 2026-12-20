@@ -1478,6 +1478,25 @@ def crear_paciente(request, empresa_slug):
     return render(request, "clinica/paciente_form.html", {"empresa": empresa, "form": form, "titulo": "Nuevo paciente"})
 
 
+def _guardar_foto_perfil_paciente_formulario(paciente, form, empresa, usuario, foto_anterior):
+    """Original profile/evolution save, shared without changing its web flow."""
+    foto_nueva = paciente.foto_perfil.name if paciente.foto_perfil else ""
+    if form.cleaned_data.get("foto_perfil"):
+        paciente.foto_perfil = form.cleaned_data.get("foto_perfil")
+        paciente.save(update_fields=["foto_perfil"])
+        foto_nueva = paciente.foto_perfil.name if paciente.foto_perfil else ""
+    if foto_nueva and foto_nueva != foto_anterior:
+        PacienteFotoEvolucion.objects.create(
+            empresa=empresa,
+            paciente=paciente,
+            imagen=paciente.foto_perfil,
+            tipo="evolucion",
+            titulo="Actualizacion de foto de perfil",
+            descripcion="Foto registrada desde la edicion del paciente.",
+            creado_por=usuario,
+        )
+
+
 @login_required
 def editar_paciente(request, empresa_slug, paciente_id):
     empresa = _empresa_desde_slug(empresa_slug)
@@ -1541,21 +1560,9 @@ def editar_paciente(request, empresa_slug, paciente_id):
                         form,
                         identidad_anterior=identidad_anterior,
                     )
-                    foto_nueva = paciente.foto_perfil.name if paciente.foto_perfil else ""
-                    if form.cleaned_data.get("foto_perfil"):
-                        paciente.foto_perfil = form.cleaned_data.get("foto_perfil")
-                        paciente.save(update_fields=["foto_perfil"])
-                        foto_nueva = paciente.foto_perfil.name if paciente.foto_perfil else ""
-                    if foto_nueva and foto_nueva != foto_anterior:
-                        PacienteFotoEvolucion.objects.create(
-                            empresa=empresa,
-                            paciente=paciente,
-                            imagen=paciente.foto_perfil,
-                            tipo="evolucion",
-                            titulo="Actualizacion de foto de perfil",
-                            descripcion="Foto registrada desde la edicion del paciente.",
-                            creado_por=request.user,
-                        )
+                    _guardar_foto_perfil_paciente_formulario(
+                        paciente, form, empresa, request.user, foto_anterior,
+                    )
             except ValidationError as exc:
                 logger.warning("No se pudo editar paciente con formulario general en %s: %s", empresa.slug, exc)
                 if hasattr(exc, "message_dict"):

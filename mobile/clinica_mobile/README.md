@@ -331,8 +331,21 @@ seguimiento según autor/permiso original, copia explícita de una dirección
 efímera y series originales con comprobante exacto y confirmación de cantidad.
 Plantillas de recetas y manuales PDF también reutilizan los formularios,
 medicamentos y guardados originales. No adjuntar otro PDF conserva el existente;
-su sustitución utiliza un archivo nuevo, sin borrar el anterior. Las interfaces
-separadas de fotos siguen pendientes. Facturación y cobros no se amplían. Los
+su sustitución utiliza un archivo nuevo, sin borrar el anterior.
+
+Las fichas de paciente, producto y cirugía autorizada incorporan sus fotos sin
+otro catálogo paralelo. Perfil/producto sólo reemplazan su foto; cirugía añade
+una imagen y conserva las anteriores. Se mantienen los archivos previos, el
+historial de Evolución y los permisos originales. La galería muestra metadatos
+paginados, no carga todas las imágenes: el visor privado se abre explícitamente.
+JPG/PNG/WebP se validan sin reescribir bytes; cámara, HEIC y otros formatos no
+adquieren soporte por esta adaptación. Los archivos históricos de otro formato
+se conservan y se advierten en la galería.
+
+Facturación nativa **sigue pendiente**: el acceso `Facturar` todavía abre la
+pantalla pendiente, no una operación conectada. Se pidió autorización específica
+para adaptar su interfaz sin alterar la web o lógica fiscal. Publicar estos
+bloques no completa ni instala toda la app. Facturación y cobros no se amplían. Los
 flags de activación siguen apagados y no se certifica un teléfono físico ni una
 publicación de iOS por añadir estas pantallas.
 

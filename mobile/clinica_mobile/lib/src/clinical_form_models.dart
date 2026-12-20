@@ -31,7 +31,19 @@ class ClinicalWorkspaceScope {
   final String family, feature, action;
   final String? recordId, patientId;
   bool get sourceScoped =>
-      family == 'clinical' && {'availability', 'series'}.contains(feature);
+      family == 'clinical' &&
+      {'availability', 'series', 'appointment_photos'}.contains(feature);
+  bool get photo => photoPart != null;
+  String? get photoPart => switch ((family, feature)) {
+    ('operations', 'product_photos') => 'foto',
+    ('clinical', 'patient_photos') => 'foto_perfil',
+    ('clinical', 'appointment_photos') => 'fotos_cirugia',
+    _ => null,
+  };
+  int get photoMaximumBytes =>
+      (feature == 'patient_photos' ? 8 : 30) * 1024 * 1024;
+  String? get photoOwnerId =>
+      feature == 'patient_photos' ? patientId : recordId;
   bool get createsSeries => family == 'clinical' && feature == 'series';
   bool get createsPreconsultation =>
       family == 'clinical' && feature == 'preconsultations';

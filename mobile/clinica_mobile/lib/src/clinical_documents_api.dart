@@ -462,7 +462,10 @@ ClinicalRecipeForm _recipeForm(Object? value) {
   );
 }
 
-List<ClinicalUploadDefinition> _documentUploads(Object? value) {
+List<ClinicalUploadDefinition> _documentUploads(
+  Object? value, {
+  Set<String> allowedNames = const {'archivo', 'imagen', 'video'},
+}) {
   if (value is! List || value.isEmpty || value.length > 3) {
     throw const ClinicalFailure('invalid_response');
   }
@@ -474,7 +477,7 @@ List<ClinicalUploadDefinition> _documentUploads(Object? value) {
           extensions = data['allowed_extensions'],
           types = data['content_types'],
           maximum = data['max_bytes'];
-      if (!{'archivo', 'imagen', 'video'}.contains(name) ||
+      if (!allowedNames.contains(name) ||
           !names.add(name) ||
           maximum is! int ||
           maximum < 1 ||

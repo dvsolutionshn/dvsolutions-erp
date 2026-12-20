@@ -339,8 +339,15 @@ Los archivos de manuales mantienen los límites y validadores originales y el
 transporte multipart cerrado. Una edición sin archivo conserva el PDF; reemplazarlo
 genera otra ubicación segura y nunca elimina el archivo anterior. Se comparten
 los primitivos existentes de almacenamiento, sin exponer rutas de disco o URLs.
-Las fotos por registro siguen siendo un subbloque separado, no una habilitación
-implícita de todos los archivos. No hay nuevas migraciones ni privilegios.
+Las fotos se adaptan por registro, sin un catálogo paralelo ni habilitación
+implícita de archivos: permisos independientes de consulta/carga, perfil/producto
+reemplazados sin borrar archivos y cirugía por adición original. Los metadatos
+no abren imágenes; el visor privado valida formato y referencias. Los alias que
+los guardados originales añaden a Evolución mantienen su permiso clínico original,
+su fila histórica y comprobaciones de todas las referencias conocidas. Sólo esas
+dos rutas de lectura de imagen aceptan los prefijos originales de perfil/cirugía;
+no cambia ningún prefijo de escritura ni se permiten archivos de otra ficha.
+No hay nuevas migraciones ni privilegios.
 
 ## Revisión de activación
 
