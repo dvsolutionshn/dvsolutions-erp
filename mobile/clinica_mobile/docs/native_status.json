@@ -3,16 +3,18 @@
   "reviewed_at": "2026-12-19",
   "scope": "Native source status for four clinics; not a permission grant, deployment or phone certification",
   "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
-  "source_block": "Completions 1: operations, authorized administration and selected clinical gaps",
+  "source_block": "Completions 1 and 2: operations, authorized administration, clinical workspace and clinical extras",
   "validation": {
-    "state": "synthetic_block_validation_passed_not_phone_certification",
-    "flutter_tests": 360,
-    "new_contract_tests": 31,
-    "new_widget_tests": 19,
-    "new_target_label_test": 1,
+    "state": "synthetic_blocks_validation_and_android_debug_build_passed_not_phone_certification",
+    "backend_tests": 554,
+    "real_policy_http_cases": 15,
+    "latest_validation_report": "validation_extras_report.json",
+    "flutter_tests": 393,
+    "completions_2_new_contract_tests": 21,
+    "completions_2_new_widget_tests": 12,
     "flutter_analyze_issues": 0,
-    "synthetic_rendered_pngs": 424,
-    "render_matrix": "53 scenes x 4 companies x 2 widths (320 and 390)",
+    "synthetic_rendered_pngs": 488,
+    "render_matrix": "Completions 1: 424; completions 2: 64; four companies at widths 320/390",
     "render_transports": "No sockets, document sends or mutation POSTs"
   },
   "default_activation": "API, native writes and live client require separate controlled activation",
@@ -27,13 +29,12 @@
   ],
   "new_workspace_source": {
     "operations": ["suppliers", "purchases", "receipts_read_detail_pdf"],
-    "administration": ["clinical_hub", "professionals", "services", "agenda_catalog", "company_local_users_roles_permissions", "roles_readonly", "superuser_company_identity_contact", "authorized_advanced_options", "communication_without_credentials"],
-    "clinical": ["antecedents", "specialized_evaluation", "specialized_tricopigmentation", "general_history_completion", "patient_booking_restrictions", "availability_blocks", "additional_expenses_documentary"]
+    "administration": ["clinical_hub", "professionals", "services", "agenda_catalog", "company_local_users_roles_permissions", "roles_readonly", "superuser_company_identity_contact", "authorized_advanced_options", "communication_without_credentials", "recipe_templates_create_edit", "manuals_create_edit_original_pdf"],
+    "clinical": ["antecedents", "specialized_evaluation", "specialized_tricopigmentation", "general_history_completion", "patient_booking_restrictions", "availability_blocks", "additional_expenses_documentary", "preconsultation_link_create_copy_and_scoped_monitoring", "original_recurring_series_creation"]
   },
   "partial_or_separate_work": [
     "Documentary receipt editing is not introduced by its read/detail/PDF adapter",
-    "Preconsultation links and monitoring, recurring appointment series and appointment photos remain separate subblocks",
-    "Patient/product photos, recipe-template administration and manual administration are not implied by their read/use flows",
+    "Patient/product/appointment photo interfaces remain a separate subblock; existing clinical attachment/evolution uploads are preserved",
     "Existing general and specialty reading is not permission to read every clinical area",
     "Calendar-linked control editing does not grant a foreign clinic control-board editor",
     "The initial parity inventory retains historical pending_native markers; it is not the connected app availability resolver"

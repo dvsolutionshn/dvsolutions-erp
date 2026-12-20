@@ -40,6 +40,7 @@ class AgendaScreen extends StatefulWidget {
     this.initialPeriod = 'all',
     this.onCreateAppointment,
     this.onAvailability,
+    this.onSeries,
     this.initialView = 'day',
     this.calendar,
     this.onViewChanged,
@@ -56,6 +57,7 @@ class AgendaScreen extends StatefulWidget {
   final String initialPeriod;
   final VoidCallback? onCreateAppointment;
   final VoidCallback? onAvailability;
+  final VoidCallback? onSeries;
   final String initialView;
   final ClinicalAgendaCalendar? calendar;
   final ValueChanged<String>? onViewChanged;
@@ -272,6 +274,20 @@ class _AgendaScreenState extends State<AgendaScreen> {
                             : 'Nueva cita',
                       ),
                     ),
+                  if (widget.onSeries != null) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: widget.onSeries,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: .4),
+                        ),
+                      ),
+                      icon: const Icon(Icons.event_repeat),
+                      label: const Text('Agendar serie de citas'),
+                    ),
+                  ],
                   if (widget.onAvailability != null) ...[
                     const SizedBox(height: 10),
                     OutlinedButton.icon(

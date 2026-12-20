@@ -930,6 +930,26 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
         ClinicSection.agenda when capabilities.agendaRead => AgendaScreen(
           snapshot: snapshot,
           onBack: () => _open(ClinicSection.home),
+          onSeries:
+              capabilities.allows('workspace_clinical_series') &&
+                  _workspace.data?.any(
+                        (module) => module.key == 'clinical/series',
+                      ) ==
+                      true
+              ? () => unawaited(
+                  showClinicalWorkspace(
+                    context,
+                    session: _session,
+                    module: _workspace.data!.singleWhere(
+                      (module) => module.key == 'clinical/series',
+                    ),
+                    onSaved: () {
+                      _agenda.refresh();
+                      unawaited(_workspace.load());
+                    },
+                  ),
+                )
+              : null,
           onAvailability:
               capabilities.allows('workspace_clinical_availability') &&
                   _workspace.data?.any(
@@ -996,6 +1016,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
               'antecedentes': 'clinical/antecedents',
               'evaluaciones': 'clinical/evaluation',
               'gastos_adicionales': 'clinical/expenses',
+              'plantillas_recetas': 'administration/recipe_templates',
             }.entries)
               if (_workspace.data?.any((module) => module.key == entry.value) ==
                       true &&

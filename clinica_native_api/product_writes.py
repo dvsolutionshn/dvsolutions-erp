@@ -110,10 +110,10 @@ def can_edit(request, product_id):
         return False
 
 
-def _digest(queryset):
+def _digest(queryset, fields=()):
     """Exact bounded-memory revision, including every row across iterator chunks."""
     digest = sha256()
-    for row in queryset.order_by("pk").values().iterator(chunk_size=200):
+    for row in queryset.order_by("pk").values(*fields).iterator(chunk_size=200):
         # Each row is keyed before aggregation; no unsalted stock/cost digest
         # or model values are placed in the durable native receipt.
         digest.update(mutations.fingerprint(row).encode("ascii"))

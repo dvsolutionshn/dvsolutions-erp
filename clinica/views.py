@@ -2725,6 +2725,16 @@ def enviar_manuales_pdf(request, empresa_slug):
     )
 
 
+def _guardar_manual_receta_formulario(form, empresa, usuario):
+    """Original manual save, shared without changing the browser flow."""
+    objeto = form.save(commit=False)
+    objeto.empresa = empresa
+    if not objeto.creado_por_id:
+        objeto.creado_por = usuario
+    objeto.save()
+    return objeto
+
+
 def _manual_receta_form_view(request, empresa, manual=None):
     autorizar_manuales_app(request, empresa, _puede_administrar_manuales_receta(request.user, empresa))
     if not manuales_pdf_habilitados(empresa):
@@ -2738,11 +2748,7 @@ def _manual_receta_form_view(request, empresa, manual=None):
         empresa=empresa,
     )
     if request.method == "POST" and form.is_valid():
-        objeto = form.save(commit=False)
-        objeto.empresa = empresa
-        if not objeto.creado_por_id:
-            objeto.creado_por = request.user
-        objeto.save()
+        objeto = _guardar_manual_receta_formulario(form, empresa, request.user)
         messages.success(request, f"Manual «{objeto.titulo}» guardado correctamente.")
         return volver_manuales_app(request, empresa, can_view=_puede_consultar_manual_receta(request.user, empresa), admin=True)
     return render_manuales_app(
@@ -4788,44 +4794,10 @@ def generar_enlace_preconsulta(request, empresa_slug, paciente_id, tipo="general
     cita, seleccion = _cita_enlace_preconsulta(request, empresa, paciente, tipo)
     if seleccion is not None:
         return seleccion
-    ultima_historia_general = (
-        paciente.preconsultas.filter(tipo="general", estado="completada")
-        .order_by("-fecha_completada", "-fecha_creacion", "-id")
-        .first() if not delegado else None
-    )
-    datos_pasos_iniciales = {}
-    if ultima_historia_general and isinstance(ultima_historia_general.datos_generales, dict):
-        datos_previos = ultima_historia_general.datos_generales
-        campos_generales = PreconsultaClinicaPublicaForm.CAMPOS_PASOS_INICIALES - {
-            "motivo_categoria", "procedimientos_interes", "procedimientos_interes_otros",
-        }
-        datos_pasos_iniciales = {
-            campo: deepcopy(datos_previos[campo])
-            for campo in campos_generales
-            if campo in datos_previos
-        }
-    token_raw, token_hash, token_preview = generar_token_preconsulta()
-    with transaction.atomic():
-        Paciente.objects.select_for_update().only("pk").get(pk=paciente.pk)
-        if tipo == "general" and historia_general_completada(empresa, paciente):
-            messages.info(request, MENSAJE_HISTORIA_COMPLETA)
-            return redirect(_volver_desde_enlace(request, empresa, paciente))
-        pendientes = paciente.preconsultas.filter(empresa=empresa, cita=cita, estado="pendiente", tipo=tipo)
-        if delegado:
-            pendientes = pendientes.filter(sin_datos_previos=True)
-        pendientes.update(estado="revocada")
-        preconsulta = PreconsultaClinica.objects.create(
-            empresa=empresa,
-            paciente=paciente,
-            cita=cita,
-            tipo=tipo,
-            token_hash=token_hash,
-            token_preview=token_preview,
-            fecha_expiracion=timezone.now() + timezone.timedelta(days=7),
-            datos_generales=datos_pasos_iniciales,
-            creada_por=request.user,
-            sin_datos_previos=delegado,
-        )
+    preconsulta, token_raw = _crear_preconsulta_enlace(empresa, paciente, request.user, tipo, cita, delegado)
+    if preconsulta is None:
+        messages.info(request, MENSAJE_HISTORIA_COMPLETA)
+        return redirect(_volver_desde_enlace(request, empresa, paciente))
     enlace_publico = request.build_absolute_uri(
         reverse("clinica_preconsulta_publica", args=[token_raw])
     )
@@ -4850,6 +4822,49 @@ def generar_enlace_preconsulta(request, empresa_slug, paciente_id, tipo="general
         whatsapp_url=whatsapp_url,
         tipo_nombre=tipos_validos[tipo],
     )
+
+
+@sensitive_variables()
+def _crear_preconsulta_enlace(empresa, paciente, usuario, tipo, cita, delegado):
+    """Original invitation save; callers own authorization/type/appointment validation."""
+    ultima_historia_general = (
+        paciente.preconsultas.filter(tipo="general", estado="completada")
+        .order_by("-fecha_completada", "-fecha_creacion", "-id")
+        .first() if not delegado else None
+    )
+    datos_pasos_iniciales = {}
+    if ultima_historia_general and isinstance(ultima_historia_general.datos_generales, dict):
+        datos_previos = ultima_historia_general.datos_generales
+        campos_generales = PreconsultaClinicaPublicaForm.CAMPOS_PASOS_INICIALES - {
+            "motivo_categoria", "procedimientos_interes", "procedimientos_interes_otros",
+        }
+        datos_pasos_iniciales = {
+            campo: deepcopy(datos_previos[campo])
+            for campo in campos_generales
+            if campo in datos_previos
+        }
+    token_raw, token_hash, token_preview = generar_token_preconsulta()
+    with transaction.atomic():
+        Paciente.objects.select_for_update().only("pk").get(pk=paciente.pk)
+        if tipo == "general" and historia_general_completada(empresa, paciente):
+            return None, None
+        pendientes = paciente.preconsultas.filter(empresa=empresa, cita=cita, estado="pendiente", tipo=tipo)
+        if delegado:
+            pendientes = pendientes.filter(sin_datos_previos=True)
+        pendientes.update(estado="revocada")
+        preconsulta = PreconsultaClinica.objects.create(
+            empresa=empresa,
+            paciente=paciente,
+            cita=cita,
+            tipo=tipo,
+            token_hash=token_hash,
+            token_preview=token_preview,
+            fecha_expiracion=timezone.now() + timezone.timedelta(days=7),
+            datos_generales=datos_pasos_iniciales,
+            creada_por=usuario,
+            sin_datos_previos=delegado,
+        )
+    return preconsulta, token_raw
 
 
 def _render_preconsulta_enlace(request, *, empresa, paciente, preconsulta, enlace_publico, whatsapp_url, tipo_nombre):
@@ -5678,6 +5693,17 @@ def plantillas_recetas(request, empresa_slug):
     })
 
 
+def _guardar_plantilla_receta_formulario(form, lineas, empresa, usuario):
+    """Original template save, retaining the caller's atomic/error boundary."""
+    objeto = form.save(commit=False)
+    objeto.empresa = empresa
+    if not objeto.creada_por_id:
+        objeto.creada_por = usuario
+    objeto.save()
+    _guardar_detalles_plantilla(objeto, lineas)
+    return objeto
+
+
 def _plantilla_receta_form_view(request, empresa, plantilla=None):
     autorizar_plantillas_app(request, empresa, _recetas_avanzadas_activas(empresa))
     form = PlantillaRecetaForm(request.POST or None, instance=plantilla, empresa=empresa)
@@ -5707,12 +5733,7 @@ def _plantilla_receta_form_view(request, empresa, plantilla=None):
     if request.method == "POST" and formulario_valido and not errores_lineas:
         try:
             with transaction.atomic():
-                objeto = form.save(commit=False)
-                objeto.empresa = empresa
-                if not objeto.creada_por_id:
-                    objeto.creada_por = request.user
-                objeto.save()
-                _guardar_detalles_plantilla(objeto, lineas)
+                objeto = _guardar_plantilla_receta_formulario(form, lineas, empresa, request.user)
         except IntegrityError:
             # La constraint original decide la colisión (incluida una carrera).
             # Fuera del atomic fallido, la app conserva formulario y medicamentos.

@@ -13,6 +13,8 @@ const clinicalWorkspaceFeatures = {
     'company',
     'advanced',
     'communication',
+    'recipe_templates',
+    'manuals',
   },
   'clinical': {
     'antecedents',

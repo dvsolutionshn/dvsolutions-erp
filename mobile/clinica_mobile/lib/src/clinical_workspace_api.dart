@@ -13,6 +13,154 @@ void _validateWorkspaceScope(ClinicalWorkspaceScope scope) {
   }
   if (scope.recordId != null) _validateId(scope.recordId!);
   if (scope.patientId != null) _validateId(scope.patientId!);
+  if ((scope.createsSeries || scope.createsPreconsultation) &&
+      (scope.action != 'create' ||
+          scope.recordId != null ||
+          (scope.createsSeries
+              ? scope.patientId != null
+              : scope.patientId == null))) {
+    throw const ClinicalFailure('invalid_request');
+  }
+  if ((scope.recipeTemplate || scope.manual) &&
+      (scope.patientId != null ||
+          !{'create', 'edit'}.contains(scope.action) ||
+          (scope.action == 'create') != (scope.recordId == null))) {
+    throw const ClinicalFailure('invalid_request');
+  }
+}
+
+ClinicalRecipeForm _workspaceRecipe(Map<String, dynamic> data) {
+  final raw = _object(data['recipe']);
+  final recipe = _recipeForm(raw);
+  if (raw['max_medications'] != 80 ||
+      recipe.medications.length > 80 ||
+      recipe.manualIds.isNotEmpty) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return ClinicalRecipeForm(
+    catalogueEnabled: recipe.catalogueEnabled,
+    medications: recipe.medications,
+    manualIds: const [],
+    maxMedications: 80,
+  );
+}
+
+List<ClinicalUploadDefinition> _workspaceManualUploads(
+  Map<String, dynamic> data,
+  ClinicalWorkspaceScope scope,
+) {
+  final uploads = _documentUploads(data['uploads']);
+  if (data['multipart_max_bytes'] != 32 * 1024 * 1024 || uploads.length != 1) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  final upload = uploads.single;
+  if (upload.field != 'archivo' ||
+      upload.maximumBytes != 20 * 1024 * 1024 ||
+      upload.required != (scope.action == 'create') ||
+      upload.extensions.length != 1 ||
+      upload.extensions.single != 'pdf' ||
+      upload.contentTypes.length != 2 ||
+      upload.contentTypes.toSet().length != 2 ||
+      !upload.contentTypes.toSet().containsAll({
+        'application/pdf',
+        'application/x-pdf',
+      })) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return uploads;
+}
+
+ClinicalSavedResult? _workspaceCreatedResult(
+  ClinicalFormDefinition form,
+  Map<String, dynamic> data,
+  Uri origin,
+) {
+  final scope = form.workspaceScope;
+  final series =
+      form.resource == ClinicalFormResource.workspace &&
+      scope?.createsSeries == true;
+  final preconsultation =
+      form.resource == ClinicalFormResource.workspace &&
+      scope?.createsPreconsultation == true;
+  if (!series && !preconsultation) {
+    if (data.keys.any(
+      {
+        'created_ids',
+        'count',
+        'generated',
+        'token_available',
+        'url',
+        'expires_at',
+      }.contains,
+    )) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return null;
+  }
+  _validateWorkspaceScope(scope!);
+  final keys = series
+      ? {'id', 'saved', 'outcome', 'created_ids', 'count'}
+      : {'id', 'saved', 'generated', 'token_available', 'url', 'expires_at'};
+  if (data.length != keys.length || !data.keys.every(keys.contains)) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  final id = _id(data);
+  if (series) {
+    final raw = data['created_ids'];
+    if (data['outcome'] != 'series_created' ||
+        raw is! List ||
+        raw.length < 2 ||
+        raw.length > 30 ||
+        raw.any((value) => value is! int || value < 1) ||
+        data['count'] is! int ||
+        data['count'] != raw.length) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    final ids = raw.map(_relationId).toList(growable: false);
+    if (ids.toSet().length != ids.length || ids.first != id) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    return ClinicalSavedResult(
+      id,
+      outcome: 'series_created',
+      series: ClinicalSeriesCreated(List.unmodifiable(ids)),
+    );
+  }
+  final available = _boolean(data, 'token_available');
+  final expiry = DateTime.tryParse(_string(data, 'expires_at'));
+  final url = data['url'];
+  if (data['generated'] != true ||
+      expiry == null ||
+      !expiry.isUtc ||
+      (available ? url is! String : url != null)) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  if (available) {
+    final value = url as String, uri = Uri.tryParse(url);
+    if (value.length > 3000 ||
+        value.contains(RegExp(r'[\s%\\]')) ||
+        uri == null ||
+        uri.scheme != 'https' ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        uri.origin != origin.origin ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !RegExp(r'^/formularios/clinica/[A-Za-z0-9_-]{43}/$')
+            .hasMatch(uri.path)) {
+      throw const ClinicalFailure('invalid_response');
+    }
+  }
+  return ClinicalSavedResult(
+    id,
+    preconsultation: ClinicalPreconsultationLink(
+      id: id,
+      tokenAvailable: available,
+      url: available ? url as String : null,
+      expiresAt: expiry,
+    ),
+  );
 }
 
 Map<String, String> _workspaceQuery(ClinicalWorkspaceScope scope) => {

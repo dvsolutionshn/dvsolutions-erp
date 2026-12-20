@@ -326,8 +326,13 @@ del origen central; las secciones propias de la empresa no se limpian por una
 denegación exclusiva de ese origen. Gastos Adicionales conserva su función
 documental original, con líneas y PDF; no añade conversión a facturas.
 
-Preconsultas, series, fotografías de citas y los demás subflujos separados siguen
-pendientes de su siguiente bloque. Facturación y cobros no se amplían. Los
+Preconsultas y series ya tienen adaptadores nativos: enlaces por paciente y
+seguimiento según autor/permiso original, copia explícita de una dirección
+efímera y series originales con comprobante exacto y confirmación de cantidad.
+Plantillas de recetas y manuales PDF también reutilizan los formularios,
+medicamentos y guardados originales. No adjuntar otro PDF conserva el existente;
+su sustitución utiliza un archivo nuevo, sin borrar el anterior. Las interfaces
+separadas de fotos siguen pendientes. Facturación y cobros no se amplían. Los
 flags de activación siguen apagados y no se certifica un teléfono físico ni una
 publicación de iOS por añadir estas pantallas.
 

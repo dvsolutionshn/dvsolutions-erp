@@ -326,6 +326,22 @@ Los módulos adicionales aún separados se detallan en el estado nativo actual,
 no en los marcadores históricos `pending_native` del inventario inicial. Este
 bloque no instala una app, activa la API ni certifica un teléfono físico.
 
+## Enlaces, series y documentos administrativos
+
+Los workspaces cerrados también adaptan enlaces de preconsulta, series originales
+de citas, plantillas de recetas y administración de manuales PDF. Los enlaces se
+copian explícitamente y su dirección sólo existe en la primera respuesta; el
+comprobante no guarda tokens ni URL. Recepción conserva su filtro original por
+autor. Las series registran IDs exactos y vuelven a validar el origen y el espejo
+de Servicios Médicos al confirmar el comprobante. No se reintentan envíos solos.
+
+Los archivos de manuales mantienen los límites y validadores originales y el
+transporte multipart cerrado. Una edición sin archivo conserva el PDF; reemplazarlo
+genera otra ubicación segura y nunca elimina el archivo anterior. Se comparten
+los primitivos existentes de almacenamiento, sin exponer rutas de disco o URLs.
+Las fotos por registro siguen siendo un subbloque separado, no una habilitación
+implícita de todos los archivos. No hay nuevas migraciones ni privilegios.
+
 ## Revisión de activación
 
 Este commit no despliega el servicio. Deben revisarse el release realmente activo,
@@ -339,7 +355,7 @@ cuerpos, credenciales y tokens. No usar el log combinado estándar con `$request
 completo para búsquedas clínicas. Si se desactiva el access log de esta ubicación,
 conservar métricas agregadas de estado/latencia y la auditoría autorizada del ERP.
 También redactar el segmento token de las rutas públicas originales de registro
-(`/formularios/clinica/nuevo/<token>/`), incluyendo proxy/APM, antes de distribuir
+(`/formularios/clinica/nuevo/<token>/` y `/formularios/clinica/<token>/`), incluyendo proxy/APM, antes de distribuir
 enlaces reales. Esta revisión local no certifica la configuración de logs del servidor.
 No reemplazar el upstream ni el bloque Nginx general copiando un ejemplo.
 

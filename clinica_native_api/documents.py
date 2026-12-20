@@ -368,7 +368,14 @@ def prepare(request, patient_id, kind="examen", category=None):
 def _fingerprint_files(context, files):
     if set(files) - set(PARTS[context.kind]):
         raise APIError("invalid_request", "El formulario contiene un archivo no editable.")
-    metadata, limits = {}, {item["name"]: item for item in _uploads(context)}
+    return _fingerprint_uploads(files, _uploads(context))
+
+
+def _fingerprint_uploads(files, uploads, *, max_total_bytes=MAX_UPLOAD_BYTES):
+    """Fingerprint files against a code-owned upload schema, never request rules."""
+    metadata, limits = {}, {item["name"]: item for item in uploads}
+    if set(files) - set(limits):
+        raise APIError("invalid_request", "El formulario contiene un archivo no editable.")
     total = 0
     for name in files:
         values = files.getlist(name) if hasattr(files, "getlist") else [files[name]]
@@ -388,7 +395,7 @@ def _fingerprint_files(context, files):
             digest.update(chunk)
         upload.seek(0)
         total += measured
-        if measured != upload.size or total > MAX_UPLOAD_BYTES:
+        if measured != upload.size or total > max_total_bytes:
             raise APIError("upload_too_large", "El tamaño de los archivos no es compatible con este formulario.", 413)
         metadata[name] = {"sha256": digest.hexdigest(), "size": measured,
                           "name": upload.name, "content_type": upload.content_type}
@@ -397,41 +404,53 @@ def _fingerprint_files(context, files):
 
 def _write_files(record, context, created):
     for part in PARTS[context.kind]:
-        field = getattr(record, part)
-        if not field:
-            continue
-        storage = field.storage
-        if storage.__class__ is not FileSystemStorage or getattr(storage, "_allow_overwrite", False):
-            raise APIError("storage_unavailable", "La carga segura no está disponible en este almacenamiento.", 503)
-        extension = PurePosixPath(field.name).suffix.lower()
-        token = uuid.uuid4().hex
-        candidate = token + extension
-        # Django's backend filename generator uses platform separators on
-        # Windows. Normalize only this internally generated UUID path; stored
-        # or caller-supplied backslashes remain denied by _safe_path.
-        expected = field.field.generate_filename(record, candidate).replace("\\", "/")
-        field.name = expected
-        _safe_path(field, PREFIXES[context.kind, part])
-        if storage.exists(expected):
-            raise APIError("storage_unavailable", "No se pudo preparar una ubicación nueva para el archivo.", 503)
-        upload = field.file
-        upload.seek(0)
-        try:
-            field.save(candidate, upload, save=False)
-        except (OSError, ValueError, SuspiciousFileOperation):
-            raise APIError("storage_unavailable", "No se pudo guardar el archivo nuevo de forma segura.", 503) from None
-        name = _safe_path(field, PREFIXES[context.kind, part])
-        if not PurePosixPath(name).name.startswith(token):
-            raise APIError("storage_unavailable", "No se pudo confirmar la ubicación del archivo nuevo.", 503)
-        created.append((storage, name, token))
+        _write_one_file(record, part, PREFIXES[context.kind, part], created)
 
 
-def _cleanup(created):
+def _write_one_file(record, part, prefix, created):
+    """Write one new upload using an internal, code-owned storage prefix."""
+    field = getattr(record, part)
+    if not field:
+        return
+    storage = field.storage
+    if storage.__class__ is not FileSystemStorage or getattr(storage, "_allow_overwrite", False):
+        raise APIError("storage_unavailable", "La carga segura no está disponible en este almacenamiento.", 503)
+    extension = PurePosixPath(field.name).suffix.lower()
+    token = uuid.uuid4().hex
+    candidate = token + extension
+    # Django's backend filename generator uses platform separators on
+    # Windows. Normalize only this internally generated UUID path; stored
+    # or caller-supplied backslashes remain denied by _safe_path.
+    expected = field.field.generate_filename(record, candidate).replace("\\", "/")
+    field.name = expected
+    _safe_path(field, prefix)
+    if storage.exists(expected):
+        raise APIError("storage_unavailable", "No se pudo preparar una ubicación nueva para el archivo.", 503)
+    upload = field.file
+    upload.seek(0)
+    try:
+        field.save(candidate, upload, save=False)
+    except (OSError, ValueError, SuspiciousFileOperation):
+        raise APIError("storage_unavailable", "No se pudo guardar el archivo nuevo de forma segura.", 503) from None
+    name = _safe_path(field, prefix)
+    if not PurePosixPath(name).name.startswith(token):
+        raise APIError("storage_unavailable", "No se pudo confirmar la ubicación del archivo nuevo.", 503)
+    created.append((storage, name, token))
+
+
+def _cleanup(created, *, is_referenced=None):
+    """Remove proven new files; an extra code-owned name check is additive.
+
+    Only an explicit False from the callback permits removal; unknown results
+    and lookup failures retain bytes, as do the original annex references.
+    """
     for storage, name, token in created:
         try:
             # If the transaction outcome is unknown or any row references it,
             # keep the bytes. Never risk deleting an already committed file.
             referenced = any(model.objects.filter(**{part: name}).exists() for kind, model in MODELS.items() for part in PARTS[kind])
+            if not referenced and is_referenced is not None:
+                referenced = is_referenced(name) is not False
             if not referenced and PurePosixPath(name).name.startswith(token):
                 storage.delete(name)
         except Exception:

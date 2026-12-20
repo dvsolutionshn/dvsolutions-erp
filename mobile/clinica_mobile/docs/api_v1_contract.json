@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.9.0-native-scoped-workspaces",
+  "contract_version": "1.10.0-native-clinical-extras",
   "reviewed_at": "2026-12-19",
   "implementation": "clinica_native_api",
   "status": "implemented_default_disabled_pending_controlled_activation",
@@ -280,6 +280,16 @@
     "expenses": "Original GastoAdicionalForm, 1..100 line validator, exact shared document save, audit/totals and original PDF. Invoice-linked historical documents remain locked. No invoice conversion or automatic sends. Native creation requires existing canonical tax-display configuration so the original model does not initialize/repair billing settings implicitly. Standalone expense permissions do not invent a general patient/clinical directory grant.",
     "forms_and_files": "Native theme/cards/navigation and generic Django-form renderer, maximum40 sections ONLY for workspace (older form limit unchanged), exact Decimal presentation and original choice groups. PDF transport refuses HTML/login redirects and exports no browser cookies/URL. Existing protected native file/share bridge reauthorizes and keeps bytes private; sharing is explicit, not a delivery claim.",
     "remaining": "Receipt document editing, preconsultation link subflows, series/photos, recipe-template/manual administration and other explicitly separate adapters are not implied by this block. No activation/deployment, signing, physical-phone test or whole-app completion claim. Invoicing/accounting expansion remains excluded."
+  },
+  "clinical_extras_contract": {
+    "preconsultations": "clinical/preconsultations is patient-bound, create-only with original type choices and an own-patient noncancelled appointment selector. Ambiguous appointments require explicit selection. Original invitation generation, pending revocation, completed-general eligibility and delegated-without-prior-answers semantics are shared unchanged. Monitoring exposes status/date metadata, never clinical answers or token previews.",
+    "preconsultation_result": "First response {id,saved:true,generated:true,token_available:true,url:canonical HTTPS,expires_at:UTC ISO}; exact replay confirms the same ID with token_available:false,url:null. The durable mutation receipt never stores raw tokens/URLs. Client requires same configured origin and exact /formularios/clinica/<43-token>/ path; RAM-only result, explicit copy, no automatic sends or background retention.",
+    "series": "clinical/series create requires the current original appointment-create and source gates. Original form restores only crear_serie/cantidad_serie (2..30); existing original save skips Sundays, syncs clinical records and preserves virtual/paid/courtesy fields. No new series-edit or group lookup authority.",
+    "series_result": "EXACT {id,saved:true,outcome:series_created,created_ids:[2..30 unique positive signed64 IDs],count:derived length}; first ID equals id. The receipt persists only the enum/technical IDs and fresh original source eligibility is checked again before exposing IDs on first response/replay. Changed-source or ineligible rows are denied without resubmitting. Native UI requires explicit readonly acknowledgment.",
+    "recipe_templates": "administration/recipe_templates uses original advanced-recipes availability, template permissions, PlantillaRecetaForm, original medication parser and exact shared save. Same native medication editor, 1..80 lines, original catalogue and current company. No patient grants, recipe signing or account administration.",
+    "manuals": "administration/manuals uses original manual-enabled and administrator permissions, ManualRecetaForm and exact shared save. Only this closed workspace feature accepts optional multipart after permission/record preauthorization. Original PDF validation: 20 MiB file, MIME/extension/header; transport 32 MiB. Omitted edit upload preserves existing PDF, new uploads get safe UUID paths. Shared FileSystemStorage writer and additive fail-closed reference checks never delete old files or bytes with uncertain committed references.",
+    "scope": "Existing exact five-key workspace scope and transactional session receipts remain unchanged. No new models, permissions, activation or original web/fiscal behavior. New native calls never submit to HTML routes.",
+    "remaining": "Separate patient/product/appointment photo interfaces, documentary receipt editing, controlled activation, iOS build/signing and physical device acceptance remain separate. Existing clinical attachment/evolution uploads are not permission to broaden every image route. No whole-app or production-ready claim."
   },
   "activation_requirements": [
     "Controlled review of actual active release and approved policy/schema, preserving all unpublished changes.",

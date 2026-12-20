@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../clinical_form_models.dart';
 import '../clinical_form_state.dart';
 import '../clinical_state.dart';
+import '../clinical_registration_state.dart'
+    show RegistrationClipboard, SystemRegistrationClipboard;
 import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -75,6 +77,7 @@ class ClinicalFormScreen extends StatefulWidget {
     this.stockScope,
     this.workspaceScope,
     this.onSaved,
+    this.clipboard = const SystemRegistrationClipboard(),
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
@@ -88,6 +91,7 @@ class ClinicalFormScreen extends StatefulWidget {
   final ClinicalStockScope? stockScope;
   final ClinicalWorkspaceScope? workspaceScope;
   final ValueChanged<ClinicalSavedResult>? onSaved;
+  final RegistrationClipboard clipboard;
   @override
   State<ClinicalFormScreen> createState() => _ClinicalFormScreenState();
 }
@@ -120,6 +124,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       appointmentScope: widget.appointmentScope,
       stockScope: widget.stockScope,
       workspaceScope: widget.workspaceScope,
+      clipboard: widget.clipboard,
     )..addListener(_changed);
     unawaited(_state.load());
   }
@@ -202,7 +207,13 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   }
 
   Future<void> _close() async {
-    if (_closing || (_state.current && _state.saving)) return;
+    if (_closing || (_state.current && (_state.saving || _state.copying))) {
+      return;
+    }
+    if (_state.current && _state.workspaceResult != null) {
+      _state.acknowledgeWorkspaceResult();
+      return;
+    }
     if (_state.current && _state.reviewResult != null) {
       _closing = true;
       final result = _state.reviewResult!;
@@ -369,7 +380,8 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   Widget build(BuildContext context) {
     final current = _state.current;
     final title = widget.workspaceScope != null
-        ? (_state.definition?.title??_state.definition?.sections.firstOrNull?.title ??
+        ? (_state.definition?.title ??
+              _state.definition?.sections.firstOrNull?.title ??
               'Formulario autorizado')
         : widget.stockScope != null
         ? switch (widget.stockScope!.operation) {
@@ -396,6 +408,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
           (!_state.dirty &&
               !_state.saving &&
               !_state.ambiguous &&
+              _state.workspaceResult == null &&
               _state.reviewResult == null),
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) unawaited(_close());
@@ -415,7 +428,9 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
               IconButton(
                 key: const Key('native-form-close'),
                 tooltip: 'Cerrar formulario',
-                onPressed: _state.saving && current ? null : _close,
+                onPressed: (_state.saving || _state.copying) && current
+                    ? null
+                    : _close,
                 icon: const Icon(Icons.close),
               ),
             ],
@@ -480,9 +495,17 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                   ),
                                 ),
                               ],
-                              if(_state.definition?.subjectName!=null) ...[
-                                const SizedBox(height:8),Text(_state.definition!.subjectName!,key:const Key('native-form-user-context'),
-                                  style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700,fontSize:17)),
+                              if (_state.definition?.subjectName != null) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  _state.definition!.subjectName!,
+                                  key: const Key('native-form-user-context'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 17,
+                                  ),
+                                ),
                               ],
                               if (widget.linkedScope != null ||
                                   widget.appointmentScope != null ||
@@ -648,6 +671,8 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                               ],
                             ),
                           ),
+                        if (_state.workspaceResult != null)
+                          _workspaceAcknowledgment(),
                         if (_state.definition != null) ...[
                           for (final section
                               in _state.definition!.sections) ...[
@@ -691,6 +716,8 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                           Text(
                             widget.stockScope != null
                                 ? 'Se usa la operación original de inventario. Revisá producto, lote, bodegas y cantidad. Los ajustes respetan FEFO y no se modifican facturas. Al pasar a segundo plano se descarta lo no guardado.'
+                                : widget.workspaceScope?.manual == true
+                                ? 'El PDF puede reemplazarse sólo al elegir otro archivo y guardar. Si no seleccionás otro, se conserva el PDF existente. Los datos y archivos seleccionados se descartan al cerrar sesión o pasar a segundo plano, salvo durante el selector iniciado aquí (hasta 2 minutos).'
                                 : widget.resource ==
                                       ClinicalFormResource.document
                                 ? 'Los datos sin guardar se descartan al cerrar sesión o pasar a segundo plano, salvo durante el selector de archivos iniciado aquí (hasta 2 minutos). El acceso se verifica al volver y el archivo original no se cambia.'
@@ -742,6 +769,24 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                     ? 'Verificar el mismo intento'
                                     : widget.stockScope != null
                                     ? 'Revisar y guardar'
+                                    : widget.workspaceScope?.action ==
+                                          'configure'
+                                    ? 'Guardar cambios'
+                                    : widget.workspaceScope?.createsSeries ==
+                                          true
+                                    ? 'Crear serie de citas'
+                                    : widget
+                                              .workspaceScope
+                                              ?.createsPreconsultation ==
+                                          true
+                                    ? 'Generar enlace de preconsulta'
+                                    : widget.workspaceScope?.recipeTemplate ==
+                                              true &&
+                                          widget.id == null
+                                    ? 'Crear plantilla de receta'
+                                    : widget.workspaceScope?.manual == true &&
+                                          widget.id == null
+                                    ? 'Registrar manual PDF'
                                     : widget.id == null
                                     ? 'Crear ${widget.resource.label}'
                                     : 'Guardar cambios',
@@ -752,6 +797,80 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                     ),
                   ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _workspaceAcknowledgment() {
+    final result = _state.workspaceResult!;
+    final series = result.series, link = result.preconsultation;
+    return Semantics(
+      liveRegion: true,
+      child: ClinicCard(
+        key: const Key('workspace-created-result'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              series != null
+                  ? 'Serie creada: ${series.count} citas'
+                  : _state.copied
+                  ? 'Enlace copiado'
+                  : 'Preconsulta generada',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              series != null
+                  ? 'La creación está confirmada. No creés esta serie nuevamente. Podés revisar las citas en la agenda.'
+                  : link!.tokenAvailable
+                  ? 'El enlace está disponible sólo en esta pantalla autorizada. No se envía ningún mensaje automáticamente.'
+                  : 'Este intento ya se había guardado. El enlace no puede recuperarse por seguridad y no se generó otro.',
+            ),
+            if (link != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Vence: ${clinicShortDate(link.expiresAt.toLocal())} · ${clinicTime(link.expiresAt)} (hora del dispositivo).',
+              ),
+              if (link.tokenAvailable) ...[
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  key: const Key('workspace-preconsultation-copy'),
+                  onPressed: _state.canCopyPreconsultation
+                      ? _state.copyPreconsultation
+                      : null,
+                  icon: const Icon(Icons.copy_outlined),
+                  label: Text(
+                    _state.copying
+                        ? 'Copiando…'
+                        : _state.copied
+                        ? 'Copiar de nuevo'
+                        : 'Copiar enlace',
+                  ),
+                ),
+                if (!_state.canCopyPreconsultation && !_state.copying)
+                  const Text('Este enlace ya no está disponible para copiar.'),
+              ],
+              const SizedBox(height: 12),
+              const Text(
+                'El enlace no se guarda en el dispositivo. Copiarlo lo coloca en el portapapeles, que puede conservarlo fuera de la app. Al cerrar o perder la autorización se quita de esta pantalla.',
+                style: TextStyle(
+                  color: ClinicColors.muted,
+                  fontSize: 12,
+                  height: 1.5,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            FilledButton(
+              key: const Key('workspace-created-ack'),
+              onPressed: _state.copying
+                  ? null
+                  : _state.acknowledgeWorkspaceResult,
+              child: const Text('Entendido; cerrar'),
+            ),
+          ],
         ),
       ),
     );

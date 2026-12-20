@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-19",
+  "block": "Native completions 2: preconsultations, original series, recipe templates and PDF manual administration",
+  "base_commit": "08564a44b14fc56d2040d0afe6bca6305ccdfe2d",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "backend": {
+    "final_full_suite": {"passed": 554, "failed": 0, "skipped": 0, "system_check": "no issues"},
+    "new_case_breakdown": {"preconsultations": 9, "series": 14, "safe_upload_primitives": 17, "document_administration": 17},
+    "real_policy_http": {"distinct_passed": 15, "previous_workspace_cases": 10, "new_preconsultation_series_cases": 2, "new_document_administration_cases": 3},
+    "original_link_regressions": {"passed": 49, "preexisting_failed_tests": 3, "preexisting_failure_assertions_including_subtests": 6},
+    "original_template_manual_regressions": {"passed": 29, "preexisting_failed": 7, "preexisting_errors": 1},
+    "baseline_proof": "The same three legacy invitation tests (six failed subtest assertions) and eight manual operational outcomes (seven failures, one error) reproduce on clean b2b2e1ee05b09014c8f69a06acfe3166725a3e47. These existing web expectations were not weakened or repaired by native changes.",
+    "migrations": "No changes detected",
+    "independent_review": "Corrected delegated-link author visibility to match the original monitor, original corrupt relation quarantine, and fresh Servicios mirror eligibility for saved-series receipts; explicit regressions added."
+  },
+  "flutter": {"tests_passed": 393, "tests_failed": 0, "previous": 360, "new_contracts": 21, "new_widgets": 12, "analyzer": "No issues found", "responsive_fix": "Existing native medication option pager uses Wrap instead of overflowing Row at 320 pixels and 2x text; operation and permission behavior unchanged."},
+  "responsive": {"renderer_tests_passed": 2, "synthetic_pngs": 64, "matrix": "4 forms x top/bottom x 4 companies x 320/390", "root_samples_reviewed": 4, "real_devices": false},
+  "android_debug_build": {"status": "build apk --debug --no-pub exited 0", "bytes": 185929280, "sha256": "747fa55b2836d10554b0d46ec250deb28e6f4a00856cce07067b6df50d4c8ff7", "live": false, "distributed": false, "committed": false},
+  "safety": [
+    "Only original Django forms, parsers, permissions and shared save bodies; no model, role, account or fiscal operation changes",
+    "Preconsultation secret URL is first-response and explicit-copy only; replay stores no bearer URL and creates no additional invitation",
+    "Series receipt holds exact technical IDs and enum only, not mutable group authority or clinical payload; current source and mirror constraints rechecked",
+    "New manual files use shared UUID/FileSystemStorage primitives; omitted replacement preserves the original and uncertain reference outcomes keep bytes",
+    "All data and HTTP proofs use synthetic in-memory databases and simulated transports, never real operational accounts, messages, inventory or patients"
+  ],
+  "not_performed": ["Production deployment or activation", "Physical phone testing", "Mac/Xcode build or iOS signing", "Store purchases or publication"],
+  "remaining": ["Separate patient/product/appointment photo interfaces", "Documentary receipt editing outside the preserved read/PDF flow", "Controlled activation and operational acceptance", "Mac/Xcode signing and physical device lifecycle/file-provider checks"],
+  "conclusion": "Verified source blocks do not certify the entire application installed or production-ready. Default API/write/live flags remain off."
+}

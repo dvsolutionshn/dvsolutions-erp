@@ -174,7 +174,9 @@ def listing(request, feature, *, q='', page=1, page_size=25, patient_id=None):
     _require(request, feature)
     q, page, size = queries._parameters(q, page, page_size)
     if feature == 'clinical':
-        return {'data': {'title': TITLES[feature], 'items': [], 'features': [item for item in catalog(request) if item['feature'] != 'clinical'], 'can_create': False},
+        from . import administration_documents
+        available = [item for item in catalog(request) if item['feature'] != 'clinical'] + administration_documents.catalog(request)
+        return {'data': {'title': TITLES[feature], 'items': [], 'features': available, 'can_create': False},
                 'meta': {'page': page, 'page_size': size, 'total': 0, 'has_more': False, 'next_page': None}}
     if feature in SINGLETONS:
         data = detail(request, feature, request.empresa_erp.pk)

@@ -27,7 +27,12 @@ class _ClinicalRecipeFieldsState extends State<ClinicalRecipeFields> {
       (_state.values['medications'] as List<ClinicalMedicationLine>?) ??
       const [];
   Future<void> _line([int? index]) async {
-    if (_busy || !_state.editable) return;
+    if (_busy ||
+        !_state.editable ||
+        (index == null &&
+            _lines.length >= _state.definition!.recipe!.maxMedications)) {
+      return;
+    }
     final value = await showModalBottomSheet<ClinicalMedicationLine>(
       context: context,
       isScrollControlled: true,
@@ -232,18 +237,25 @@ class _ClinicalRecipeFieldsState extends State<ClinicalRecipeFields> {
           children: [
             OutlinedButton.icon(
               key: const Key('add-native-medication'),
-              onPressed: _state.editable && !_busy ? () => _line() : null,
+              onPressed:
+                  _state.editable &&
+                      !_busy &&
+                      _lines.length < _state.definition!.recipe!.maxMedications
+                  ? () => _line()
+                  : null,
               icon: const Icon(Icons.add),
               label: const Text('Agregar medicamento'),
             ),
-            OutlinedButton.icon(
-              onPressed: _state.editable && !_busy ? _template : null,
-              icon: const Icon(Icons.playlist_add),
-              label: const Text('Aplicar plantilla'),
-            ),
+            if (_state.workspaceScope?.recipeTemplate != true)
+              OutlinedButton.icon(
+                onPressed: _state.editable && !_busy ? _template : null,
+                icon: const Icon(Icons.playlist_add),
+                label: const Text('Aplicar plantilla'),
+              ),
           ],
         ),
-        if (_state.session.bootstrap?.capabilities.manualsRead == true) ...[
+        if (_state.workspaceScope?.recipeTemplate != true &&
+            _state.session.bootstrap?.capabilities.manualsRead == true) ...[
           const Divider(height: 28),
           const Text(
             'Manuales opcionales',
@@ -318,12 +330,21 @@ class _RecipeOptionState extends State<_RecipeOptionPicker> {
     final c = widget.controller;
     _read = ClinicalReadController(
       c.session,
-      (query, date, period, page) => c.session.api.recipeOptions(
-        c.patientId!,
-        widget.field,
-        query: query,
-        page: page,
-      ),
+      (query, date, period, page) => c.workspaceScope?.recipeTemplate == true
+          ? c.session.api.formOptions(
+              ClinicalFormResource.workspace,
+              resourceId: c.id,
+              workspaceScope: c.workspaceScope,
+              field: widget.field,
+              query: query,
+              page: page,
+            )
+          : c.session.api.recipeOptions(
+              c.patientId!,
+              widget.field,
+              query: query,
+              page: page,
+            ),
     )..addListener(_changed);
     _read.refresh();
   }
@@ -379,8 +400,10 @@ class _RecipeOptionState extends State<_RecipeOptionPicker> {
               ),
             if (_read.data?.items.isEmpty == true)
               const Text('No hay opciones autorizadas para esta búsqueda.'),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 TextButton(
                   onPressed: _read.data != null && _read.data!.page > 1
@@ -545,7 +568,11 @@ class _MedicationEditorState extends State<_MedicationEditor> {
                       ),
                     );
                   },
-                  child: const Text('Agregar a la receta'),
+                  child: Text(
+                    widget.controller.workspaceScope?.recipeTemplate == true
+                        ? 'Agregar a la plantilla'
+                        : 'Agregar a la receta',
+                  ),
                 ),
               ],
             ),

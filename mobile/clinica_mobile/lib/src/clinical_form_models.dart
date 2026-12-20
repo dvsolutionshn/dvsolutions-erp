@@ -32,6 +32,12 @@ class ClinicalWorkspaceScope {
   final String? recordId, patientId;
   bool get sourceScoped =>
       family == 'clinical' && {'availability', 'series'}.contains(feature);
+  bool get createsSeries => family == 'clinical' && feature == 'series';
+  bool get createsPreconsultation =>
+      family == 'clinical' && feature == 'preconsultations';
+  bool get recipeTemplate =>
+      family == 'administration' && feature == 'recipe_templates';
+  bool get manual => family == 'administration' && feature == 'manuals';
   Map<String, Object?> toJson() => {
     'family': family,
     'feature': feature,
@@ -47,12 +53,37 @@ class ClinicalSavedResult {
     this.selected,
     this.outcome = 'saved',
     this.warnings = const [],
+    this.series,
+    this.preconsultation,
   });
   final String id;
   final ClinicalRelationOption? selected;
   final String outcome;
   final List<String> warnings;
+  final ClinicalSeriesCreated? series;
+  final ClinicalPreconsultationLink? preconsultation;
   bool get requiresReview => outcome == 'saved_requires_review';
+  bool get requiresAcknowledgment => series != null || preconsultation != null;
+}
+
+class ClinicalSeriesCreated {
+  const ClinicalSeriesCreated(this.createdIds);
+  final List<String> createdIds;
+  int get count => createdIds.length;
+}
+
+/// The one-response URL is retained only by the authorized form in RAM.
+class ClinicalPreconsultationLink {
+  const ClinicalPreconsultationLink({
+    required this.id,
+    required this.tokenAvailable,
+    required this.url,
+    required this.expiresAt,
+  });
+  final String id;
+  final bool tokenAvailable;
+  final String? url;
+  final DateTime expiresAt;
 }
 
 const clinicalNoteTypes = {
@@ -337,10 +368,12 @@ class ClinicalRecipeForm {
     required this.catalogueEnabled,
     required this.medications,
     required this.manualIds,
+    this.maxMedications = 100,
   });
   final bool catalogueEnabled;
   final List<ClinicalMedicationLine> medications;
   final List<String> manualIds;
+  final int maxMedications;
 }
 
 class ClinicalUploadDefinition {

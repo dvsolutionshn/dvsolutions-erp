@@ -154,6 +154,22 @@ def _positive_id(value):
     return isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 2**63 - 1
 
 
+def _workspace_result(result, scope):
+    """Closed technical receipts; never persist a URL, token or clinical body."""
+    if not isinstance(result, dict) or not _positive_id(result.get("id")):
+        raise APIError("service_unavailable", "No se pudo confirmar el resultado guardado.", 503)
+    if (set(result) == {"id", "outcome"} and result.get("outcome") == "saved_requires_review"):
+        return {**result, "saved": True}
+    ids = result.get("created_ids")
+    if (set(result) != {"id", "outcome", "created_ids"}
+            or result.get("outcome") != "series_created"
+            or scope != {"family": "clinical", "feature": "series", "action": "create", "record_id": None, "patient_id": None}
+            or not isinstance(ids, list) or not 2 <= len(ids) <= 30
+            or any(not _positive_id(pk) for pk in ids) or len(set(ids)) != len(ids) or ids[0] != result["id"]):
+        raise APIError("service_unavailable", "No se pudo confirmar la serie guardada.", 503)
+    return {**result, "saved": True, "count": len(ids)}
+
+
 def _linked_result(result):
     """Only an enum/id is durable; original validation errors stay response-only."""
     if (not isinstance(result, dict) or set(result) - {"id", "outcome", "field_errors", "non_field_errors"}
@@ -228,9 +244,10 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
                 return _linked_receipt(grant)
             result = {"id": grant["result_id"], "saved": True}
             if action == "workspace_save" and "workspace_outcome" in grant:
-                if grant["workspace_outcome"] != "saved_requires_review":
-                    raise APIError("service_unavailable", "No se pudo confirmar el resultado guardado.", 503)
-                result["outcome"] = grant["workspace_outcome"]
+                saved_result = {"id": grant["result_id"], "outcome": grant["workspace_outcome"]}
+                if grant["workspace_outcome"] == "series_created":
+                    saved_result["created_ids"] = grant.get("workspace_created_ids")
+                result = _workspace_result(saved_result, scope)
             return result
         if not constant_time_compare(str(revision(context)), supplied_revision):
             raise APIError("revision_conflict", "El registro cambió desde otra sesión. Volvé a abrirlo para no sobrescribir cambios.", 409)
@@ -242,10 +259,7 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
                 raise APIError("service_unavailable", "No se pudo confirmar la sesión seleccionada.", 503)
         workspace_review = None
         if action == "workspace_save" and isinstance(result_id, dict):
-            if (set(result_id) != {"id", "outcome"} or not _positive_id(result_id.get("id"))
-                    or result_id.get("outcome") != "saved_requires_review"):
-                raise APIError("service_unavailable", "No se pudo confirmar el documento guardado.", 503)
-            workspace_review = {"id": result_id["id"], "saved": True, "outcome": "saved_requires_review"}
+            workspace_review = _workspace_result(result_id, scope)
             result_id = result_id["id"]
         if isinstance(result_id, bool) or not isinstance(result_id, int) or result_id <= 0:
             raise APIError("service_unavailable", "No se pudo confirmar el guardado.", 503)
@@ -254,6 +268,8 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
             grant["result_outcome"] = linked["outcome"]
         if workspace_review is not None:
             grant["workspace_outcome"] = workspace_review["outcome"]
+            if workspace_review["outcome"] == "series_created":
+                grant["workspace_created_ids"] = workspace_review["created_ids"]
         data[SESSION_KEY] = grants
         _store(row, data, native)
         return linked if linked is not None else workspace_review if workspace_review is not None else {"id": result_id, "saved": True}

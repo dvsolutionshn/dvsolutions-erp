@@ -43,6 +43,9 @@ stock_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.stock_
 operations = SimpleLazyObject(lambda: import_module("clinica_native_api.operations"))
 administration = SimpleLazyObject(lambda: import_module("clinica_native_api.administration"))
 clinical_workspace = SimpleLazyObject(lambda: import_module("clinica_native_api.clinical_workspace"))
+preconsultations = SimpleLazyObject(lambda: import_module("clinica_native_api.preconsultations"))
+native_agenda_extras = SimpleLazyObject(lambda: import_module("clinica_native_api.native_agenda_extras"))
+administration_documents = SimpleLazyObject(lambda: import_module("clinica_native_api.administration_documents"))
 
 
 logger = logging.getLogger(__name__)
@@ -476,11 +479,21 @@ def _workspace_module(family, feature=None):
     from .workspace_contract import FEATURES
     if family not in FEATURES or (feature is not None and feature not in FEATURES[family]):
         raise ValueError("Invalid workspace function")
+    if family == "clinical" and feature == "preconsultations":
+        return preconsultations
+    if family == "clinical" and feature == "series":
+        return native_agenda_extras
+    if family == "administration" and feature in {"recipe_templates", "manuals"}:
+        return administration_documents
     return {"operations": operations, "administration": administration, "clinical": clinical_workspace}[family]
 
 
+def _workspace_modules():
+    return (operations, administration, clinical_workspace, preconsultations, native_agenda_extras, administration_documents)
+
+
 def _workspace_permissions(request):
-    return {key: value for module in (operations, administration, clinical_workspace)
+    return {key: value for module in _workspace_modules()
             for key, value in module.permissions(request).items()}
 
 
@@ -501,7 +514,7 @@ def _workspace_write_context(request, family, feature, *, options=False):
 @endpoint("GET")
 def workspace_catalog(request):
     _workspace_query(request, set())
-    modules = [entry for module in (operations, administration, clinical_workspace) for entry in module.catalog(request)]
+    modules = [entry for module in _workspace_modules() for entry in module.catalog(request)]
     return {"company": _company(request.empresa_erp), "data": {"modules": modules}}
 
 
@@ -510,6 +523,16 @@ def workspace_collection(request, family, feature):
     module = _workspace_module(family, feature)
     if request.method == "POST":
         context = _workspace_write_context(request, family, feature)
+        if family == "administration" and feature == "manuals":
+            # Only this closed feature accepts an optional PDF. Check its
+            # existing write permission/record before parsing an upload body.
+            module._context(request, feature, context["action"], context["record_id"], context["patient_id"])
+            if request.content_type == "multipart/form-data":
+                payload, files = _multipart_payload(request)
+            else:
+                payload, files = _write_payload(request), None
+            return {"company": _company(request.empresa_erp), "data": module.submit(request, feature,
+                context["action"], payload, record_id=context["record_id"], patient_id=context["patient_id"], files=files)}
         return {"company": _company(request.empresa_erp), "data": module.submit(request, feature,
             context["action"], _write_payload(request), record_id=context["record_id"], patient_id=context["patient_id"])}
     patient_id = _workspace_query(request, {"q", "page", "page_size", "patient_id"})

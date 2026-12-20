@@ -116,6 +116,9 @@ class ClinicalFailure implements Exception {
     'document_locked' => 'Este documento ya está vinculado a una factura y no se puede editar desde esta pantalla. Podés consultar su detalle.',
     'document_unavailable' => 'El documento histórico no se puede procesar en esta pantalla. Su contenido se conserva sin recortar.',
     'form_unavailable' => 'El formulario no está disponible en esta pantalla. Sus campos y datos originales se conservan.',
+    'clinical_history_completed' => 'Esta historia clínica ya está completada. No se generó otro enlace. Cerrá el formulario y consultá el registro.',
+    'administration_document_unavailable' => 'El formulario administrativo no está disponible. No se modificó la plantilla ni el manual.',
+    'series_result_unavailable' => 'No se pudo confirmar el resultado completo de la serie. Revisá la agenda antes de crear otra; no se reintenta automáticamente.',
     'workspace_rebase_conflict' => 'El formulario de la compra cambió después del alta auxiliar. Se conserva el borrador, pero no se enviará. Revisalo antes de recargar expresamente.',
     'workspace_rebase_required' => 'No se pudo actualizar la revisión de la compra después del alta auxiliar. El borrador se conserva sin enviar; revisalo antes de recargar.',
     'workspace_auxiliary_unconfirmed' => 'El alta auxiliar quedó sin confirmar. La compra se conserva sin enviar hasta revisar ese resultado y recargar expresamente.',
@@ -950,8 +953,17 @@ class ClinicalApiClient {
           ..._controlQuery(controlScope!, forForm: true),
       },
     );
+    final data = _object(json['data']);
+    if (resource == ClinicalFormResource.workspace &&
+        (workspaceScope?.createsPreconsultation == true ||
+            workspaceScope?.recipeTemplate == true ||
+            workspaceScope?.manual == true) &&
+        data['source_company'] != null &&
+        _company(data['source_company']).slug != scope.company.slug) {
+      throw const ClinicalFailure('invalid_response');
+    }
     return _clinicalForm(
-      _object(json['data']),
+      data,
       resource,
       id,
       noteScope: noteScope,
@@ -1051,6 +1063,10 @@ class ClinicalApiClient {
     if (form.resource == ClinicalFormResource.recipe) {
       permitted.addAll({'medications', 'manuales'});
     }
+    if (form.resource == ClinicalFormResource.workspace &&
+        form.workspaceScope?.recipeTemplate == true) {
+      permitted.add('medications');
+    }
     if (form.purchase != null) permitted.add('lines');
     if (fields.keys.any((key) => !permitted.contains(key))) {
       throw const ClinicalFailure('invalid_request');
@@ -1063,7 +1079,14 @@ class ClinicalApiClient {
     if (utf8.encode(jsonEncode(body)).length > 64 * 1024) {
       throw const ClinicalFailure('invalid_request');
     }
-    final multipart = form.resource == ClinicalFormResource.document
+    final usesMultipart =
+        form.resource == ClinicalFormResource.document ||
+        (form.resource == ClinicalFormResource.workspace &&
+            form.workspaceScope?.manual == true);
+    if (!usesMultipart && files.isNotEmpty) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    final multipart = usesMultipart
         ? _documentMultipart(form, fields, files)
         : null;
     try {
@@ -1106,6 +1129,8 @@ class ClinicalApiClient {
               id != form.id)) {
         throw const ClinicalFailure('invalid_response');
       }
+      final created = _workspaceCreatedResult(form, data, config.origin!);
+      if (created != null) return created;
       ClinicalRelationOption? selected;
       if (data['selected'] != null) {
         final choice = _object(data['selected']);
@@ -1287,6 +1312,9 @@ class ClinicalApiClient {
         'document_locked',
         'document_unavailable',
         'form_unavailable',
+        'clinical_history_completed',
+        'administration_document_unavailable',
+        'series_result_unavailable',
       };
       final raw = json['code'];
       final code = raw is String && known.contains(raw)
@@ -1917,12 +1945,15 @@ ClinicalFormDefinition _clinicalForm(
   }
   String? patientName;
   String? subjectName;
-  if(resource==ClinicalFormResource.workspace&&data['subject']!=null) {
-    final subject=_object(data['subject']);
-    if(workspaceScope?.family!='administration'||workspaceScope?.feature!='users'||workspaceScope?.recordId==null||_id(subject)!=workspaceScope!.recordId) {
+  if (resource == ClinicalFormResource.workspace && data['subject'] != null) {
+    final subject = _object(data['subject']);
+    if (workspaceScope?.family != 'administration' ||
+        workspaceScope?.feature != 'users' ||
+        workspaceScope?.recordId == null ||
+        _id(subject) != workspaceScope!.recordId) {
       throw const ClinicalFailure('invalid_response');
     }
-    subjectName=_string(subject,'title');
+    subjectName = _string(subject, 'title');
   }
   if (resource == ClinicalFormResource.workspace && data['patient'] != null) {
     final patient = _object(data['patient']);
@@ -1957,22 +1988,38 @@ ClinicalFormDefinition _clinicalForm(
     stockScope: stockScope,
     workspaceScope: workspaceScope,
     purchase: purchase,
-    subjectName:subjectName,
+    subjectName: subjectName,
     sourceName:
         resource == ClinicalFormResource.workspace &&
             data['source_company'] != null
         ? _company(data['source_company']).name
         : null,
-    title: {ClinicalFormResource.registrationLink,ClinicalFormResource.workspace}.contains(resource)
+    title:
+        {
+          ClinicalFormResource.registrationLink,
+          ClinicalFormResource.workspace,
+        }.contains(resource)
         ? _optionalString(data, 'title')
         : null,
-    helpText: {ClinicalFormResource.registrationLink,ClinicalFormResource.workspace}.contains(resource)
+    helpText:
+        {
+          ClinicalFormResource.registrationLink,
+          ClinicalFormResource.workspace,
+        }.contains(resource)
         ? _optionalString(data, 'help_text')
         : null,
-    recipe: resource == ClinicalFormResource.recipe
+    recipe:
+        resource == ClinicalFormResource.workspace &&
+            workspaceScope?.recipeTemplate == true
+        ? _workspaceRecipe(data)
+        : resource == ClinicalFormResource.recipe
         ? _recipeForm(data['recipe'])
         : null,
-    uploads: resource == ClinicalFormResource.document
+    uploads:
+        resource == ClinicalFormResource.workspace &&
+            workspaceScope?.manual == true
+        ? _workspaceManualUploads(data, workspaceScope!)
+        : resource == ClinicalFormResource.document
         ? _documentUploads(data['uploads'])
         : const [],
   );

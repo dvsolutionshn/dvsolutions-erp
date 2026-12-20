@@ -7,6 +7,8 @@ import 'clinical_form_models.dart';
 import 'clinical_state.dart';
 import 'models.dart';
 import 'clinical_files.dart';
+import 'clinical_registration_state.dart'
+    show RegistrationClipboard, SystemRegistrationClipboard;
 
 /// A single in-memory form intent. No drafts or mutation payloads are persisted.
 class ClinicalFormController extends ChangeNotifier {
@@ -23,6 +25,7 @@ class ClinicalFormController extends ChangeNotifier {
     this.appointmentScope,
     this.stockScope,
     this.workspaceScope,
+    this.clipboard = const SystemRegistrationClipboard(),
   }) {
     _scope = session.generation;
     _sourceScope = session.sourceGeneration;
@@ -40,6 +43,7 @@ class ClinicalFormController extends ChangeNotifier {
   final ClinicalAppointmentActionScope? appointmentScope;
   final ClinicalStockScope? stockScope;
   final ClinicalWorkspaceScope? workspaceScope;
+  final RegistrationClipboard clipboard;
   ClinicalRelationOption? savedSelection;
   late final int _scope;
   late final int _sourceScope;
@@ -59,6 +63,8 @@ class ClinicalFormController extends ChangeNotifier {
   String? savedId;
   ClinicalLinkedControlSave? linkedSave;
   ClinicalSavedResult? reviewResult;
+  ClinicalSavedResult? workspaceResult;
+  bool copying = false, copied = false;
   ClinicalAdministrativeReviewNotice? _reviewNotice;
   Map<String, Object?>? _frozen;
   final _changedNames = <String>{};
@@ -83,7 +89,60 @@ class ClinicalFormController extends ChangeNotifier {
       !ambiguous &&
       !needsReload &&
       linkedSave == null &&
+      workspaceResult == null &&
       savedId == null;
+
+  bool get canCopyPreconsultation {
+    final link = workspaceResult?.preconsultation;
+    return current &&
+        !copying &&
+        link?.tokenAvailable == true &&
+        link?.url != null &&
+        link!.expiresAt.isAfter(session.api.now().toUtc());
+  }
+
+  Future<bool> copyPreconsultation() async {
+    if (!canCopyPreconsultation) return false;
+    final result = workspaceResult!, request = _request;
+    copying = true;
+    copied = false;
+    failure = null;
+    notifyListeners();
+    try {
+      await clipboard.copy(result.preconsultation!.url!);
+      if (!current ||
+          request != _request ||
+          !identical(result, workspaceResult)) {
+        return false;
+      }
+      copied = true;
+      return true;
+    } catch (_) {
+      if (current &&
+          request == _request &&
+          identical(result, workspaceResult)) {
+        failure = const ClinicalFailure('clipboard_unavailable');
+      }
+      return false;
+    } finally {
+      if (current &&
+          request == _request &&
+          identical(result, workspaceResult)) {
+        copying = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  void acknowledgeWorkspaceResult() {
+    final result = workspaceResult;
+    if (!current || result == null || saving || copying) return;
+    workspaceResult = null;
+    savedId = result.id;
+    copied = false;
+    failure = null;
+    notifyListeners();
+  }
 
   bool get newPurchase =>
       resource == ClinicalFormResource.workspace &&
@@ -269,6 +328,8 @@ class ClinicalFormController extends ChangeNotifier {
     savedSelection = null;
     linkedSave = null;
     reviewResult = null;
+    workspaceResult = null;
+    copying = copied = false;
     _reviewNotice = null;
     values.clear();
     _changedNames.clear();
@@ -289,7 +350,7 @@ class ClinicalFormController extends ChangeNotifier {
   }
 
   Future<void> load() async {
-    if (!current || saving || ambiguous) return;
+    if (!current || saving || ambiguous || workspaceResult != null) return;
     final request = ++_request;
     _saveIntent = null;
     _discard();
@@ -328,7 +389,9 @@ class ClinicalFormController extends ChangeNotifier {
       }
       if (form.recipe != null) {
         values['medications'] = form.recipe!.medications;
-        values['manuales'] = form.recipe!.manualIds;
+        if (workspaceScope?.recipeTemplate != true) {
+          values['manuales'] = form.recipe!.manualIds;
+        }
       }
       if (form.purchase != null) values['lines'] = form.purchase!.lines;
       loading = false;
@@ -386,6 +449,7 @@ class ClinicalFormController extends ChangeNotifier {
         (entry) =>
             fieldEnabled(entry.key) &&
             (id == null ||
+                workspaceScope?.recipeTemplate == true ||
                 resource == ClinicalFormResource.stockOperation ||
                 _changedNames.contains(entry.key)),
       ),
@@ -420,6 +484,7 @@ class ClinicalFormController extends ChangeNotifier {
         loading ||
         needsReload ||
         definition == null ||
+        workspaceResult != null ||
         savedId != null) {
       return;
     }
@@ -484,6 +549,13 @@ class ClinicalFormController extends ChangeNotifier {
         return;
       }
       _discard();
+      if (genericResult?.requiresAcknowledgment == true) {
+        workspaceResult = genericResult;
+        saving = false;
+        ambiguous = false;
+        notifyListeners();
+        return;
+      }
       if (genericResult?.requiresReview == true) {
         reviewResult = genericResult;
         saving = false;
