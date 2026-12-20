@@ -25,7 +25,7 @@ KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
 ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit",
                      "history_note_create", "history_note_edit", "recipe_create", "document_create",
                      "treatment_create", "plan_create", "control_session_save", "control_slot_add", "linked_control_edit", "agenda_action",
-                     "registration_link_create", "product_create", "product_edit", "stock_operation", "workspace_save"})
+                     "registration_link_create", "product_create", "product_edit", "stock_operation", "workspace_save", "invoice_action"})
 LINKED_OUTCOMES = frozenset({"draft", "finalized", "draft_saved"})
 
 
@@ -64,6 +64,9 @@ def _scope(action, resource_id, scope=None):
     if action == "workspace_save":
         from .workspace_contract import validate_scope
         return validate_scope(scope, resource_id)
+    if action == "invoice_action":
+        from .invoice_action_contract import validate
+        return validate(scope, resource_id)
     if action == "registration_link_create":
         if resource_id is not None or scope is not None:
             raise APIError("invalid_request", "El enlace nuevo no admite un paciente o contexto externo.")
@@ -236,7 +239,17 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
                 or grant.get("scope") != scope
                 or not constant_time_compare(str(grant.get("revision", "")), supplied_revision)):
             raise APIError("form_expired", "Este formulario venció. Volvé a abrirlo antes de guardar.", 409)
-        context = authorize()
+        # A completed invoice command may have intentionally annulled or removed
+        # its target. Only its matching committed receipt permits replay-mode
+        # authorization; fresh actor/tenant/route policy still applies, never a
+        # new write or mutable state eligibility bypass for an unused grant.
+        if action == "invoice_action" and "result_id" in grant:
+            if (not _positive_id(grant.get("result_id")) or grant.get("result_id") != resource_id
+                    or not constant_time_compare(str(grant.get("payload_hash", "")), payload_hash)):
+                raise APIError("submission_conflict", "Este intento ya fue utilizado. Revisá la factura.", 409)
+            context = authorize(replay=True)
+        else:
+            context = authorize()
         if "result_id" in grant:
             if not constant_time_compare(str(grant.get("payload_hash", "")), payload_hash):
                 raise APIError("submission_conflict", "Este intento ya fue utilizado. Consultá el registro antes de continuar.", 409)
@@ -252,6 +265,8 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
         if not constant_time_compare(str(revision(context)), supplied_revision):
             raise APIError("revision_conflict", "El registro cambió desde otra sesión. Volvé a abrirlo para no sobrescribir cambios.", 409)
         result_id = save(context, fields)
+        if action == "invoice_action" and result_id != resource_id:
+            raise APIError("service_unavailable", "No se pudo confirmar la factura seleccionada.", 503)
         linked = _linked_result(result_id) if action == "linked_control_edit" else None
         if linked is not None:
             result_id = linked["id"]

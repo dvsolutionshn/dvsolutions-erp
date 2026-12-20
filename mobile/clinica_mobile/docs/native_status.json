@@ -3,24 +3,28 @@
   "reviewed_at": "2026-12-20",
   "scope": "Native source status for four clinics; not a permission grant, deployment or phone certification",
   "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
-  "source_block": "Completions 1, 2, 3 and 4: operations, authorized administration, clinical workspace, extras, record photos and original quick invoicing",
+  "source_block": "Completions 1 through 5: operations, authorized administration, clinical workspace, extras, record photos, original quick invoicing and authorized invoice actions/delivery",
   "validation": {
     "state": "synthetic_blocks_validation_and_android_debug_build_passed_not_phone_certification",
-    "backend_tests": 629,
-    "backend_collection": "One final invocation: 549 auto-discovered cases plus disjoint explicit modules: 37 record photos, 14 agenda series, 17 document administration and 12 original quick invoices; all passed",
-    "real_policy_http_cases": 34,
-    "latest_validation_report": "validation_invoices_report.json",
-    "flutter_tests": 472,
+    "backend_tests": 673,
+    "backend_collection": "One final invocation: 579 auto-discovered cases plus disjoint explicit modules: 37 record photos, 14 agenda series, 17 document administration, 13 original quick invoices and 13 invoice actions; all passed",
+    "real_policy_http_cases": 37,
+    "latest_validation_report": "validation_invoice_actions_report.json",
+    "flutter_tests": 529,
     "completions_2_new_contract_tests": 21,
     "completions_2_new_widget_tests": 12,
     "completions_3_new_contract_tests": 13,
     "completions_3_new_widget_tests": 12,
     "completions_4_new_invoice_tests": 38,
     "completions_4_new_home_permission_tests": 16,
+    "completions_5_new_action_transport_tests": 11,
+    "completions_5_delivery_tests": 19,
+    "completions_5_direct_action_tests": 13,
+    "completions_5_new_flutter_tests": 57,
     "flutter_analyze_issues": 0,
-    "synthetic_rendered_pngs": 580,
-    "render_matrix": "Completions 1: 424; completions 2: 64; completions 3: 60; completions 4: 32; four companies at widths 320/390, respecting original surgery restrictions",
-    "render_transports": "No sockets, document sends or mutation POSTs"
+    "synthetic_rendered_pngs": 692,
+    "render_matrix": "Completions 1: 424; completions 2: 64; completions 3: 60; completions 4: 32; completions 5: 112; four companies at widths 320/390 (S5 at320 uses2x text), respecting original restrictions",
+    "render_transports": "Synthetic in-memory fixtures only, no sockets/provider sends or domain writes. S5 issues simulated send POSTs to render sent/unknown states, not real API mutations"
   },
   "default_activation": "API, native writes and live client require separate controlled activation",
   "implemented_before_this_block": [
@@ -33,26 +37,27 @@
     "Product catalogue and forms, inventory, warehouses, FEFO lots, expiry filters, history, new lots, original negative adjustments and transfers"
   ],
   "new_workspace_source": {
-    "operations": ["suppliers", "purchases", "receipts_read_detail_pdf", "record_bound_product_photo", "quick_invoice_original_pos_save", "inline_pos_product_preserved_draft", "invoices_client_search_detail_original_pdf_explicit_share"],
+    "operations": ["suppliers", "purchases", "receipts_read_detail_pdf", "record_bound_product_photo", "quick_invoice_original_pos_save", "inline_pos_product_preserved_draft", "invoices_client_search_detail_original_pdf_explicit_share", "original_invoice_edit_date_fiscal_void_authorized_delete", "original_invoice_payment_create_edit_void_protected_receipt", "original_invoice_cloud_whatsapp_explicit_recipient_confirmation"],
     "administration": ["clinical_hub", "professionals", "services", "agenda_catalog", "company_local_users_roles_permissions", "roles_readonly", "superuser_company_identity_contact", "authorized_advanced_options", "communication_without_credentials", "recipe_templates_create_edit", "manuals_create_edit_original_pdf"],
     "clinical": ["antecedents", "specialized_evaluation", "specialized_tricopigmentation", "general_history_completion", "patient_booking_restrictions", "availability_blocks", "additional_expenses_documentary", "preconsultation_link_create_copy_and_scoped_monitoring", "original_recurring_series_creation", "record_bound_patient_profile_photo", "original_authorized_surgery_photo_append", "historical_evolution_photo_alias_reads"]
   },
   "partial_or_separate_work": [
     "Documentary receipt editing is not introduced by its read/detail/PDF adapter",
-    "Quick invoice and invoice reading are now adapted, but original invoice edit/date/fiscal/void/delete/payment actions and the HTML print wrapper still need their own native adapters. Explicit OS PDF sharing is not the existing Cloud WhatsApp send. Do not claim full invoice parity",
+    "Quick creation, consultation, original authorized invoice/payment actions and explicit Cloud WhatsApp sending are adapted. The print action opens original preview PDF, not the HTML automatic-printer wrapper; native automatic printing is not certified",
+    "Cloud sending has no automatic retry or cross-session/device/web exactly-once guarantee. Unknown outcomes require manual verification, and provider acceptance is not patient delivery",
     "Camera capture, HEIC conversion, video photo-gallery previews and real native file-provider behavior are not certified by the bounded JPEG/PNG/WebP picker",
     "Existing general and specialty reading is not permission to read every clinical area",
     "Calendar-linked control editing does not grant a foreign clinic control-board editor",
     "The initial parity inventory retains historical pending_native markers; it is not the connected app availability resolver"
   ],
   "excluded": [
-    "New fiscal/invoice/collection rules, accounting, credit notes, accounts receivable/payable and financial reports; the original quick POS save is only reused, not redesigned",
+    "New fiscal/invoice/collection rules, accounting, credit notes, accounts receivable/payable and financial reports; original invoice/payment operations are reused, not redesigned",
     "Creating accounts, changing global role definitions or granting new ERP privileges",
     "Clinical-note deletion, new signature operations and unrequested destructive operations",
     "Production deployment, real permission/account/stock mutations, automatic sends and App Store publication"
   ],
   "release_gates": [
-    "Complete and verify the remaining original invoice-action adapters before claiming whole-app parity",
+    "Operational acceptance of original invoice actions and explicit sending, without using real recipients in automated QA or assuming whole-app parity",
     "Synthetic source validation does not replace controlled operational acceptance",
     "Review of server logging, controlled activation and authorized operational acceptance",
     "Physical iPhone/Android lifecycle, secure storage, file-provider and sharing validation",

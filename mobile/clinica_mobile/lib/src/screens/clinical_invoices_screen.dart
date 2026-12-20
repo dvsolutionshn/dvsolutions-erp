@@ -12,6 +12,7 @@ import '../clinical_record_state.dart';
 import '../clinical_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'clinical_form_screen.dart';
 
 String invoiceMoney(String value, [String currency = 'HNL']) {
   final number = double.tryParse(value);
@@ -129,6 +130,7 @@ class _QuickInvoiceState extends State<ClinicalQuickInvoiceScreen> {
       _productSearch = TextEditingController();
   Timer? _clientTimer, _productTimer;
   bool _auxiliary = false, _confirming = false;
+  String? _quickDelivery;
   @override
   void initState() {
     super.initState();
@@ -143,6 +145,7 @@ class _QuickInvoiceState extends State<ClinicalQuickInvoiceScreen> {
       _productTimer?.cancel();
       _clientSearch.clear();
       _productSearch.clear();
+      _quickDelivery = null;
     }
   }
 
@@ -281,11 +284,45 @@ class _QuickInvoiceState extends State<ClinicalQuickInvoiceScreen> {
   }
 
   Future<void> _restart() async {
-    if (!_state.current || _state.savedId == null) return;
+    if (!_state.current || _state.savedId == null || _auxiliary) return;
+    _quickDelivery = null;
     _state.dispose();
     _state = ClinicalInvoiceController(widget.session);
     setState(() {});
     await _state.load();
+  }
+
+  Future<void> _sendCreatedInvoice() async {
+    if (!_state.current ||
+        _state.savedId == null ||
+        _auxiliary ||
+        _quickDelivery != null ||
+        widget.session.saveWarning != null ||
+        !widget.session.bootstrap!.capabilities.allows('invoice_send')) {
+      return;
+    }
+    ClinicalSavedResult? result;
+    setState(() => _auxiliary = true);
+    try {
+      await showClinicalForm(
+        context,
+        session: widget.session,
+        resource: ClinicalFormResource.invoiceAction,
+        id: _state.savedId,
+        invoiceActionScope: ClinicalInvoiceActionScope(
+          invoiceId: _state.savedId!,
+          action: 'send',
+        ),
+        onSaved: (value) => result = value,
+      );
+      if (mounted && _state.current) {
+        _quickDelivery =
+            result?.invoiceDeliveryStatus ??
+            (widget.session.saveWarning == null ? null : 'unknown');
+      }
+    } finally {
+      if (mounted) setState(() => _auxiliary = false);
+    }
   }
 
   @override
@@ -464,8 +501,30 @@ class _QuickInvoiceState extends State<ClinicalQuickInvoiceScreen> {
                                 .allows('invoice_print'),
                           ),
                         _gap(),
+                        if (widget.session.bootstrap!.capabilities.allows(
+                          'invoice_send',
+                        )) ...[
+                          OutlinedButton.icon(
+                            key: const Key('invoice-created-send-whatsapp'),
+                            onPressed:
+                                _auxiliary ||
+                                    _quickDelivery != null ||
+                                    widget.session.saveWarning != null
+                                ? null
+                                : _sendCreatedInvoice,
+                            icon: const Icon(Icons.send_outlined),
+                            label: Text(
+                              _quickDelivery == 'sent'
+                                  ? 'Envío aceptado por WhatsApp'
+                                  : _quickDelivery == 'unknown'
+                                  ? 'Envío sin confirmar'
+                                  : 'Enviar por WhatsApp',
+                            ),
+                          ),
+                          _gap(),
+                        ],
                         OutlinedButton(
-                          onPressed: _restart,
+                          onPressed: _auxiliary ? null : _restart,
                           child: const Text('Nueva factura'),
                         ),
                       ],
@@ -1095,7 +1154,13 @@ class _InvoicesState extends State<ClinicalInvoicesScreen> {
                 ),
               for (final invoice
                   in data?.items ?? const <ClinicalInvoiceSummary>[]) ...[
-                _InvoiceRow(session: widget.session, invoice: invoice),
+                _InvoiceRow(
+                  session: widget.session,
+                  invoice: invoice,
+                  onChanged: () {
+                    if (_read.current) unawaited(_read.load());
+                  },
+                ),
                 _gap(9),
               ],
               if (data != null)
@@ -1133,9 +1198,14 @@ class _InvoicesState extends State<ClinicalInvoicesScreen> {
 }
 
 class _InvoiceRow extends StatelessWidget {
-  const _InvoiceRow({required this.session, required this.invoice});
+  const _InvoiceRow({
+    required this.session,
+    required this.invoice,
+    this.onChanged,
+  });
   final ClinicalSessionController session;
   final ClinicalInvoiceSummary invoice;
+  final VoidCallback? onChanged;
   @override
   Widget build(BuildContext context) => ClinicCard(
     radius: 18,
@@ -1188,11 +1258,14 @@ class _InvoiceRow extends StatelessWidget {
               ),
             TextButton(
               key: ValueKey('invoice-detail-${invoice.id}'),
-              onPressed: () => showClinicalInvoiceDetail(
-                context,
-                session: session,
-                id: invoice.id,
-              ),
+              onPressed: () async {
+                await showClinicalInvoiceDetail(
+                  context,
+                  session: session,
+                  id: invoice.id,
+                );
+                onChanged?.call();
+              },
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1247,6 +1320,171 @@ class ClinicalInvoiceDetailScreen extends StatefulWidget {
 
 class _InvoiceDetailState extends State<ClinicalInvoiceDetailScreen> {
   late final ClinicalScopedRead<ClinicalInvoiceDetail> _read;
+  bool _acting = false;
+
+  bool get _canAct =>
+      _read.current &&
+      !_read.loading &&
+      !_acting &&
+      widget.session.saveWarning == null;
+
+  Future<void> _action(
+    ClinicalInvoiceAction action, {
+    String? paymentId,
+  }) async {
+    if (!_canAct) return;
+    final detail = _read.data;
+    final offered = paymentId == null
+        ? detail?.actions
+        : detail?.payments.where((p) => p.id == paymentId).firstOrNull?.actions;
+    if (offered?.any((a) => a.action == action.action) != true) return;
+    final scope = ClinicalInvoiceActionScope(
+      invoiceId: widget.id,
+      action: action.action,
+      paymentId: paymentId,
+    );
+    setState(() => _acting = true);
+    String? saved;
+    try {
+      saved = await showClinicalForm(
+        context,
+        session: widget.session,
+        resource: ClinicalFormResource.invoiceAction,
+        id: widget.id,
+        invoiceActionScope: scope,
+      );
+    } finally {
+      if (mounted && _read.current) {
+        setState(() => _acting = false);
+        // A completed deletion cannot be safely queried as an existing invoice.
+        if (saved != null && scope.deleting) {
+          _read.clear();
+          Navigator.pop(context);
+        } else {
+          // Also refresh after cancellation/unknown outcomes: only GET, never
+          // replay a mutation or trust the descriptor used by the closed form.
+          await _read.load();
+        }
+      }
+    }
+  }
+
+  Future<void> _more() async {
+    if (!_canAct) return;
+    final actions =
+        _read.data?.actions
+            .where((a) => !{'payment_create', 'send'}.contains(a.action))
+            .toList() ??
+        [];
+    if (actions.isEmpty) return;
+    final action = await showModalBottomSheet<ClinicalInvoiceAction>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => AnimatedBuilder(
+        animation: widget.session,
+        builder: (context, _) => !_read.current
+            ? const SizedBox.shrink()
+            : ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                children: [
+                  const Text(
+                    'Más acciones',
+                    style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900),
+                  ),
+                  _gap(),
+                  for (final action in actions)
+                    ListTile(
+                      key: ValueKey('invoice-action-${action.action}'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        action.label,
+                        style: TextStyle(
+                          color: action.destructive
+                              ? ClinicColors.danger
+                              : ClinicColors.navy,
+                        ),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        if (_canAct) Navigator.pop(context, action);
+                      },
+                    ),
+                ],
+              ),
+      ),
+    );
+    if (action != null && mounted && _canAct) await _action(action);
+  }
+
+  Widget _payment(ClinicalInvoicePayment payment) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: ClinicCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final section in payment.sections) ...[
+            Text(
+              section.title,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            for (final field in section.fields)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final value = field.label == 'Fecha'
+                      ? _date(field.value)
+                      : field.value;
+                  if (constraints.maxWidth >= 300 &&
+                      MediaQuery.textScalerOf(context).scale(14) <= 19) {
+                    return _moneyRow(field.label, value);
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          field.label,
+                          style: const TextStyle(color: ClinicColors.muted),
+                        ),
+                        _gap(4),
+                        Text(
+                          value,
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+          ],
+          for (final action in payment.actions)
+            TextButton(
+              key: ValueKey('invoice-payment-${payment.id}-${action.action}'),
+              onPressed: _canAct
+                  ? () => _action(action, paymentId: payment.id)
+                  : null,
+              child: Text(
+                action.label,
+                style: TextStyle(
+                  color: action.destructive ? ClinicColors.danger : null,
+                ),
+              ),
+            ),
+          if (payment.canDocument)
+            _InvoiceFileButtons(
+              session: widget.session,
+              id: widget.id,
+              paymentId: payment.id,
+              canView: true,
+              canShare: false,
+            ),
+        ],
+      ),
+    ),
+  );
   @override
   void initState() {
     super.initState();
@@ -1265,7 +1503,7 @@ class _InvoiceDetailState extends State<ClinicalInvoiceDetailScreen> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _read,
+    animation: Listenable.merge([_read, widget.session]),
     builder: (context, _) {
       if (!_read.current) return const SizedBox.shrink();
       final detail = _read.data;
@@ -1277,7 +1515,7 @@ class _InvoiceDetailState extends State<ClinicalInvoiceDetailScreen> {
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
-                onPressed: () => Navigator.pop(context),
+                onPressed: _acting ? null : () => Navigator.pop(context),
                 icon: const Icon(Icons.arrow_back),
                 label: const Text('Volver a facturas'),
               ),
@@ -1286,6 +1524,19 @@ class _InvoiceDetailState extends State<ClinicalInvoiceDetailScreen> {
               eyebrow: 'Facturación',
               title: 'Tu factura',
             ),
+            if (detail?.actions.any(
+                  (a) => !{'payment_create', 'send'}.contains(a.action),
+                ) ==
+                true)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  key: const Key('invoice-more-actions'),
+                  onPressed: _canAct ? _more : null,
+                  icon: const Icon(Icons.more_vert),
+                  label: const Text('Más acciones'),
+                ),
+              ),
             _gap(),
             if (_read.loading) const LinearProgressIndicator(),
             if (_read.failure != null) ...[
@@ -1347,6 +1598,24 @@ class _InvoiceDetailState extends State<ClinicalInvoiceDetailScreen> {
                       canShare: detail.summary.canShare,
                       canTicket: detail.canTicket,
                     ),
+                    for (final action in detail.actions.where(
+                      (a) => a.action == 'send',
+                    )) ...[
+                      _gap(7),
+                      OutlinedButton.icon(
+                        key: const Key('invoice-send-whatsapp'),
+                        onPressed: _canAct ? () => _action(action) : null,
+                        icon: const Icon(Icons.send_outlined),
+                        label: Text(action.label),
+                      ),
+                    ],
+                    if (detail.delivery != null) ...[
+                      _gap(7),
+                      _notice(
+                        detail.delivery!.label,
+                        error: detail.delivery!.status == 'unknown',
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1381,9 +1650,53 @@ class _InvoiceDetailState extends State<ClinicalInvoiceDetailScreen> {
                 ),
                 _gap(),
               ],
-              _notice(
-                'En esta versión nativa podés consultar el detalle, el historial y el PDF. La edición, las correcciones fiscales, la anulación y la gestión de cobros todavía no están adaptadas. No se modificó la factura.',
-              ),
+              if (detail.canUsePayments)
+                ClinicCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Cobros de esta factura',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 17,
+                        ),
+                      ),
+                      for (final action in detail.actions.where(
+                        (a) => a.action == 'payment_create',
+                      )) ...[
+                        _gap(),
+                        FilledButton(
+                          key: const Key('invoice-register-payment'),
+                          onPressed: _canAct ? () => _action(action) : null,
+                          child: Text(action.label),
+                        ),
+                      ],
+                      if (detail.payments.isEmpty) ...[
+                        _gap(),
+                        const Text('Todavía no hay cobros registrados.'),
+                      ] else
+                        ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          title: Text(
+                            'Cobros registrados · ${detail.payments.length}',
+                          ),
+                          children: [
+                            for (final payment in detail.payments)
+                              _payment(payment),
+                          ],
+                        ),
+                      _gap(),
+                      const Text(
+                        'Las correcciones de cobros utilizan el procesamiento y los permisos existentes. No son una edición únicamente documental del recibo.',
+                        style: TextStyle(
+                          color: ClinicColors.muted,
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
             ],
             _gap(25),
           ],
@@ -1401,9 +1714,11 @@ class _InvoiceFileButtons extends StatefulWidget {
     required this.canShare,
     this.canTicket = false,
     this.compact = false,
+    this.paymentId,
   });
   final ClinicalSessionController session;
   final String id;
+  final String? paymentId;
   final bool canView, canShare, canTicket, compact;
   @override
   State<_InvoiceFileButtons> createState() => _InvoiceFileButtonsState();
@@ -1446,7 +1761,12 @@ class _InvoiceFileButtonsState extends State<_InvoiceFileButtons> {
     });
     ClinicalDownloadedFile? file;
     try {
-      file = await widget.session.api.invoiceDocument(widget.id, kind: kind);
+      file = widget.paymentId == null
+          ? await widget.session.api.invoiceDocument(widget.id, kind: kind)
+          : await widget.session.api.invoicePaymentReceipt(
+              widget.id,
+              widget.paymentId!,
+            );
       if (!_current) return;
       final opened = file;
       await widget.session.runNativeFileInteraction<void>(
@@ -1489,6 +1809,8 @@ class _InvoiceFileButtonsState extends State<_InvoiceFileButtons> {
             child: Text(
               _busy
                   ? 'Abriendo…'
+                  : widget.paymentId != null
+                  ? 'Ver recibo'
                   : widget.compact
                   ? 'Ver PDF'
                   : 'Abrir PDF',
@@ -1506,7 +1828,7 @@ class _InvoiceFileButtonsState extends State<_InvoiceFileButtons> {
           _gap(7),
           OutlinedButton(
             onPressed: _busy ? null : () => _file(false, kind: 'ticket'),
-            child: const Text('Comprobante'),
+            child: const Text('Ver comprobante PDF'),
           ),
         ],
         if (_error != null) ...[_gap(7), _notice(_error!, error: true)],

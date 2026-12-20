@@ -8,7 +8,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
 from django.db import connection
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.test import RequestFactory, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -17,7 +17,7 @@ from contabilidad.models import CuentaContable, CuentaFinanciera
 from contabilidad.services import cargar_catalogo_base_honduras
 from core.models import ConfiguracionAvanzadaEmpresa, Empresa, EmpresaModulo, Modulo, Usuario
 from facturacion import test_mobile_facturas as fixture, views as original
-from facturacion.models import ConfiguracionFacturacionEmpresa, Factura, PagoFactura, Producto
+from facturacion.models import CAI, ConfiguracionFacturacionEmpresa, Factura, PagoFactura, Producto
 from . import auth, invoices as api
 from .errors import APIError
 from .write_forms import FormErrors
@@ -202,10 +202,11 @@ class NativeInvoicesTests(TestCase):
     def test_missing_configuration_and_ticket_do_not_initialize_or_forward_html(self):
         request = self.request()
         invoice = self.invoice()
-        with patch.object(original, "imprimir_factura_pos", side_effect=AssertionError("No HTML in native")):
-            with self.assertRaises(APIError) as error:
-                api.document(request, "invoices", invoice.pk, kind="ticket")
-        self.assertEqual(error.exception.status, 503)
+        with patch.object(original, "imprimir_factura_pos", side_effect=AssertionError("No HTML in native")), \
+             patch.object(original, "vista_previa_factura_pdf", return_value=HttpResponse(b"%PDF synthetic", content_type="application/pdf")) as preview:
+            response = api.document(request, "invoices", invoice.pk, kind="ticket")
+        self.assertEqual(response.content, b"%PDF synthetic")
+        preview.assert_called_once()
         ConfiguracionFacturacionEmpresa.objects.filter(empresa=self.empresa).delete()
         before = self.snapshot()
         for callback in (lambda: api.prepare(request, "invoices", "create"), lambda: api.document(request, "invoices", invoice.pk)):
@@ -240,6 +241,31 @@ class NativeInvoicesTests(TestCase):
         with self.assertRaises(PermissionDenied):
             api.submit(request, "invoices", "create", payload)
         self.assertTrue(api.permissions(request)["invoices_read"])
+
+    def test_imported_foreign_cai_rejects_before_projection_or_pdf_without_repair(self):
+        request, invoice = self.request(), self.invoice(estado="emitida")
+        foreign_cai = CAI.objects.create(empresa=self.other, numero_cai="PRIVATE-FOREIGN-CAI-QA",
+            uso_documento="factura", establecimiento="009", punto_emision="009", tipo_documento="01",
+            rango_inicial=1, rango_final=100, correlativo_actual=0,
+            fecha_activacion=self.today - timedelta(days=365), fecha_limite=self.today + timedelta(days=365))
+        # Simulate an inconsistent imported FK, not a permitted model save.
+        Factura.objects.filter(pk=invoice.pk).update(cai=foreign_cai, cai_numero=None,
+            cai_establecimiento=None, cai_punto_emision=None, cai_tipo_documento=None,
+            cai_rango_inicial=None, cai_rango_final=None, cai_fecha_limite=None)
+        before = self.snapshot()
+        with patch.object(original, "descargar_factura_pdf") as pdf, \
+                patch.object(original, "vista_previa_factura_pdf") as ticket, \
+                patch.object(original, "_resumen_detallado") as projection:
+            for callback in (lambda: api.listing(request, "invoices", q="no-coincide"),
+                    lambda: api.detail(request, "invoices", invoice.pk),
+                    lambda: api.document(request, "invoices", invoice.pk),
+                    lambda: api.document(request, "invoices", invoice.pk, kind="ticket")):
+                with self.assertRaises(PermissionDenied):
+                    callback()
+            pdf.assert_not_called()
+            ticket.assert_not_called()
+            projection.assert_not_called()
+        self.assertEqual(before, self.snapshot())
 
     def test_header_schema_has_explicit_client_ref_and_bounded_options(self):
         request = self.request()

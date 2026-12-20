@@ -22,7 +22,7 @@ from core.read_only_permissions import rol_solo_lectura
 from facturacion import views as original
 from facturacion.mobile_payments import cuentas_cobro_app, validar_factura_cobro_app, _validar_cuenta_tercero
 from facturacion.mobile_presentation import preparar_historial_factura_mobile
-from facturacion.models import (BodegaInventario, Cliente, ConfiguracionFacturacionEmpresa,
+from facturacion.models import (BodegaInventario, CAI, Cliente, ConfiguracionFacturacionEmpresa,
     Factura, PagoFactura, Producto, TipoImpuesto)
 from . import mutations, operations, product_writes, queries, workspace_contract, write_forms
 from .errors import APIError
@@ -100,6 +100,10 @@ def _product_option(row, default_tax=None):
 def _invoice(company, record_id):
     row = get_object_or_404(Factura.objects.filter(empresa=company).select_related("cliente", "vendedor"),
         pk=queries._positive_integer(record_id, maximum=2**63 - 1))
+    # Imported references must not expose another company's fiscal metadata
+    # through historical fallback properties, PDF rendering or external send.
+    if row.cai_id and not CAI.objects.filter(empresa=company, pk=row.cai_id).exists():
+        raise PermissionDenied("El CAI de la factura no corresponde a la empresa activa.")
     validar_factura_cobro_app(company, row)
     foreign = row.lineas.exclude(producto__isnull=True).exclude(producto__empresa=company)
     if foreign.exists():
@@ -181,13 +185,19 @@ def detail(request, feature, record_id, *, patient_id=None):
             for change in event.get("cambios", [])]
         sections.append(operations._section(event["accion"], pairs))
     document = permissions(request)["invoice_print"]
-    return {"id": row.pk, "title": row.numero_factura or "Sin número · Borrador", "sections": sections,
+    result = {"id": row.pk, "title": row.numero_factura or "Sin número · Borrador", "sections": sections,
         "can_edit": False, "can_document": document, "can_share": document,
-        "invoice": {**_summary(row), "can_ticket": False, "lines": [{"id": line.pk,
+        "invoice": {**_summary(row), "can_ticket": document, "lines": [{"id": line.pk,
             "description": line.descripcion_visual, "quantity": str(line.cantidad), "unit_price": str(line.precio_unitario),
             "discount_percent": str(line.descuento_porcentaje), "discount_amount": str(line.descuento_monto),
             "tax_name": line.impuesto.nombre, "tax_amount": str(line.impuesto_monto),
             "total": str(line.total_linea), "comment": line.comentario or ""} for line in lines]}}
+    from . import invoice_actions, invoice_delivery
+    result.update(invoice_actions.detail_metadata(request, row))
+    result["delivery"] = invoice_delivery.status(request, row.pk)
+    if invoice_delivery.available(request, row.pk):
+        result["actions"].append({"action": "send", "label": "Enviar por WhatsApp"})
+    return result
 
 
 def _invoice_form(company):
@@ -449,8 +459,8 @@ def document(request, feature, record_id, *, patient_id=None, kind="pdf"):
         raise PermissionDenied("No tiene permiso para imprimir o descargar facturas.")
     company = request.empresa_erp
     row = _invoice(company, record_id)
-    if kind != "pdf":
-        raise APIError("document_unavailable", "El comprobante impreso todavía no está disponible en la interfaz nativa.", 503)
+    if kind not in {"pdf", "ticket"}:
+        raise APIError("invalid_request", "El documento no está disponible.")
     # Both the protected renderer and its nested context use get_or_create.
     if (not ConfiguracionFacturacionEmpresa.objects.filter(empresa=company).exists()
             or not ConfiguracionAvanzadaEmpresa.objects.filter(empresa=company).exists()):
@@ -458,6 +468,7 @@ def document(request, feature, record_id, *, patient_id=None, kind="pdf"):
     adapter = copy(request)
     adapter.method, adapter.GET, adapter.POST = "GET", QueryDict("app=1"), QueryDict("")
     adapter.path = "/native-invoice-document/"
-    response = original.descargar_factura_pdf(adapter, company.slug, row.pk)
+    renderer = original.vista_previa_factura_pdf if kind == "ticket" else original.descargar_factura_pdf
+    response = renderer(adapter, company.slug, row.pk)
     response["Content-Disposition"] = f'attachment; filename="invoice-{row.pk}.pdf"'
     return response

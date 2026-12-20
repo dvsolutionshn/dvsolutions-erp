@@ -176,6 +176,7 @@ class _FunctionsScreenState extends State<FunctionsScreen> {
 }
 
 const _connectedEntries = {
+  'cobros',
   'proveedores',
   'compras',
   'recibos',

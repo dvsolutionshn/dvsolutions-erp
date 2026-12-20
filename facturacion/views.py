@@ -3243,6 +3243,20 @@ def _validar_confirmacion_eliminacion_app(request):
     return True
 
 
+def _guardar_cambio_fecha_factura(request, empresa, factura, form, anterior):
+    """Original fiscal/date save shared by web and native."""
+    with transaction.atomic():
+        factura.fecha_emision = form.cleaned_data['fecha_emision']
+        factura.save()  # Conserva full_clean y las validaciones fiscales/CAI.
+        if factura.estado == 'emitida':
+            AsientoContable.objects.filter(
+                empresa=empresa, documento_tipo='factura',
+                documento_id=factura.pk, evento='emision',
+            ).delete()
+            registrar_asiento_factura_emitida(factura)
+        _auditar_cambio_factura(request, factura, anterior, 'cambiar_fecha', form.cleaned_data['motivo_auditoria'])
+
+
 @login_required
 @transaction.atomic
 def cambiar_fecha_factura(request, empresa_slug, factura_id):
@@ -3264,16 +3278,7 @@ def cambiar_fecha_factura(request, empresa_slug, factura_id):
     )
     if request.method == 'POST' and form.is_valid():
         try:
-            with transaction.atomic():
-                factura.fecha_emision = form.cleaned_data['fecha_emision']
-                factura.save()  # Conserva full_clean y las validaciones fiscales/CAI.
-                if factura.estado == 'emitida':
-                    AsientoContable.objects.filter(
-                        empresa=empresa, documento_tipo='factura',
-                        documento_id=factura.pk, evento='emision',
-                    ).delete()
-                    registrar_asiento_factura_emitida(factura)
-                _auditar_cambio_factura(request, factura, anterior, 'cambiar_fecha', form.cleaned_data['motivo_auditoria'])
+            _guardar_cambio_fecha_factura(request, empresa, factura, form, anterior)
             messages.success(request, 'Fecha de factura actualizada.')
             return _redirect_factura(request, empresa, factura.pk)
         except (ValidationError, ValueError) as exc:
@@ -8334,6 +8339,62 @@ def crear_factura(request, empresa_slug):
 # EDITAR FACTURA
 # =====================================================
 
+def _guardar_correccion_numero_factura(request, empresa, factura, form):
+    """Original correction keeps payment/totals/receipt and audit models intact."""
+    with transaction.atomic():
+        factura_bloqueada = Factura.objects.select_for_update().get(
+            id=factura.id,
+            empresa=empresa,
+        )
+        numero_anterior = (factura_bloqueada.numero_factura or "").strip()
+        numero_nuevo = form.cleaned_data["numero_factura"]
+
+        if numero_nuevo == numero_anterior:
+            form.add_error("numero_factura", "El nuevo numero es igual al numero actual.")
+        else:
+            cai_anterior = factura_bloqueada.cai_numero_historico
+            factura_bloqueada.numero_factura = numero_nuevo
+            factura_bloqueada.save(update_fields=[
+                "numero_factura",
+                "cai",
+                "cai_numero",
+                "cai_establecimiento",
+                "cai_punto_emision",
+                "cai_tipo_documento",
+                "cai_rango_inicial",
+                "cai_rango_final",
+                "cai_fecha_limite",
+            ])
+
+            AsientoContable.objects.filter(
+                empresa=empresa,
+                documento_tipo="factura",
+                documento_id=factura_bloqueada.id,
+                evento="emision",
+            ).update(
+                referencia=numero_nuevo,
+                descripcion=f"Emision factura {numero_nuevo}",
+            )
+            MovimientoInventario.objects.filter(
+                empresa=empresa,
+                factura=factura_bloqueada,
+            ).update(referencia=numero_nuevo)
+
+            CorreccionNumeroFactura.objects.create(
+                empresa=empresa,
+                factura=factura_bloqueada,
+                numero_anterior=numero_anterior,
+                numero_nuevo=numero_nuevo,
+                cai_anterior=cai_anterior,
+                cai_nuevo=factura_bloqueada.cai_numero_historico,
+                motivo=form.cleaned_data["motivo"],
+                realizado_por=request.user,
+            )
+
+            return factura_bloqueada, numero_anterior, numero_nuevo
+        return None
+
+
 @login_required
 def corregir_numero_factura(request, empresa_slug, factura_id):
     empresa = get_object_or_404(Empresa, slug=empresa_slug)
@@ -8356,62 +8417,15 @@ def corregir_numero_factura(request, empresa_slug, factura_id):
 
     if request.method == "POST" and form.is_valid():
         try:
-            with transaction.atomic():
-                factura_bloqueada = Factura.objects.select_for_update().get(
-                    id=factura.id,
-                    empresa=empresa,
+            factura_corregida = _guardar_correccion_numero_factura(request, empresa, factura, form)
+            if factura_corregida is not None:
+                factura_corregida, numero_anterior, numero_nuevo = factura_corregida
+                messages.success(
+                    request,
+                    f"Numero fiscal corregido de {numero_anterior} a {numero_nuevo}. "
+                    "Los pagos, totales y recibos no fueron modificados.",
                 )
-                numero_anterior = (factura_bloqueada.numero_factura or "").strip()
-                numero_nuevo = form.cleaned_data["numero_factura"]
-
-                if numero_nuevo == numero_anterior:
-                    form.add_error("numero_factura", "El nuevo numero es igual al numero actual.")
-                else:
-                    cai_anterior = factura_bloqueada.cai_numero_historico
-                    factura_bloqueada.numero_factura = numero_nuevo
-                    factura_bloqueada.save(update_fields=[
-                        "numero_factura",
-                        "cai",
-                        "cai_numero",
-                        "cai_establecimiento",
-                        "cai_punto_emision",
-                        "cai_tipo_documento",
-                        "cai_rango_inicial",
-                        "cai_rango_final",
-                        "cai_fecha_limite",
-                    ])
-
-                    AsientoContable.objects.filter(
-                        empresa=empresa,
-                        documento_tipo="factura",
-                        documento_id=factura_bloqueada.id,
-                        evento="emision",
-                    ).update(
-                        referencia=numero_nuevo,
-                        descripcion=f"Emision factura {numero_nuevo}",
-                    )
-                    MovimientoInventario.objects.filter(
-                        empresa=empresa,
-                        factura=factura_bloqueada,
-                    ).update(referencia=numero_nuevo)
-
-                    CorreccionNumeroFactura.objects.create(
-                        empresa=empresa,
-                        factura=factura_bloqueada,
-                        numero_anterior=numero_anterior,
-                        numero_nuevo=numero_nuevo,
-                        cai_anterior=cai_anterior,
-                        cai_nuevo=factura_bloqueada.cai_numero_historico,
-                        motivo=form.cleaned_data["motivo"],
-                        realizado_por=request.user,
-                    )
-
-                    messages.success(
-                        request,
-                        f"Numero fiscal corregido de {numero_anterior} a {numero_nuevo}. "
-                        "Los pagos, totales y recibos no fueron modificados.",
-                    )
-                    return _redirect_factura(request, empresa, factura_bloqueada.id)
+                return _redirect_factura(request, empresa, factura_corregida.id)
         except ValidationError as exc:
             if hasattr(exc, "message_dict"):
                 for error in exc.message_dict.get("numero_factura", []):
@@ -8438,25 +8452,13 @@ def corregir_numero_factura(request, empresa_slug, factura_id):
     return _render_factura(request, template_name, contexto)
 
 
-@login_required
-@transaction.atomic
-def editar_factura(request, empresa_slug, factura_id):
-
-    empresa = get_object_or_404(Empresa, slug=empresa_slug)
-    _autorizar_cambio_factura(request, empresa, "puede_editar_facturas")
-    factura = get_object_or_404(Factura.objects.select_for_update(), id=factura_id, empresa=empresa)
+def _procesar_edicion_factura(request, empresa, factura, *, data=None, config_avanzada=None):
+    """Shared original form/formset and transactional edit; no rendering or transport."""
     gasto_adicional_origen = getattr(factura, "gasto_adicional_origen", None)
     anterior = _estado_auditoria_factura(factura)
     fecha_original = factura.fecha_emision
-    config_avanzada = ConfiguracionAvanzadaEmpresa.para_empresa(empresa)
-
-    if _factura_bloqueada_para_edicion(factura, request.user):
-        messages.error(
-            request,
-            f"No se puede editar esta factura emitida. {factura.motivo_bloqueo_edicion}"
-        )
-        return _redirect_factura(request, empresa, factura.id)
-
+    config_avanzada = config_avanzada or ConfiguracionAvanzadaEmpresa.para_empresa(empresa)
+    error_guardado = None
     campos_factura = [
         'cliente',
         'fecha_emision',
@@ -8626,17 +8628,17 @@ def editar_factura(request, empresa_slug, factura_id):
             )
         return form
 
-    if request.method == "POST":
+    if data is not None:
         estado_original = factura.estado
         # El formset modifica sus instancias durante is_valid(); conservar una
         # lectura independiente para comparar cantidades y costos originales.
         lineas_originales = list(factura.lineas.select_related('producto').order_by('pk'))
         if not request.user.tiene_permiso_erp("puede_cambiar_fecha_factura", empresa):
-            fecha_solicitada = request.POST.get("fecha_emision")
+            fecha_solicitada = data.get("fecha_emision")
             if fecha_solicitada and _parsear_fecha_latam(fecha_solicitada) != fecha_original:
                 raise PermissionDenied("No tiene permiso para cambiar la fecha de factura.")
 
-        post_data = preparar_post_factura(request.POST)
+        post_data = preparar_post_factura(data)
         prefijo_manual, sufijo_manual = obtener_prefijo_manual(
             fecha_referencia=_parsear_fecha_latam(post_data.get("fecha_emision")) or factura.fecha_emision,
             numero_actual=post_data.get("numero_factura"),
@@ -8649,7 +8651,7 @@ def editar_factura(request, empresa_slug, factura_id):
         form.fields['cliente'].queryset = clientes_qs
         form.fields['vendedor'].queryset = vendedores_qs
 
-        formset = LineaFormSet(request.POST, instance=factura)
+        formset = LineaFormSet(data, instance=factura)
 
         for f in formset.forms:
             f.fields['producto'].queryset = productos_qs
@@ -8759,10 +8761,7 @@ def editar_factura(request, empresa_slug, factura_id):
 
                 if empresa.slug == "iss":
                     request.session[f"factura_editada_pdf_{empresa.pk}"] = factura.pk
-                messages.success(request, "Factura actualizada correctamente.")
-                if _factura_modo_app(request):
-                    return _redirect_factura(request, empresa, factura.id)
-                return redirect("facturas_dashboard", empresa_slug=empresa.slug)
+                return {"saved": True, "factura": factura, "form": form, "formset": formset}
             except ValidationError as exc:
                 if hasattr(exc, "message_dict"):
                     for campo, errores in exc.message_dict.items():
@@ -8772,7 +8771,7 @@ def editar_factura(request, empresa_slug, factura_id):
                 else:
                     form.add_error(None, str(exc))
             except ValueError as exc:
-                messages.error(request, str(exc))
+                error_guardado = str(exc)
 
     else:
         prefijo_manual, sufijo_manual = obtener_prefijo_manual(numero_actual=factura.numero_factura)
@@ -8791,6 +8790,43 @@ def editar_factura(request, empresa_slug, factura_id):
             f.fields['impuesto'].queryset = impuestos_qs
             f.fields['descripcion_manual'].required = False
             f.fields['descripcion_manual'].widget = forms.HiddenInput()
+
+    return {"saved": False, "factura": factura, "form": form, "formset": formset,
+        "productos_qs": productos_qs, "impuestos_qs": impuestos_qs, "clientes_qs": clientes_qs,
+        "prefijo_manual": prefijo_manual, "error_guardado": error_guardado}
+
+
+@login_required
+@transaction.atomic
+def editar_factura(request, empresa_slug, factura_id):
+
+    empresa = get_object_or_404(Empresa, slug=empresa_slug)
+    _autorizar_cambio_factura(request, empresa, "puede_editar_facturas")
+    factura = get_object_or_404(Factura.objects.select_for_update(), id=factura_id, empresa=empresa)
+    gasto_adicional_origen = getattr(factura, "gasto_adicional_origen", None)
+    anterior = _estado_auditoria_factura(factura)
+    fecha_original = factura.fecha_emision
+    config_avanzada = ConfiguracionAvanzadaEmpresa.para_empresa(empresa)
+
+    if _factura_bloqueada_para_edicion(factura, request.user):
+        messages.error(
+            request,
+            f"No se puede editar esta factura emitida. {factura.motivo_bloqueo_edicion}"
+        )
+        return _redirect_factura(request, empresa, factura.id)
+
+    resultado = _procesar_edicion_factura(request, empresa, factura,
+        data=request.POST if request.method == "POST" else None, config_avanzada=config_avanzada)
+    if resultado["saved"]:
+        messages.success(request, "Factura actualizada correctamente.")
+        if _factura_modo_app(request):
+            return _redirect_factura(request, empresa, factura.id)
+        return redirect("facturas_dashboard", empresa_slug=empresa.slug)
+    if resultado["error_guardado"]:
+        messages.error(request, resultado["error_guardado"])
+    form, formset = resultado["form"], resultado["formset"]
+    productos_qs, impuestos_qs, clientes_qs = (resultado[key] for key in ("productos_qs", "impuestos_qs", "clientes_qs"))
+    prefijo_manual = resultado["prefijo_manual"]
 
     contexto = {
         "empresa": empresa,
@@ -8849,6 +8885,229 @@ def editar_factura(request, empresa_slug, factura_id):
 # =====================================================
 # REGISTRAR PAGO
 # =====================================================
+
+def _procesar_registro_pago(request, empresa, factura, cuentas_financieras, *, data, modo_app=False, modo_catalogo_rumi=False):
+    """Shared original payment parser and saves; returns data, never HTML."""
+    from .mobile_payments import presentar_mensaje_cobro_app
+    from contabilidad.moneda import validar_moneda_tipo_cambio
+    simbolo_moneda = "$" if factura.moneda == "USD" else "L."
+    monto = data.get("monto", "").strip()
+    metodo = data.get("metodo")
+    referencia = data.get("referencia", "").strip()
+    fecha_pago = data.get("fecha")
+    cuenta_financiera_id = data.get("cuenta_financiera")
+    if (modo_app or modo_catalogo_rumi) and cuenta_financiera_id == "":
+        cuenta_financiera_id = None
+    retencion_isr_raw = data.get("retencion_isr", "").strip()
+    retencion_isv_raw = data.get("retencion_isv", "").strip()
+    separar_isv = data.get("separar_isv") == "on"
+    comision_retenida_cliente = data.get("comision_retenida_cliente") in ("on", "1", "true")
+    cuenta_financiera_impuesto_id = data.get("cuenta_financiera_impuesto")
+    error = None
+    usa_pago_mixto = any(
+        nombre in data
+        for nombre in ("monto_efectivo", "monto_tarjeta", "monto_transferencia")
+    )
+
+    def _parsear_decimal(valor, etiqueta):
+        if not valor:
+            return Decimal('0.00')
+        try:
+            return Decimal(valor)
+        except InvalidOperation as exc:
+            raise ValidationError(f"El valor de {etiqueta} no es valido.") from exc
+
+    try:
+        _moneda, tasa_cobro = validar_moneda_tipo_cambio(
+            factura.moneda, data.get("tipo_cambio") or factura.tipo_cambio
+        )
+    except ValidationError as exc:
+        return {"saved": False, "error": "; ".join(exc.messages)}
+
+    if usa_pago_mixto:
+        try:
+            fecha_convertida = datetime.strptime(fecha_pago, "%Y-%m-%d").date() if fecha_pago else timezone.now().date()
+        except ValueError:
+            fecha_convertida = timezone.now().date()
+            error = "Ingrese una fecha valida."
+
+        pagos_solicitados = [
+            ("efectivo", "Efectivo", data.get("monto_efectivo", "").strip(), data.get("cuenta_efectivo"), data.get("referencia_efectivo", "").strip()),
+            ("tarjeta", "Tarjeta", data.get("monto_tarjeta", "").strip(), data.get("cuenta_tarjeta"), data.get("referencia_tarjeta", "").strip()),
+            ("transferencia", "Transferencia", data.get("monto_transferencia", "").strip(), data.get("cuenta_transferencia"), data.get("referencia_transferencia", "").strip()),
+        ]
+        pagos_validos = []
+        total_pago = Decimal('0.00')
+        retencion_isr = Decimal('0.00')
+        retencion_isv = Decimal('0.00')
+
+        if not error:
+            try:
+                retencion_isr = _parsear_decimal(retencion_isr_raw, "retencion ISR")
+                retencion_isv = _parsear_decimal(retencion_isv_raw, "retencion ISV")
+            except ValidationError as exc:
+                error = "; ".join(exc.messages)
+
+        if not error:
+            for metodo_mixto, etiqueta, monto_raw, cuenta_id, referencia_mixta in pagos_solicitados:
+                if not monto_raw:
+                    continue
+                try:
+                    monto_decimal = Decimal(monto_raw)
+                except InvalidOperation:
+                    error = f"El monto de {etiqueta} no es valido."
+                    break
+                if monto_decimal <= 0:
+                    error = f"El monto de {etiqueta} debe ser mayor que cero."
+                    break
+                if (modo_app or modo_catalogo_rumi) and cuenta_id == "":
+                    cuenta_id = None
+                cuenta_mixta = cuentas_financieras.filter(id=cuenta_id).first() or _cuenta_financiera_por_defecto(cuentas_financieras, metodo_mixto)
+                if not cuenta_mixta:
+                    error = f"Selecciona la cuenta financiera para {etiqueta}."
+                    break
+                total_pago += monto_decimal
+                pagos_validos.append((metodo_mixto, monto_decimal, referencia_mixta, cuenta_mixta))
+
+        if not error:
+            if not pagos_validos and retencion_isr <= 0 and retencion_isv <= 0:
+                error = "Ingresa al menos un monto o una retencion para registrar el pago."
+            elif not pagos_validos:
+                error = "Con pagos mixtos debes registrar al menos un cobro recibido. Si solo deseas aplicar retenciones, usa monto 0.00 en el flujo simple."
+            elif retencion_isr < 0 or retencion_isv < 0:
+                error = "Las retenciones no pueden ser negativas."
+            elif total_pago + retencion_isr + retencion_isv > factura.saldo_pendiente:
+                error = "La suma aplicada no puede ser mayor que el saldo pendiente."
+            else:
+                recibos = []
+                try:
+                    proveedor_comision, porcentaje_comision, monto_comision = _datos_comision_pago(
+                        data, empresa, total_pago + retencion_isr + retencion_isv, factura=factura
+                    )
+                    total_aplicado = total_pago + retencion_isr + retencion_isv + (monto_comision if comision_retenida_cliente else Decimal('0.00'))
+                    if total_aplicado > factura.saldo_pendiente:
+                        raise ValidationError('El cobro y la comisión compensada no pueden superar el saldo pendiente.')
+                    with transaction.atomic():
+                        cuenta_financiera_impuesto = cuentas_financieras.filter(id=cuenta_financiera_impuesto_id).first() if cuenta_financiera_impuesto_id else None
+                        for indice, (metodo_mixto, monto_decimal, referencia_mixta, cuenta_mixta) in enumerate(pagos_validos, start=1):
+                            pago = PagoFactura.objects.create(
+                                factura=factura,
+                                tipo_cambio=tasa_cobro,
+                                monto=monto_decimal,
+                                retencion_isr=retencion_isr if indice == 1 else Decimal('0.00'),
+                                retencion_isv=retencion_isv if indice == 1 else Decimal('0.00'),
+                                proveedor_comision=proveedor_comision if indice == 1 else None,
+                                porcentaje_comision=porcentaje_comision if indice == 1 else Decimal('0.00'),
+                                monto_comision=monto_comision if indice == 1 else Decimal('0.00'),
+                                comision_retenida_cliente=comision_retenida_cliente if indice == 1 else False,
+                                separar_isv=separar_isv,
+                                cuenta_financiera_impuesto=cuenta_financiera_impuesto,
+                                metodo=metodo_mixto,
+                                referencia=referencia_mixta,
+                                cuenta_financiera=cuenta_mixta,
+                                cajero=request.user,
+                                fecha=fecha_convertida
+                            )
+                            registrar_asiento_pago_cliente(pago)
+                            if hasattr(pago, 'recibo'):
+                                recibos.append(pago.recibo.numero_recibo)
+                    return {"saved": True, "message": presentar_mensaje_cobro_app(factura, f"Pago mixto registrado correctamente. Cobro recibido: {simbolo_moneda} {total_pago:.2f}. Aplicado total: {simbolo_moneda} {total_aplicado:.2f}. Recibos: {', '.join(recibos) or 'sin numero'}.", modo_app),
+                        "modal_message": f"Cobro recibido: {simbolo_moneda} {total_pago:.2f}. Aplicado total: {simbolo_moneda} {total_aplicado:.2f}."}
+                except ValidationError as exc:
+                    error = "; ".join(exc.messages)
+                except Exception as exc:
+                    logger.exception("Error registrando pago mixto en factura %s", factura.id)
+                    error = f"No se pudo completar el cobro: {exc}"
+
+        return {"saved": False, "error": error}
+
+    try:
+        monto_decimal = _parsear_decimal(monto, "monto recibido")
+        retencion_isr = _parsear_decimal(retencion_isr_raw, "retencion ISR")
+        retencion_isv = _parsear_decimal(retencion_isv_raw, "retencion ISV")
+        proveedor_comision, porcentaje_comision, monto_comision = _datos_comision_pago(
+            data, empresa, monto_decimal + retencion_isr + retencion_isv, factura=factura
+        )
+
+        total_aplicado = monto_decimal + retencion_isr + retencion_isv + (monto_comision if comision_retenida_cliente else Decimal('0.00'))
+        if monto_decimal < 0:
+            error = "El monto recibido no puede ser negativo."
+        elif retencion_isr < 0 or retencion_isv < 0:
+            error = "Las retenciones no pueden ser negativas."
+        elif total_aplicado <= 0:
+            error = "Debes registrar un monto o una retencion mayor que cero."
+        elif total_aplicado > factura.saldo_pendiente:
+            error = "El pago aplicado no puede ser mayor que el saldo pendiente."
+        else:
+            cuenta_financiera = cuentas_financieras.filter(id=cuenta_financiera_id).first() or _cuenta_financiera_por_defecto(cuentas_financieras, metodo)
+            cuenta_financiera_impuesto = cuentas_financieras.filter(id=cuenta_financiera_impuesto_id).first() if cuenta_financiera_impuesto_id else None
+            pago_borrador = PagoFactura(
+                factura=factura,
+                tipo_cambio=tasa_cobro,
+                monto=monto_decimal,
+                retencion_isr=retencion_isr,
+                retencion_isv=retencion_isv,
+                proveedor_comision=proveedor_comision,
+                porcentaje_comision=porcentaje_comision,
+                monto_comision=monto_comision,
+                comision_retenida_cliente=comision_retenida_cliente,
+                separar_isv=separar_isv,
+                cuenta_financiera=cuenta_financiera,
+                cuenta_financiera_impuesto=cuenta_financiera_impuesto,
+                metodo=metodo,
+                referencia=referencia,
+                cajero=request.user,
+            )
+            pago_borrador.recalcular_componentes_pago()
+            requiere_cuenta_principal = pago_borrador.subtotal_recibido > 0 or (
+                pago_borrador.impuesto_recibido > 0 and not cuenta_financiera_impuesto
+            )
+            if requiere_cuenta_principal and not cuenta_financiera and modo_catalogo_rumi:
+                raise ValidationError(
+                    "Configure una caja o cuenta financiera de RUMI enlazada a su catálogo antes de registrar este cobro."
+                )
+            if requiere_cuenta_principal and not cuenta_financiera:
+                raise ValidationError("Selecciona la cuenta bancaria o caja donde entro el dinero recibido.")
+
+            fecha_convertida = datetime.strptime(fecha_pago, "%Y-%m-%d").date() if fecha_pago else timezone.now().date()
+
+            with transaction.atomic():
+                pago = PagoFactura.objects.create(
+                    factura=factura,
+                    tipo_cambio=tasa_cobro,
+                    monto=monto_decimal,
+                    retencion_isr=retencion_isr,
+                    retencion_isv=retencion_isv,
+                    proveedor_comision=proveedor_comision,
+                    porcentaje_comision=porcentaje_comision,
+                    monto_comision=monto_comision,
+                    comision_retenida_cliente=comision_retenida_cliente,
+                    separar_isv=separar_isv,
+                    cuenta_financiera_impuesto=cuenta_financiera_impuesto,
+                    metodo=metodo,
+                    referencia=referencia,
+                    cuenta_financiera=cuenta_financiera,
+                    cajero=request.user,
+                    fecha=fecha_convertida
+                )
+                registrar_asiento_pago_cliente(pago)
+            recibo_numero = pago.recibo.numero_recibo if hasattr(pago, 'recibo') else None
+            if recibo_numero:
+                mensaje = presentar_mensaje_cobro_app(factura, f"Pago registrado correctamente. Cobro recibido: {simbolo_moneda} {monto_decimal:.2f}. Aplicado total: {simbolo_moneda} {pago.total_aplicado:.2f}. Recibo generado: {recibo_numero}.", modo_app)
+            else:
+                mensaje = presentar_mensaje_cobro_app(factura, f"Pago registrado correctamente. Aplicado total: {simbolo_moneda} {pago.total_aplicado:.2f}.", modo_app)
+            return {"saved": True, "message": mensaje,
+                "modal_message": f"Cobro recibido: {simbolo_moneda} {monto_decimal:.2f}. Aplicado total: {simbolo_moneda} {pago.total_aplicado:.2f}."}
+    except (InvalidOperation, ValueError):
+        error = "Ingrese un monto y una fecha validos."
+    except ValidationError as exc:
+        error = "; ".join(exc.messages)
+    except Exception as exc:
+        logger.exception("Error registrando pago en factura %s", factura.id)
+        error = f"No se pudo completar el cobro: {exc}"
+
+    return {"saved": False, "error": error}
+
 
 @login_required
 @xframe_options_sameorigin
@@ -8991,245 +9250,17 @@ def registrar_pago(request, empresa_slug, factura_id):
             return render_cobro_app(request, empresa, _contexto_pago(request.POST), errores=errores_app)
 
     if request.method == "POST":
-
-        monto = request.POST.get("monto", "").strip()
-        metodo = request.POST.get("metodo")
-        referencia = request.POST.get("referencia", "").strip()
-        fecha_pago = request.POST.get("fecha")
-        cuenta_financiera_id = request.POST.get("cuenta_financiera")
-        if (modo_app or modo_catalogo_rumi) and cuenta_financiera_id == "":
-            cuenta_financiera_id = None
-        retencion_isr_raw = request.POST.get("retencion_isr", "").strip()
-        retencion_isv_raw = request.POST.get("retencion_isv", "").strip()
-        separar_isv = request.POST.get("separar_isv") == "on"
-        comision_retenida_cliente = request.POST.get("comision_retenida_cliente") in ("on", "1", "true")
-        cuenta_financiera_impuesto_id = request.POST.get("cuenta_financiera_impuesto")
-        error = None
-        usa_pago_mixto = any(
-            nombre in request.POST
-            for nombre in ("monto_efectivo", "monto_tarjeta", "monto_transferencia")
-        )
-
-        def _parsear_decimal(valor, etiqueta):
-            if not valor:
-                return Decimal('0.00')
-            try:
-                return Decimal(valor)
-            except InvalidOperation as exc:
-                raise ValidationError(f"El valor de {etiqueta} no es valido.") from exc
-
-        try:
-            _moneda, tasa_cobro = validar_moneda_tipo_cambio(
-                factura.moneda, request.POST.get("tipo_cambio") or factura.tipo_cambio
-            )
-        except ValidationError as exc:
-            messages.error(request, "; ".join(exc.messages))
+        resultado = _procesar_registro_pago(request, empresa, factura, cuentas_financieras,
+            data=request.POST, modo_app=modo_app, modo_catalogo_rumi=modo_catalogo_rumi)
+        if resultado["saved"]:
+            messages.success(request, resultado["message"])
+            respuesta_modal = _respuesta_modal_exito(resultado["modal_message"])
+            if respuesta_modal:
+                return respuesta_modal
             if modo_app:
-                return render_cobro_app(request, empresa, _contexto_pago(request.POST))
-            return render(request, template_name, _contexto_pago(request.POST))
-
-        if usa_pago_mixto:
-            try:
-                fecha_convertida = datetime.strptime(fecha_pago, "%Y-%m-%d").date() if fecha_pago else timezone.now().date()
-            except ValueError:
-                fecha_convertida = timezone.now().date()
-                error = "Ingrese una fecha valida."
-
-            pagos_solicitados = [
-                ("efectivo", "Efectivo", request.POST.get("monto_efectivo", "").strip(), request.POST.get("cuenta_efectivo"), request.POST.get("referencia_efectivo", "").strip()),
-                ("tarjeta", "Tarjeta", request.POST.get("monto_tarjeta", "").strip(), request.POST.get("cuenta_tarjeta"), request.POST.get("referencia_tarjeta", "").strip()),
-                ("transferencia", "Transferencia", request.POST.get("monto_transferencia", "").strip(), request.POST.get("cuenta_transferencia"), request.POST.get("referencia_transferencia", "").strip()),
-            ]
-            pagos_validos = []
-            total_pago = Decimal('0.00')
-            retencion_isr = Decimal('0.00')
-            retencion_isv = Decimal('0.00')
-
-            if not error:
-                try:
-                    retencion_isr = _parsear_decimal(retencion_isr_raw, "retencion ISR")
-                    retencion_isv = _parsear_decimal(retencion_isv_raw, "retencion ISV")
-                except ValidationError as exc:
-                    error = "; ".join(exc.messages)
-
-            if not error:
-                for metodo_mixto, etiqueta, monto_raw, cuenta_id, referencia_mixta in pagos_solicitados:
-                    if not monto_raw:
-                        continue
-                    try:
-                        monto_decimal = Decimal(monto_raw)
-                    except InvalidOperation:
-                        error = f"El monto de {etiqueta} no es valido."
-                        break
-                    if monto_decimal <= 0:
-                        error = f"El monto de {etiqueta} debe ser mayor que cero."
-                        break
-                    if (modo_app or modo_catalogo_rumi) and cuenta_id == "":
-                        cuenta_id = None
-                    cuenta_mixta = cuentas_financieras.filter(id=cuenta_id).first() or _cuenta_financiera_por_defecto(cuentas_financieras, metodo_mixto)
-                    if not cuenta_mixta:
-                        error = f"Selecciona la cuenta financiera para {etiqueta}."
-                        break
-                    total_pago += monto_decimal
-                    pagos_validos.append((metodo_mixto, monto_decimal, referencia_mixta, cuenta_mixta))
-
-            if not error:
-                if not pagos_validos and retencion_isr <= 0 and retencion_isv <= 0:
-                    error = "Ingresa al menos un monto o una retencion para registrar el pago."
-                elif not pagos_validos:
-                    error = "Con pagos mixtos debes registrar al menos un cobro recibido. Si solo deseas aplicar retenciones, usa monto 0.00 en el flujo simple."
-                elif retencion_isr < 0 or retencion_isv < 0:
-                    error = "Las retenciones no pueden ser negativas."
-                elif total_pago + retencion_isr + retencion_isv > factura.saldo_pendiente:
-                    error = "La suma aplicada no puede ser mayor que el saldo pendiente."
-                else:
-                    recibos = []
-                    try:
-                        proveedor_comision, porcentaje_comision, monto_comision = _datos_comision_pago(
-                            request.POST, empresa, total_pago + retencion_isr + retencion_isv, factura=factura
-                        )
-                        total_aplicado = total_pago + retencion_isr + retencion_isv + (monto_comision if comision_retenida_cliente else Decimal('0.00'))
-                        if total_aplicado > factura.saldo_pendiente:
-                            raise ValidationError('El cobro y la comisión compensada no pueden superar el saldo pendiente.')
-                        with transaction.atomic():
-                            cuenta_financiera_impuesto = cuentas_financieras.filter(id=cuenta_financiera_impuesto_id).first() if cuenta_financiera_impuesto_id else None
-                            for indice, (metodo_mixto, monto_decimal, referencia_mixta, cuenta_mixta) in enumerate(pagos_validos, start=1):
-                                pago = PagoFactura.objects.create(
-                                    factura=factura,
-                                    tipo_cambio=tasa_cobro,
-                                    monto=monto_decimal,
-                                    retencion_isr=retencion_isr if indice == 1 else Decimal('0.00'),
-                                    retencion_isv=retencion_isv if indice == 1 else Decimal('0.00'),
-                                    proveedor_comision=proveedor_comision if indice == 1 else None,
-                                    porcentaje_comision=porcentaje_comision if indice == 1 else Decimal('0.00'),
-                                    monto_comision=monto_comision if indice == 1 else Decimal('0.00'),
-                                    comision_retenida_cliente=comision_retenida_cliente if indice == 1 else False,
-                                    separar_isv=separar_isv,
-                                    cuenta_financiera_impuesto=cuenta_financiera_impuesto,
-                                    metodo=metodo_mixto,
-                                    referencia=referencia_mixta,
-                                    cuenta_financiera=cuenta_mixta,
-                                    cajero=request.user,
-                                    fecha=fecha_convertida
-                                )
-                                registrar_asiento_pago_cliente(pago)
-                                if hasattr(pago, 'recibo'):
-                                    recibos.append(pago.recibo.numero_recibo)
-                        messages.success(
-                            request,
-                            presentar_mensaje_cobro_app(factura, f"Pago mixto registrado correctamente. Cobro recibido: {simbolo_moneda} {total_pago:.2f}. Aplicado total: {simbolo_moneda} {total_aplicado:.2f}. Recibos: {', '.join(recibos) or 'sin numero'}.", modo_app)
-                        )
-                        respuesta_modal = _respuesta_modal_exito(
-                            f"Cobro recibido: {simbolo_moneda} {total_pago:.2f}. Aplicado total: {simbolo_moneda} {total_aplicado:.2f}."
-                        )
-                        if respuesta_modal:
-                            return respuesta_modal
-                        if modo_app:
-                            return volver_cobro_app(request, empresa, factura)
-                        return redirect("ver_factura", empresa_slug=empresa.slug, factura_id=factura.id)
-                    except ValidationError as exc:
-                        error = "; ".join(exc.messages)
-                    except Exception as exc:
-                        logger.exception("Error registrando pago mixto en factura %s", factura.id)
-                        error = f"No se pudo completar el cobro: {exc}"
-
-            messages.error(request, error)
-            if modo_app:
-                return render_cobro_app(request, empresa, _contexto_pago(request.POST))
-            return render(request, template_name, _contexto_pago(request.POST))
-
-        try:
-            monto_decimal = _parsear_decimal(monto, "monto recibido")
-            retencion_isr = _parsear_decimal(retencion_isr_raw, "retencion ISR")
-            retencion_isv = _parsear_decimal(retencion_isv_raw, "retencion ISV")
-            proveedor_comision, porcentaje_comision, monto_comision = _datos_comision_pago(
-                request.POST, empresa, monto_decimal + retencion_isr + retencion_isv, factura=factura
-            )
-
-            total_aplicado = monto_decimal + retencion_isr + retencion_isv + (monto_comision if comision_retenida_cliente else Decimal('0.00'))
-            if monto_decimal < 0:
-                error = "El monto recibido no puede ser negativo."
-            elif retencion_isr < 0 or retencion_isv < 0:
-                error = "Las retenciones no pueden ser negativas."
-            elif total_aplicado <= 0:
-                error = "Debes registrar un monto o una retencion mayor que cero."
-            elif total_aplicado > factura.saldo_pendiente:
-                error = "El pago aplicado no puede ser mayor que el saldo pendiente."
-            else:
-                cuenta_financiera = cuentas_financieras.filter(id=cuenta_financiera_id).first() or _cuenta_financiera_por_defecto(cuentas_financieras, metodo)
-                cuenta_financiera_impuesto = cuentas_financieras.filter(id=cuenta_financiera_impuesto_id).first() if cuenta_financiera_impuesto_id else None
-                pago_borrador = PagoFactura(
-                    factura=factura,
-                    tipo_cambio=tasa_cobro,
-                    monto=monto_decimal,
-                    retencion_isr=retencion_isr,
-                    retencion_isv=retencion_isv,
-                    proveedor_comision=proveedor_comision,
-                    porcentaje_comision=porcentaje_comision,
-                    monto_comision=monto_comision,
-                    comision_retenida_cliente=comision_retenida_cliente,
-                    separar_isv=separar_isv,
-                    cuenta_financiera=cuenta_financiera,
-                    cuenta_financiera_impuesto=cuenta_financiera_impuesto,
-                    metodo=metodo,
-                    referencia=referencia,
-                    cajero=request.user,
-                )
-                pago_borrador.recalcular_componentes_pago()
-                requiere_cuenta_principal = pago_borrador.subtotal_recibido > 0 or (
-                    pago_borrador.impuesto_recibido > 0 and not cuenta_financiera_impuesto
-                )
-                if requiere_cuenta_principal and not cuenta_financiera and modo_catalogo_rumi:
-                    raise ValidationError(
-                        "Configure una caja o cuenta financiera de RUMI enlazada a su catálogo antes de registrar este cobro."
-                    )
-                if requiere_cuenta_principal and not cuenta_financiera:
-                    raise ValidationError("Selecciona la cuenta bancaria o caja donde entro el dinero recibido.")
-
-                fecha_convertida = datetime.strptime(fecha_pago, "%Y-%m-%d").date() if fecha_pago else timezone.now().date()
-
-                with transaction.atomic():
-                    pago = PagoFactura.objects.create(
-                        factura=factura,
-                        tipo_cambio=tasa_cobro,
-                        monto=monto_decimal,
-                        retencion_isr=retencion_isr,
-                        retencion_isv=retencion_isv,
-                        proveedor_comision=proveedor_comision,
-                        porcentaje_comision=porcentaje_comision,
-                        monto_comision=monto_comision,
-                        comision_retenida_cliente=comision_retenida_cliente,
-                        separar_isv=separar_isv,
-                        cuenta_financiera_impuesto=cuenta_financiera_impuesto,
-                        metodo=metodo,
-                        referencia=referencia,
-                        cuenta_financiera=cuenta_financiera,
-                        cajero=request.user,
-                        fecha=fecha_convertida
-                    )
-                    registrar_asiento_pago_cliente(pago)
-                recibo_numero = pago.recibo.numero_recibo if hasattr(pago, 'recibo') else None
-                if recibo_numero:
-                    messages.success(request, presentar_mensaje_cobro_app(factura, f"Pago registrado correctamente. Cobro recibido: {simbolo_moneda} {monto_decimal:.2f}. Aplicado total: {simbolo_moneda} {pago.total_aplicado:.2f}. Recibo generado: {recibo_numero}.", modo_app))
-                else:
-                    messages.success(request, presentar_mensaje_cobro_app(factura, f"Pago registrado correctamente. Aplicado total: {simbolo_moneda} {pago.total_aplicado:.2f}.", modo_app))
-                respuesta_modal = _respuesta_modal_exito(
-                    f"Cobro recibido: {simbolo_moneda} {monto_decimal:.2f}. Aplicado total: {simbolo_moneda} {pago.total_aplicado:.2f}."
-                )
-                if respuesta_modal:
-                    return respuesta_modal
-                if modo_app:
-                    return volver_cobro_app(request, empresa, factura)
-                return redirect("ver_factura", empresa_slug=empresa.slug, factura_id=factura.id)
-        except (InvalidOperation, ValueError):
-            error = "Ingrese un monto y una fecha validos."
-        except ValidationError as exc:
-            error = "; ".join(exc.messages)
-        except Exception as exc:
-            logger.exception("Error registrando pago en factura %s", factura.id)
-            error = f"No se pudo completar el cobro: {exc}"
-
-        messages.error(request, error)
+                return volver_cobro_app(request, empresa, factura)
+            return redirect("ver_factura", empresa_slug=empresa.slug, factura_id=factura.id)
+        messages.error(request, resultado["error"])
 
     if modo_app:
         return render_cobro_app(request, empresa, _contexto_pago(request.POST if request.method == "POST" else {}))
@@ -9318,6 +9349,182 @@ def _recalcular_y_recontabilizar_pagos_factura(factura):
         impuesto_pendiente = max((impuesto_pendiente - impuesto_aplicado).quantize(Decimal("0.01")), Decimal("0.00"))
 
     factura.actualizar_estado_pago()
+
+
+def _procesar_edicion_pago(request, empresa, factura, pago, cuentas_financieras, *, data, modo_app=False, modo_catalogo_rumi=False):
+    """Shared original correction parser and saves; no rendering or transport."""
+    from .mobile_payments import presentar_mensaje_cobro_app
+    from contabilidad.moneda import validar_moneda_tipo_cambio
+    simbolo_moneda = "$" if factura.moneda == "USD" else "L."
+    monto = data.get("monto", "").strip()
+    metodo = data.get("metodo")
+    referencia = data.get("referencia", "").strip()
+    fecha_pago = data.get("fecha")
+    cuenta_financiera_id = data.get("cuenta_financiera")
+    if (modo_app or modo_catalogo_rumi) and cuenta_financiera_id == "":
+        cuenta_financiera_id = None
+    retencion_isr_raw = data.get("retencion_isr", "").strip()
+    retencion_isv_raw = data.get("retencion_isv", "").strip()
+    separar_isv = data.get("separar_isv") == "on"
+    comision_retenida_cliente = data.get("comision_retenida_cliente") in ("on", "1", "true")
+    cuenta_financiera_impuesto_id = data.get("cuenta_financiera_impuesto")
+    error = None
+
+    def _parsear_decimal(valor, etiqueta):
+        if not valor:
+            return Decimal('0.00')
+        try:
+            return Decimal(valor)
+        except InvalidOperation as exc:
+            raise ValidationError(f"El valor de {etiqueta} no es valido.") from exc
+
+    usa_pago_mixto = any(
+        nombre in data
+        for nombre in ("monto_efectivo", "monto_tarjeta", "monto_transferencia")
+    )
+
+    try:
+        _moneda, tasa_cobro = validar_moneda_tipo_cambio(
+            factura.moneda, data.get("tipo_cambio") or (pago.tipo_cambio or factura.tipo_cambio)
+        )
+        if usa_pago_mixto:
+            try:
+                fecha_convertida = datetime.strptime(fecha_pago, "%Y-%m-%d").date() if fecha_pago else timezone.now().date()
+            except ValueError as exc:
+                raise ValidationError("Ingrese una fecha valida.") from exc
+
+            retencion_isr = _parsear_decimal(retencion_isr_raw, "retencion ISR")
+            retencion_isv = _parsear_decimal(retencion_isv_raw, "retencion ISV")
+            if retencion_isr < 0 or retencion_isv < 0:
+                raise ValidationError("Las retenciones no pueden ser negativas.")
+
+            datos_pagos_mixtos = data
+            if modo_app or modo_catalogo_rumi:
+                datos_pagos_mixtos = data.copy()
+                for campo_cuenta in ("cuenta_efectivo", "cuenta_tarjeta", "cuenta_transferencia"):
+                    if datos_pagos_mixtos.get(campo_cuenta) == "":
+                        datos_pagos_mixtos.pop(campo_cuenta)
+            pagos_validos, total_pago = _pagos_mixtos_desde_post(datos_pagos_mixtos, cuentas_financieras)
+            if not pagos_validos:
+                raise ValidationError("Ingresa al menos un monto valido para dividir el cobro.")
+            proveedor_comision, porcentaje_comision, monto_comision = _datos_comision_pago(
+                data, empresa, total_pago + retencion_isr + retencion_isv, factura=factura
+            )
+
+            saldo_editable = (Decimal(factura.saldo_pendiente or 0) + Decimal(pago.total_aplicado or 0)).quantize(Decimal("0.01"))
+            if (total_pago + retencion_isr + retencion_isv + (monto_comision if comision_retenida_cliente else Decimal("0.00"))).quantize(Decimal("0.01")) > saldo_editable:
+                raise ValidationError("La suma aplicada no puede ser mayor que el saldo disponible de la factura.")
+
+            cuenta_financiera_impuesto = cuentas_financieras.filter(id=cuenta_financiera_impuesto_id).first() if cuenta_financiera_impuesto_id else None
+            with transaction.atomic():
+                metodo_principal, monto_principal, referencia_principal, cuenta_principal = pagos_validos[0]
+                pago.tipo_cambio = tasa_cobro
+                pago.fecha = fecha_convertida
+                pago.monto = monto_principal
+                pago.retencion_isr = retencion_isr
+                pago.retencion_isv = retencion_isv
+                pago.proveedor_comision = proveedor_comision
+                pago.porcentaje_comision = porcentaje_comision
+                pago.monto_comision = monto_comision
+                pago.comision_retenida_cliente = comision_retenida_cliente
+                pago.separar_isv = separar_isv
+                pago.cuenta_financiera = cuenta_principal
+                pago.cuenta_financiera_impuesto = cuenta_financiera_impuesto
+                pago.metodo = metodo_principal
+                pago.referencia = referencia_principal
+                pago.save()
+
+                for metodo_mixto, monto_decimal, referencia_mixta, cuenta_mixta in pagos_validos[1:]:
+                    PagoFactura.objects.create(
+                        factura=factura,
+                        tipo_cambio=tasa_cobro,
+                        monto=monto_decimal,
+                        retencion_isr=Decimal("0.00"),
+                        retencion_isv=Decimal("0.00"),
+                        separar_isv=separar_isv,
+                        cuenta_financiera_impuesto=cuenta_financiera_impuesto,
+                        metodo=metodo_mixto,
+                        referencia=referencia_mixta,
+                        cuenta_financiera=cuenta_mixta,
+                        cajero=request.user,
+                        fecha=fecha_convertida,
+                    )
+                _recalcular_y_recontabilizar_pagos_factura(factura)
+
+            pago.refresh_from_db()
+            return {"saved": True, "message": presentar_mensaje_cobro_app(factura, f"Pago mixto actualizado correctamente. Cobro recibido: {simbolo_moneda} {total_pago:.2f}.", modo_app),
+                "modal_message": f"Pago mixto actualizado. Cobro recibido: {simbolo_moneda} {total_pago:.2f}. Movimientos: {len(pagos_validos)}."}
+
+        monto_decimal = _parsear_decimal(monto, "monto recibido")
+        retencion_isr = _parsear_decimal(retencion_isr_raw, "retencion ISR")
+        retencion_isv = _parsear_decimal(retencion_isv_raw, "retencion ISV")
+        proveedor_comision, porcentaje_comision, monto_comision = _datos_comision_pago(
+            data, empresa, monto_decimal + retencion_isr + retencion_isv, factura=factura
+        )
+        cuenta_financiera = cuentas_financieras.filter(id=cuenta_financiera_id).first() or _cuenta_financiera_por_defecto(cuentas_financieras, metodo)
+        cuenta_financiera_impuesto = cuentas_financieras.filter(id=cuenta_financiera_impuesto_id).first() if cuenta_financiera_impuesto_id else None
+
+        pago_borrador = PagoFactura(
+            pk=pago.pk,
+            factura=factura,
+            tipo_cambio=tasa_cobro,
+            monto=monto_decimal,
+            retencion_isr=retencion_isr,
+            retencion_isv=retencion_isv,
+            proveedor_comision=proveedor_comision,
+            porcentaje_comision=porcentaje_comision,
+            monto_comision=monto_comision,
+            comision_retenida_cliente=comision_retenida_cliente,
+            separar_isv=separar_isv,
+            cuenta_financiera=cuenta_financiera,
+            cuenta_financiera_impuesto=cuenta_financiera_impuesto,
+            metodo=metodo,
+            referencia=referencia,
+            cajero=pago.cajero,
+            fecha=pago.fecha,
+        )
+        pago_borrador.recalcular_componentes_pago()
+        requiere_cuenta_principal = pago_borrador.subtotal_recibido > 0 or (
+            pago_borrador.impuesto_recibido > 0 and not cuenta_financiera_impuesto
+        )
+        if requiere_cuenta_principal and not cuenta_financiera and modo_catalogo_rumi:
+            raise ValidationError(
+                "Configure una caja o cuenta financiera de RUMI enlazada a su catálogo antes de actualizar este cobro."
+            )
+        if requiere_cuenta_principal and not cuenta_financiera:
+            raise ValidationError("Selecciona la cuenta bancaria o caja donde entro el dinero recibido.")
+
+        fecha_convertida = datetime.strptime(fecha_pago, "%Y-%m-%d").date() if fecha_pago else timezone.now().date()
+
+        with transaction.atomic():
+            pago.tipo_cambio = tasa_cobro
+            pago.fecha = fecha_convertida
+            pago.monto = monto_decimal
+            pago.retencion_isr = retencion_isr
+            pago.retencion_isv = retencion_isv
+            pago.proveedor_comision = proveedor_comision
+            pago.porcentaje_comision = porcentaje_comision
+            pago.monto_comision = monto_comision
+            pago.comision_retenida_cliente = comision_retenida_cliente
+            pago.separar_isv = separar_isv
+            pago.cuenta_financiera = cuenta_financiera
+            pago.cuenta_financiera_impuesto = cuenta_financiera_impuesto
+            pago.metodo = metodo
+            pago.referencia = referencia
+            pago.save()
+            _recalcular_y_recontabilizar_pagos_factura(factura)
+
+        return {"saved": True, "message": presentar_mensaje_cobro_app(factura, f"Pago actualizado correctamente. Aplicado total: {simbolo_moneda} {pago.total_aplicado:.2f}.", modo_app),
+            "modal_message": f"Cobro actualizado por {simbolo_moneda} {monto_decimal:.2f}. Aplicado total: {simbolo_moneda} {pago.total_aplicado:.2f}."}
+    except (InvalidOperation, ValueError):
+        error = "Ingrese un monto y una fecha validos."
+    except ValidationError as exc:
+        error = "; ".join(exc.messages)
+    except Exception as exc:
+        logger.exception("Error editando pago %s de factura %s", pago.id, factura.id)
+        error = f"No se pudo actualizar el cobro: {exc}"
+
+    return {"saved": False, "error": error}
 
 
 @login_required
@@ -9494,189 +9701,17 @@ def editar_pago_factura(request, empresa_slug, factura_id, pago_id):
             return render_cobro_app(request, empresa, _contexto_pago(request.POST), errores=errores_app)
 
     if request.method == "POST":
-        monto = request.POST.get("monto", "").strip()
-        metodo = request.POST.get("metodo")
-        referencia = request.POST.get("referencia", "").strip()
-        fecha_pago = request.POST.get("fecha")
-        cuenta_financiera_id = request.POST.get("cuenta_financiera")
-        if (modo_app or modo_catalogo_rumi) and cuenta_financiera_id == "":
-            cuenta_financiera_id = None
-        retencion_isr_raw = request.POST.get("retencion_isr", "").strip()
-        retencion_isv_raw = request.POST.get("retencion_isv", "").strip()
-        separar_isv = request.POST.get("separar_isv") == "on"
-        comision_retenida_cliente = request.POST.get("comision_retenida_cliente") in ("on", "1", "true")
-        cuenta_financiera_impuesto_id = request.POST.get("cuenta_financiera_impuesto")
-        error = None
-
-        def _parsear_decimal(valor, etiqueta):
-            if not valor:
-                return Decimal('0.00')
-            try:
-                return Decimal(valor)
-            except InvalidOperation as exc:
-                raise ValidationError(f"El valor de {etiqueta} no es valido.") from exc
-
-        usa_pago_mixto = any(
-            nombre in request.POST
-            for nombre in ("monto_efectivo", "monto_tarjeta", "monto_transferencia")
-        )
-
-        try:
-            _moneda, tasa_cobro = validar_moneda_tipo_cambio(
-                factura.moneda, request.POST.get("tipo_cambio") or (pago.tipo_cambio or factura.tipo_cambio)
-            )
-            if usa_pago_mixto:
-                try:
-                    fecha_convertida = datetime.strptime(fecha_pago, "%Y-%m-%d").date() if fecha_pago else timezone.now().date()
-                except ValueError as exc:
-                    raise ValidationError("Ingrese una fecha valida.") from exc
-
-                retencion_isr = _parsear_decimal(retencion_isr_raw, "retencion ISR")
-                retencion_isv = _parsear_decimal(retencion_isv_raw, "retencion ISV")
-                if retencion_isr < 0 or retencion_isv < 0:
-                    raise ValidationError("Las retenciones no pueden ser negativas.")
-
-                datos_pagos_mixtos = request.POST
-                if modo_app or modo_catalogo_rumi:
-                    datos_pagos_mixtos = request.POST.copy()
-                    for campo_cuenta in ("cuenta_efectivo", "cuenta_tarjeta", "cuenta_transferencia"):
-                        if datos_pagos_mixtos.get(campo_cuenta) == "":
-                            datos_pagos_mixtos.pop(campo_cuenta)
-                pagos_validos, total_pago = _pagos_mixtos_desde_post(datos_pagos_mixtos, cuentas_financieras)
-                if not pagos_validos:
-                    raise ValidationError("Ingresa al menos un monto valido para dividir el cobro.")
-                proveedor_comision, porcentaje_comision, monto_comision = _datos_comision_pago(
-                    request.POST, empresa, total_pago + retencion_isr + retencion_isv, factura=factura
-                )
-
-                saldo_editable = (Decimal(factura.saldo_pendiente or 0) + Decimal(pago.total_aplicado or 0)).quantize(Decimal("0.01"))
-                if (total_pago + retencion_isr + retencion_isv + (monto_comision if comision_retenida_cliente else Decimal("0.00"))).quantize(Decimal("0.01")) > saldo_editable:
-                    raise ValidationError("La suma aplicada no puede ser mayor que el saldo disponible de la factura.")
-
-                cuenta_financiera_impuesto = cuentas_financieras.filter(id=cuenta_financiera_impuesto_id).first() if cuenta_financiera_impuesto_id else None
-                with transaction.atomic():
-                    metodo_principal, monto_principal, referencia_principal, cuenta_principal = pagos_validos[0]
-                    pago.tipo_cambio = tasa_cobro
-                    pago.fecha = fecha_convertida
-                    pago.monto = monto_principal
-                    pago.retencion_isr = retencion_isr
-                    pago.retencion_isv = retencion_isv
-                    pago.proveedor_comision = proveedor_comision
-                    pago.porcentaje_comision = porcentaje_comision
-                    pago.monto_comision = monto_comision
-                    pago.comision_retenida_cliente = comision_retenida_cliente
-                    pago.separar_isv = separar_isv
-                    pago.cuenta_financiera = cuenta_principal
-                    pago.cuenta_financiera_impuesto = cuenta_financiera_impuesto
-                    pago.metodo = metodo_principal
-                    pago.referencia = referencia_principal
-                    pago.save()
-
-                    for metodo_mixto, monto_decimal, referencia_mixta, cuenta_mixta in pagos_validos[1:]:
-                        PagoFactura.objects.create(
-                            factura=factura,
-                            tipo_cambio=tasa_cobro,
-                            monto=monto_decimal,
-                            retencion_isr=Decimal("0.00"),
-                            retencion_isv=Decimal("0.00"),
-                            separar_isv=separar_isv,
-                            cuenta_financiera_impuesto=cuenta_financiera_impuesto,
-                            metodo=metodo_mixto,
-                            referencia=referencia_mixta,
-                            cuenta_financiera=cuenta_mixta,
-                            cajero=request.user,
-                            fecha=fecha_convertida,
-                        )
-                    _recalcular_y_recontabilizar_pagos_factura(factura)
-
-                pago.refresh_from_db()
-                messages.success(request, presentar_mensaje_cobro_app(factura, f"Pago mixto actualizado correctamente. Cobro recibido: {simbolo_moneda} {total_pago:.2f}.", modo_app))
-                respuesta_modal = _respuesta_modal_exito(
-                    f"Pago mixto actualizado. Cobro recibido: {simbolo_moneda} {total_pago:.2f}. Movimientos: {len(pagos_validos)}."
-                )
-                if respuesta_modal:
-                    return respuesta_modal
-                if modo_app:
-                    return volver_cobro_app(request, empresa, factura)
-                return redirect("ver_factura", empresa_slug=empresa.slug, factura_id=factura.id)
-
-            monto_decimal = _parsear_decimal(monto, "monto recibido")
-            retencion_isr = _parsear_decimal(retencion_isr_raw, "retencion ISR")
-            retencion_isv = _parsear_decimal(retencion_isv_raw, "retencion ISV")
-            proveedor_comision, porcentaje_comision, monto_comision = _datos_comision_pago(
-                request.POST, empresa, monto_decimal + retencion_isr + retencion_isv, factura=factura
-            )
-            cuenta_financiera = cuentas_financieras.filter(id=cuenta_financiera_id).first() or _cuenta_financiera_por_defecto(cuentas_financieras, metodo)
-            cuenta_financiera_impuesto = cuentas_financieras.filter(id=cuenta_financiera_impuesto_id).first() if cuenta_financiera_impuesto_id else None
-
-            pago_borrador = PagoFactura(
-                pk=pago.pk,
-                factura=factura,
-                tipo_cambio=tasa_cobro,
-                monto=monto_decimal,
-                retencion_isr=retencion_isr,
-                retencion_isv=retencion_isv,
-                proveedor_comision=proveedor_comision,
-                porcentaje_comision=porcentaje_comision,
-                monto_comision=monto_comision,
-                comision_retenida_cliente=comision_retenida_cliente,
-                separar_isv=separar_isv,
-                cuenta_financiera=cuenta_financiera,
-                cuenta_financiera_impuesto=cuenta_financiera_impuesto,
-                metodo=metodo,
-                referencia=referencia,
-                cajero=pago.cajero,
-                fecha=pago.fecha,
-            )
-            pago_borrador.recalcular_componentes_pago()
-            requiere_cuenta_principal = pago_borrador.subtotal_recibido > 0 or (
-                pago_borrador.impuesto_recibido > 0 and not cuenta_financiera_impuesto
-            )
-            if requiere_cuenta_principal and not cuenta_financiera and modo_catalogo_rumi:
-                raise ValidationError(
-                    "Configure una caja o cuenta financiera de RUMI enlazada a su catálogo antes de actualizar este cobro."
-                )
-            if requiere_cuenta_principal and not cuenta_financiera:
-                raise ValidationError("Selecciona la cuenta bancaria o caja donde entro el dinero recibido.")
-
-            fecha_convertida = datetime.strptime(fecha_pago, "%Y-%m-%d").date() if fecha_pago else timezone.now().date()
-
-            with transaction.atomic():
-                pago.tipo_cambio = tasa_cobro
-                pago.fecha = fecha_convertida
-                pago.monto = monto_decimal
-                pago.retencion_isr = retencion_isr
-                pago.retencion_isv = retencion_isv
-                pago.proveedor_comision = proveedor_comision
-                pago.porcentaje_comision = porcentaje_comision
-                pago.monto_comision = monto_comision
-                pago.comision_retenida_cliente = comision_retenida_cliente
-                pago.separar_isv = separar_isv
-                pago.cuenta_financiera = cuenta_financiera
-                pago.cuenta_financiera_impuesto = cuenta_financiera_impuesto
-                pago.metodo = metodo
-                pago.referencia = referencia
-                pago.save()
-                _recalcular_y_recontabilizar_pagos_factura(factura)
-
-            messages.success(request, presentar_mensaje_cobro_app(factura, f"Pago actualizado correctamente. Aplicado total: {simbolo_moneda} {pago.total_aplicado:.2f}.", modo_app))
-            respuesta_modal = _respuesta_modal_exito(
-                f"Cobro actualizado por {simbolo_moneda} {monto_decimal:.2f}. Aplicado total: {simbolo_moneda} {pago.total_aplicado:.2f}."
-            )
+        resultado = _procesar_edicion_pago(request, empresa, factura, pago, cuentas_financieras,
+            data=request.POST, modo_app=modo_app, modo_catalogo_rumi=modo_catalogo_rumi)
+        if resultado["saved"]:
+            messages.success(request, resultado["message"])
+            respuesta_modal = _respuesta_modal_exito(resultado["modal_message"])
             if respuesta_modal:
                 return respuesta_modal
             if modo_app:
                 return volver_cobro_app(request, empresa, factura)
             return redirect("ver_factura", empresa_slug=empresa.slug, factura_id=factura.id)
-        except (InvalidOperation, ValueError):
-            error = "Ingrese un monto y una fecha validos."
-        except ValidationError as exc:
-            error = "; ".join(exc.messages)
-        except Exception as exc:
-            logger.exception("Error editando pago %s de factura %s", pago.id, factura.id)
-            error = f"No se pudo actualizar el cobro: {exc}"
-
-        messages.error(request, error)
+        messages.error(request, resultado["error"])
         if modo_app:
             return render_cobro_app(request, empresa, _contexto_pago(request.POST))
         return render(request, template_name, _contexto_pago(request.POST))
@@ -9686,27 +9721,12 @@ def editar_pago_factura(request, empresa_slug, factura_id, pago_id):
     return render(request, template_name, _contexto_pago())
 
 
-@login_required
-@require_POST
-def anular_factura(request, empresa_slug, factura_id):
-
-    empresa = get_object_or_404(Empresa, slug=empresa_slug)
-    _autorizar_cambio_factura(request, empresa, "puede_anular_facturas")
-    factura = get_object_or_404(Factura, id=factura_id, empresa=empresa)
-    motivo = (request.POST.get("motivo") or "").strip()
-
-    if factura.estado == 'anulada':
-        messages.info(request, "La factura ya estaba anulada.")
-        return _redirect_factura(request, empresa, factura.id)
-
-    if not 5 <= len(motivo) <= 500:
-        messages.error(request, "Explica el motivo de la anulacion con al menos 5 caracteres.")
-        return _redirect_factura(request, empresa, factura.id)
-
+def _guardar_anulacion_factura(request, empresa, factura, motivo):
+    """Original stock/accounting reversal and permanent audit, unchanged."""
     with transaction.atomic():
         factura = Factura.objects.select_for_update().get(id=factura.id, empresa=empresa)
         if factura.estado == 'anulada':
-            return _redirect_factura(request, empresa, factura.id)
+            return factura
         anterior = _estado_auditoria_factura(factura)
         if factura.estado == 'emitida':
             _revertir_salida_factura(factura, usuario=request.user)
@@ -9749,9 +9769,36 @@ def anular_factura(request, empresa_slug, factura_id):
         factura.total_lempiras = Decimal('0.00')
         factura.save(update_fields=['estado', 'estado_pago', 'subtotal', 'impuesto', 'total', 'total_lempiras'])
         _auditar_cambio_factura(request, factura, anterior, "anular", motivo)
+    return factura
+
+
+@login_required
+@require_POST
+def anular_factura(request, empresa_slug, factura_id):
+
+    empresa = get_object_or_404(Empresa, slug=empresa_slug)
+    _autorizar_cambio_factura(request, empresa, "puede_anular_facturas")
+    factura = get_object_or_404(Factura, id=factura_id, empresa=empresa)
+    motivo = (request.POST.get("motivo") or "").strip()
+
+    if factura.estado == 'anulada':
+        messages.info(request, "La factura ya estaba anulada.")
+        return _redirect_factura(request, empresa, factura.id)
+
+    if not 5 <= len(motivo) <= 500:
+        messages.error(request, "Explica el motivo de la anulacion con al menos 5 caracteres.")
+        return _redirect_factura(request, empresa, factura.id)
+
+    factura = _guardar_anulacion_factura(request, empresa, factura, motivo)
     messages.success(request, "Factura anulada correctamente y registrada en la bitacora.")
 
     return _redirect_factura(request, empresa, factura.id)
+
+
+def _guardar_eliminacion_borrador_factura(factura):
+    """Original draft deletion; caller preserves its original guards."""
+    with transaction.atomic():
+        factura.delete()
 
 
 @login_required
@@ -9766,8 +9813,7 @@ def eliminar_factura(request, empresa_slug, factura_id):
 
     if factura.estado == 'borrador' and not factura.numero_factura:
         try:
-            with transaction.atomic():
-                factura.delete()
+            _guardar_eliminacion_borrador_factura(factura)
             messages.success(request, "Factura borrador eliminada correctamente.")
         except ProtectedError:
             messages.error(request, "No se puede eliminar esta factura porque tiene registros relacionados protegidos.")
@@ -9779,6 +9825,31 @@ def eliminar_factura(request, empresa_slug, factura_id):
             return _redirect_factura(request, empresa, factura.id)
 
     return _redirect_factura(request, empresa, destino="facturas_dashboard")
+
+
+def _guardar_eliminacion_historica_factura(request, empresa, factura):
+    """Original historical physical removal with inventory, accounting and CAI."""
+    cai_id = factura.cai_id
+    with transaction.atomic():
+        if factura.estado == 'emitida':
+            _revertir_salida_factura(factura, usuario=request.user)
+            registrar_reversion_documento(
+                empresa=factura.empresa,
+                documento_tipo='factura',
+                documento_id=factura.id,
+                evento_origen='emision',
+                evento_reversion='eliminacion',
+                fecha=timezone.now().date(),
+                descripcion=f"Eliminacion historica factura {factura.numero_factura or factura.id}",
+                referencia=factura.numero_factura or str(factura.id),
+                origen_modulo='facturacion',
+                creado_por=factura.vendedor,
+            )
+
+        factura.delete()
+
+        if cai_id:
+            _recalcular_correlativo_cai_factura(cai_id)
 
 
 @login_required
@@ -9794,8 +9865,7 @@ def eliminar_factura_historica(request, empresa_slug, factura_id):
 
     if factura.estado == 'borrador' and not factura.numero_factura:
         try:
-            with transaction.atomic():
-                factura.delete()
+            _guardar_eliminacion_borrador_factura(factura)
         except ProtectedError:
             messages.error(request, "No se puede eliminar esta factura porque tiene registros relacionados protegidos.")
             return _redirect_factura(request, empresa, factura_id, destino="facturas_dashboard")
@@ -9817,26 +9887,7 @@ def eliminar_factura_historica(request, empresa_slug, factura_id):
     cai_id = factura.cai_id
 
     try:
-        with transaction.atomic():
-            if factura.estado == 'emitida':
-                _revertir_salida_factura(factura, usuario=request.user)
-                registrar_reversion_documento(
-                    empresa=factura.empresa,
-                    documento_tipo='factura',
-                    documento_id=factura.id,
-                    evento_origen='emision',
-                    evento_reversion='eliminacion',
-                    fecha=timezone.now().date(),
-                    descripcion=f"Eliminacion historica factura {factura.numero_factura or factura.id}",
-                    referencia=factura.numero_factura or str(factura.id),
-                    origen_modulo='facturacion',
-                    creado_por=factura.vendedor,
-                )
-
-            factura.delete()
-
-            if cai_id:
-                _recalcular_correlativo_cai_factura(cai_id)
+        _guardar_eliminacion_historica_factura(request, empresa, factura)
     except ProtectedError:
         messages.error(request, "No se puede eliminar esta factura porque tiene registros relacionados protegidos.")
         return _redirect_factura(request, empresa, factura_id, destino="facturas_dashboard")
@@ -10054,24 +10105,14 @@ def enviar_factura_whatsapp(request, empresa_slug, factura_id):
     plantilla = _resolver_plantilla_factura(configuracion, empresa)
     nombre_archivo = _nombre_factura_pdf(factura)
     pdf_bytes = _generar_factura_pdf_bytes(empresa, factura, plantilla)
-    ruta_temporal = None
     enviado = False
     try:
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as temporal:
-            temporal.write(pdf_bytes)
-            ruta_temporal = Path(temporal.name)
-        media_id = subir_documento_whatsapp(config, ruta_temporal, "application/pdf")
-        caption = f"{empresa.nombre} le comparte la factura {factura.numero_factura or factura.id}."
-        enviar_documento_whatsapp(config, telefono, media_id, nombre_archivo, caption=caption)
+        _enviar_documento_factura_whatsapp(empresa, factura, config, telefono, nombre_archivo, pdf_bytes)
         enviado = True
     except WhatsAppAPIError as exc:
         if solicitud_ajax:
             return JsonResponse({"ok": False, "error": f"No se pudo enviar la factura por WhatsApp: {exc}"}, status=502)
         messages.error(request, f"No se pudo enviar la factura por WhatsApp: {exc}")
-    finally:
-        if ruta_temporal:
-            ruta_temporal.unlink(missing_ok=True)
-
     if enviado:
         if solicitud_ajax:
             return JsonResponse({
@@ -10081,6 +10122,21 @@ def enviar_factura_whatsapp(request, empresa_slug, factura_id):
             })
         messages.success(request, f"Factura enviada por WhatsApp a {factura.cliente.nombre}.")
     return redirect("ver_factura", empresa_slug=empresa.slug, factura_id=factura.id)
+
+
+def _enviar_documento_factura_whatsapp(empresa, factura, config, telefono, nombre_archivo, pdf_bytes):
+    """Shared original Cloud API transport; callers authorize before invoking."""
+    ruta_temporal = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as temporal:
+            temporal.write(pdf_bytes)
+            ruta_temporal = Path(temporal.name)
+        media_id = subir_documento_whatsapp(config, ruta_temporal, "application/pdf")
+        caption = f"{empresa.nombre} le comparte la factura {factura.numero_factura or factura.id}."
+        return enviar_documento_whatsapp(config, telefono, media_id, nombre_archivo, caption=caption)
+    finally:
+        if ruta_temporal:
+            ruta_temporal.unlink(missing_ok=True)
 
 
 # =====================================================

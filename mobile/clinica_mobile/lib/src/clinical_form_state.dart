@@ -25,6 +25,7 @@ class ClinicalFormController extends ChangeNotifier {
     this.appointmentScope,
     this.stockScope,
     this.workspaceScope,
+    this.invoiceActionScope,
     this.clipboard = const SystemRegistrationClipboard(),
   }) {
     _scope = session.generation;
@@ -43,6 +44,7 @@ class ClinicalFormController extends ChangeNotifier {
   final ClinicalAppointmentActionScope? appointmentScope;
   final ClinicalStockScope? stockScope;
   final ClinicalWorkspaceScope? workspaceScope;
+  final ClinicalInvoiceActionScope? invoiceActionScope;
   final RegistrationClipboard clipboard;
   ClinicalRelationOption? savedSelection;
   late final int _scope;
@@ -264,6 +266,14 @@ class ClinicalFormController extends ChangeNotifier {
       ClinicalFormResource.patient =>
         id == null ? caps.patientCreate : caps.patientEdit,
       ClinicalFormResource.registrationLink => false,
+      ClinicalFormResource.invoiceAction =>
+        invoiceActionScope != null &&
+            id == invoiceActionScope!.invoiceId &&
+            caps.allows(
+              invoiceActionScope!.sending
+                  ? 'invoice_send'
+                  : 'invoice_action_${invoiceActionScope!.action}',
+            ),
       ClinicalFormResource.workspace =>
         workspaceScope != null &&
             id == workspaceScope!.recordId &&
@@ -378,6 +388,7 @@ class ClinicalFormController extends ChangeNotifier {
         appointmentScope: appointmentScope,
         stockScope: stockScope,
         workspaceScope: workspaceScope,
+        invoiceActionScope: invoiceActionScope,
         date: resource == ClinicalFormResource.appointment && id == null
             ? clinicDate(session.selectedDate)
             : null,
@@ -449,6 +460,7 @@ class ClinicalFormController extends ChangeNotifier {
         (entry) =>
             fieldEnabled(entry.key) &&
             (id == null ||
+                resource == ClinicalFormResource.invoiceAction ||
                 workspaceScope?.recipeTemplate == true ||
                 resource == ClinicalFormResource.stockOperation ||
                 _changedNames.contains(entry.key)),
@@ -476,6 +488,10 @@ class ClinicalFormController extends ChangeNotifier {
   );
 
   Future<void> submit({bool confirmationAccepted = false}) async {
+    if (resource == ClinicalFormResource.invoiceAction &&
+        (ambiguous || session.saveWarning != null)) {
+      return;
+    }
     if (!ambiguous && requiresSubmitConfirmation && !confirmationAccepted) {
       return;
     }
@@ -516,7 +532,8 @@ class ClinicalFormController extends ChangeNotifier {
           : null;
       final result = linkedResult?.id ?? genericResult!.id;
       if (!current || request != _request) return;
-      session.finishNativeSave(_saveIntent!, confirmed: true);
+      final deliveryUnknown = genericResult?.invoiceDeliveryStatus == 'unknown';
+      session.finishNativeSave(_saveIntent!, confirmed: !deliveryUnknown);
       if (!current || request != _request) return;
       if (linkedResult?.draftSaved == true) {
         linkedSave = ClinicalLinkedControlSave(
@@ -552,7 +569,7 @@ class ClinicalFormController extends ChangeNotifier {
       if (genericResult?.requiresAcknowledgment == true) {
         workspaceResult = genericResult;
         saving = false;
-        ambiguous = false;
+        ambiguous = deliveryUnknown;
         notifyListeners();
         return;
       }

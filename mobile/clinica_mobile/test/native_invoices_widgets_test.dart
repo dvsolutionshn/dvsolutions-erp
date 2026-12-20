@@ -185,10 +185,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Tu factura'), findsOneWidget);
         expect(find.text('000-001-01-00001234'), findsOneWidget);
-        await revealForm(
-          tester,
-          find.textContaining('todavía no están adaptadas'),
-        );
+        await revealForm(tester, find.text('Historial de cambios'));
         expect(find.text('Editar factura'), findsNothing);
         expect(find.text('Eliminar factura'), findsNothing);
         expect(tester.takeException(), isNull);

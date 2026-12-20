@@ -104,8 +104,45 @@ class ClinicalInvoiceDetail {
     this.summary,
     this.sections, {
     required this.canTicket,
+    this.actions = const [],
+    this.payments = const [],
+    this.canUsePayments = false,
+    this.delivery,
   });
   final ClinicalInvoiceSummary summary;
   final List<ClinicalReadSection> sections;
   final bool canTicket;
+  final List<ClinicalInvoiceAction> actions;
+  final List<ClinicalInvoicePayment> payments;
+  final bool canUsePayments;
+  final ClinicalInvoiceDelivery? delivery;
+}
+
+/// Only actions freshly advertised by the invoice detail are displayed.
+/// No web URLs or client-supplied permission decisions are carried here.
+class ClinicalInvoiceAction {
+  const ClinicalInvoiceAction(this.action, this.label);
+  final String action, label;
+  bool get destructive =>
+      action == 'void' ||
+      action.startsWith('delete_') ||
+      action == 'payment_void';
+}
+
+class ClinicalInvoicePayment {
+  const ClinicalInvoicePayment({
+    required this.id,
+    required this.sections,
+    required this.actions,
+    required this.canDocument,
+  });
+  final String id;
+  final List<ClinicalReadSection> sections;
+  final List<ClinicalInvoiceAction> actions;
+  final bool canDocument;
+}
+
+class ClinicalInvoiceDelivery {
+  const ClinicalInvoiceDelivery(this.status, this.label);
+  final String status, label;
 }

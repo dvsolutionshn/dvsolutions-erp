@@ -18,6 +18,19 @@ const _readOnlyFormFailures = {
   'control_locked',
   'linked_control_read_only',
   'document_locked',
+  'delivery_unknown',
+  'delivery_sent',
+};
+
+String _invoiceSubmitLabel(String action) => switch (action) {
+  'date' => 'Guardar fecha',
+  'fiscal' => 'Guardar corrección fiscal',
+  'void' || 'payment_void' => 'Confirmar anulación',
+  'delete_draft' || 'delete_historical' => 'Eliminar definitivamente',
+  'payment_create' => 'Revisar cobro',
+  'payment_edit' => 'Revisar corrección',
+  'send' => 'Enviar por WhatsApp',
+  _ => 'Guardar cambios',
 };
 
 Future<String?> showClinicalForm(
@@ -35,6 +48,7 @@ Future<String?> showClinicalForm(
   ClinicalAppointmentActionScope? appointmentScope,
   ClinicalStockScope? stockScope,
   ClinicalWorkspaceScope? workspaceScope,
+  ClinicalInvoiceActionScope? invoiceActionScope,
   ValueChanged<ClinicalSavedResult>? onSaved,
 }) => showModalBottomSheet<String>(
   context: context,
@@ -56,6 +70,7 @@ Future<String?> showClinicalForm(
     appointmentScope: appointmentScope,
     stockScope: stockScope,
     workspaceScope: workspaceScope,
+    invoiceActionScope: invoiceActionScope,
     onSaved: onSaved,
   ),
 );
@@ -76,6 +91,7 @@ class ClinicalFormScreen extends StatefulWidget {
     this.appointmentScope,
     this.stockScope,
     this.workspaceScope,
+    this.invoiceActionScope,
     this.onSaved,
     this.clipboard = const SystemRegistrationClipboard(),
   });
@@ -90,6 +106,7 @@ class ClinicalFormScreen extends StatefulWidget {
   final ClinicalAppointmentActionScope? appointmentScope;
   final ClinicalStockScope? stockScope;
   final ClinicalWorkspaceScope? workspaceScope;
+  final ClinicalInvoiceActionScope? invoiceActionScope;
   final ValueChanged<ClinicalSavedResult>? onSaved;
   final RegistrationClipboard clipboard;
   @override
@@ -102,6 +119,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   final _text = <String, TextEditingController>{};
   final _retiredText = <TextEditingController>[];
   ClinicalFormDefinition? _rendered;
+  String? _completedDelivery;
   bool _allowClose = false,
       _closing = false,
       _savedHandled = false,
@@ -124,6 +142,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       appointmentScope: widget.appointmentScope,
       stockScope: widget.stockScope,
       workspaceScope: widget.workspaceScope,
+      invoiceActionScope: widget.invoiceActionScope,
       clipboard: widget.clipboard,
     )..addListener(_changed);
     unawaited(_state.load());
@@ -145,6 +164,11 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   }
 
   void _changed() {
+    if (!_state.current) {
+      _completedDelivery = null;
+    } else if (_state.workspaceResult?.invoiceDeliveryStatus != null) {
+      _completedDelivery = _state.workspaceResult!.invoiceDeliveryStatus;
+    }
     final definition = _state.definition;
     if (!identical(definition, _rendered)) {
       _linkedDraftHandled = false;
@@ -187,6 +211,10 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
             ClinicalSavedResult(
               _state.savedId!,
               selected: _state.savedSelection,
+              invoiceDeliveryStatus: _completedDelivery,
+              outcome: _completedDelivery == null
+                  ? 'saved'
+                  : 'delivery_$_completedDelivery',
             ),
           );
           Navigator.pop(context, _state.savedId);
@@ -255,13 +283,19 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
             context: context,
             builder: (context) => AlertDialog(
               title: const Text('Guardado sin confirmar'),
-              content: const Text(
-                'El servidor podría haber guardado este registro. Si cerrás, se descartará el intento que permite comprobarlo. Consultá la lista antes de crear otro registro para evitar duplicados.',
+              content: Text(
+                widget.invoiceActionScope == null
+                    ? 'El servidor podría haber guardado este registro. Si cerrás, se descartará el intento que permite comprobarlo. Consultá la lista antes de crear otro registro para evitar duplicados.'
+                    : 'El resultado quedó sin confirmar. No se volverá a enviar este intento. Cerrá y consultá el estado de la factura antes de realizar otra acción.',
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Seguir verificando'),
+                  child: Text(
+                    widget.invoiceActionScope == null
+                        ? 'Seguir verificando'
+                        : 'Seguir revisando',
+                  ),
                 ),
                 FilledButton(
                   onPressed: () => Navigator.pop(context, true),
@@ -327,7 +361,12 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   }
 
   Future<void> _submit() async {
-    if (_confirming || _state.saving || !_state.current) return;
+    if (_confirming ||
+        _state.saving ||
+        !_state.current ||
+        (widget.invoiceActionScope != null && _state.ambiguous)) {
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     if (_state.ambiguous || (_formKey.currentState?.validate() ?? false)) {
       final confirmation = _state.definition?.submitConfirmation;
@@ -337,23 +376,41 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
         _confirming = true;
         final accepted = await showDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: Text(confirmation.title),
-            content: Text(
-              widget.stockScope == null
-                  ? confirmation.message
-                  : '${confirmation.message}\n\nEmpresa: ${widget.session.bootstrap!.company.name}${_state.values['cantidad'] == null ? '' : '\nCantidad: ${_state.values['cantidad']}'}',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Seguir editando'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(confirmation.confirmLabel),
-              ),
-            ],
+          builder: (context) => AnimatedBuilder(
+            animation: widget.session,
+            builder: (context, _) => !_state.current
+                ? AlertDialog(
+                    title: const Text('El acceso cambió'),
+                    content: const Text(
+                      'Se quitó el formulario de la memoria. No se envió esta acción.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('Cerrar'),
+                      ),
+                    ],
+                  )
+                : AlertDialog(
+                    title: Text(confirmation.title),
+                    content: SingleChildScrollView(
+                      child: Text(
+                        widget.stockScope == null
+                            ? _confirmationMessage(confirmation.message)
+                            : '${confirmation.message}\n\nEmpresa: ${widget.session.bootstrap!.company.name}${_state.values['cantidad'] == null ? '' : '\nCantidad: ${_state.values['cantidad']}'}',
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('Seguir editando'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: Text(confirmation.confirmLabel),
+                      ),
+                    ],
+                  ),
           ),
         );
         _confirming = false;
@@ -361,6 +418,26 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       }
       await _state.submit(confirmationAccepted: true);
     }
+  }
+
+  String _confirmationMessage(String message) {
+    if (!{
+      'payment_create',
+      'payment_edit',
+    }.contains(widget.invoiceActionScope?.action)) {
+      return message;
+    }
+    String display(Object? value) => value is ClinicalRelationOption
+        ? value.label
+        : value is bool
+        ? (value ? 'Sí' : 'No')
+        : '${value ?? ''}';
+    final review = <String>[
+      for (final field in _state.definition!.fields)
+        if (!field.readOnly && _state.fieldEnabled(field.name))
+          '${field.label}: ${display(_state.values[field.name])}',
+    ];
+    return [message, ...review].join('\n\n');
   }
 
   @override
@@ -379,7 +456,9 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _state.current;
-    final title = widget.workspaceScope != null
+    final title = widget.invoiceActionScope != null
+        ? (_state.definition?.title ?? 'Acción de factura')
+        : widget.workspaceScope != null
         ? (_state.definition?.title ??
               _state.definition?.sections.firstOrNull?.title ??
               'Formulario autorizado')
@@ -534,6 +613,17 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
+                        if (widget.invoiceActionScope != null &&
+                            _state.definition?.helpText?.isNotEmpty ==
+                                true) ...[
+                          ClinicCard(
+                            child: Text(
+                              _state.definition!.helpText!,
+                              style: const TextStyle(height: 1.5),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
                         if (_state.loading)
                           const ClinicReadFeedback(
                             status: ClinicReadStatus(loading: true),
@@ -581,10 +671,12 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                           ),
                         if (_state.ambiguous) ...[
                           const SizedBox(height: 12),
-                          const ClinicCard(
+                          ClinicCard(
                             child: Text(
-                              'El resultado del guardado no se pudo confirmar. No cambies los datos ni crees otro registro. Podés verificar este mismo intento; el servidor reconocerá si ya se guardó. No se reintenta automáticamente.',
-                              style: TextStyle(height: 1.5),
+                              widget.invoiceActionScope == null
+                                  ? 'El resultado del guardado no se pudo confirmar. No cambies los datos ni crees otro registro. Podés verificar este mismo intento; el servidor reconocerá si ya se guardó. No se reintenta automáticamente.'
+                                  : 'El resultado quedó sin confirmar. No se reenviará ni se habilitará otro intento automáticamente. Cerrá y consultá la factura antes de continuar.',
+                              style: const TextStyle(height: 1.5),
                             ),
                           ),
                         ],
@@ -672,39 +764,30 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                             ),
                           ),
                         if (_state.workspaceResult != null)
-                          _workspaceAcknowledgment(),
+                          _state.workspaceResult!.invoiceDeliveryStatus == null
+                              ? _workspaceAcknowledgment()
+                              : _invoiceDeliveryAcknowledgment(),
                         if (_state.definition != null) ...[
                           for (final section
                               in _state.definition!.sections) ...[
                             const SizedBox(height: 14),
-                            ClinicCard(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    section.title,
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 18),
-                                  for (final field in section.fields)
-                                    Padding(
-                                      padding: const EdgeInsets.only(
-                                        bottom: 18,
-                                      ),
-                                      child: _field(field),
-                                    ),
-                                ],
-                              ),
-                            ),
+                            _sectionCard(section),
+                            if (widget.invoiceActionScope?.action == 'edit' &&
+                                identical(
+                                  section,
+                                  _state.definition!.sections.first,
+                                ) &&
+                                _state.definition!.purchase != null) ...[
+                              const SizedBox(height: 14),
+                              ClinicalPurchaseFields(controller: _state),
+                            ],
                           ],
                           if (_state.definition!.recipe != null) ...[
                             const SizedBox(height: 14),
                             ClinicalRecipeFields(controller: _state),
                           ],
-                          if (_state.definition!.purchase != null) ...[
+                          if (_state.definition!.purchase != null &&
+                              widget.invoiceActionScope?.action != 'edit') ...[
                             const SizedBox(height: 14),
                             ClinicalPurchaseFields(controller: _state),
                           ],
@@ -714,7 +797,9 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                           ],
                           const SizedBox(height: 18),
                           Text(
-                            widget.stockScope != null
+                            widget.invoiceActionScope != null
+                                ? 'Se conservan las validaciones fiscales, de inventario y contabilidad del procesamiento original. Los datos sin guardar se descartan al cerrar sesión o pasar la app a segundo plano. No se reintentan acciones con resultado desconocido.'
+                                : widget.stockScope != null
                                 ? 'Se usa la operación original de inventario. Revisá producto, lote, bodegas y cantidad. Los ajustes respetan FEFO y no se modifican facturas. Al pasar a segundo plano se descarta lo no guardado.'
                                 : widget.workspaceScope?.photo == true
                                 ? '${widget.workspaceScope!.feature == 'appointment_photos' ? 'Se añade una foto; las anteriores se conservan.' : 'Sólo se reemplaza la foto de este registro; el archivo anterior se conserva.'} Elegí una imagen JPG, PNG o WebP, sin cámara ni HEIC. El original del dispositivo no se modifica. La selección se descarta al cerrar sesión o pasar a segundo plano, salvo durante el selector iniciado aquí (hasta 2 minutos).'
@@ -752,7 +837,11 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                           else if (_state.linkedSave == null)
                             FilledButton.icon(
                               key: const Key('native-form-submit'),
-                              onPressed: _state.saving || _state.loading
+                              onPressed:
+                                  _state.saving ||
+                                      _state.loading ||
+                                      (widget.invoiceActionScope != null &&
+                                          _state.ambiguous)
                                   ? null
                                   : _submit,
                               icon: _state.saving
@@ -767,6 +856,10 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                               label: Text(
                                 _state.saving
                                     ? 'Guardando…'
+                                    : widget.invoiceActionScope != null
+                                    ? _invoiceSubmitLabel(
+                                        widget.invoiceActionScope!.action,
+                                      )
                                     : _state.ambiguous
                                     ? 'Verificar el mismo intento'
                                     : widget.stockScope != null
@@ -804,6 +897,81 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                     ),
                   ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionCard(ClinicalFormSection section) {
+    final fields = <Widget>[
+      for (final field in section.fields)
+        if (_invoiceFieldVisible(field))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: _field(field),
+          ),
+    ];
+    if (fields.isEmpty) return const SizedBox.shrink();
+    final folded =
+        widget.invoiceActionScope?.action == 'edit' &&
+        section.title.toLowerCase().contains('generales');
+    return ClinicCard(
+      child: folded
+          ? ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                section.title,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              children: fields,
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  section.title,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                ...fields,
+              ],
+            ),
+    );
+  }
+
+  Widget _invoiceDeliveryAcknowledgment() {
+    final unknown = _state.workspaceResult!.invoiceDeliveryStatus == 'unknown';
+    return Semantics(
+      liveRegion: true,
+      child: ClinicCard(
+        key: const Key('invoice-delivery-result'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              unknown ? 'Envío sin confirmar' : 'Envío aceptado por WhatsApp',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              unknown
+                  ? 'No se pudo confirmar si WhatsApp aceptó el mensaje. No se reenviará este intento ni se habilitará otro envío automáticamente. Consultá el estado antes de continuar.'
+                  : 'El proveedor aceptó el mensaje; esto no confirma su entrega al destinatario. Este intento no se volverá a enviar.',
+              style: const TextStyle(height: 1.5),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              key: const Key('invoice-delivery-ack'),
+              onPressed: _state.acknowledgeWorkspaceResult,
+              child: const Text('Entendido; volver a la factura'),
+            ),
+          ],
         ),
       ),
     );
@@ -905,7 +1073,18 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
         (field.value as String).length > limit;
   }
 
+  bool _invoiceFieldVisible(ClinicalFormField field) {
+    final condition = field.enabledIf;
+    return widget.invoiceActionScope == null ||
+        condition == null ||
+        _state.values[condition.field] == condition.value;
+  }
+
   Widget _field(ClinicalFormField field) {
+    if (!_invoiceFieldVisible(field)) {
+      // The unselected payment mode stays private in RAM, not in the payload.
+      return const SizedBox.shrink();
+    }
     if (_state.definition!.uploads.any(
       (upload) => upload.field == field.name,
     )) {
@@ -1085,6 +1264,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                 controlScope: widget.controlScope,
                                 stockScope: widget.stockScope,
                                 workspaceScope: widget.workspaceScope,
+                                invoiceActionScope: widget.invoiceActionScope,
                               ),
                             );
                         if (mounted && _state.editable && option != null) {
@@ -1212,6 +1392,7 @@ class ClinicalRelationPicker extends StatefulWidget {
     this.controlScope,
     this.stockScope,
     this.workspaceScope,
+    this.invoiceActionScope,
   });
   final ClinicalSessionController session;
   final ClinicalFormResource resource;
@@ -1223,6 +1404,7 @@ class ClinicalRelationPicker extends StatefulWidget {
   final ClinicalControlScope? controlScope;
   final ClinicalStockScope? stockScope;
   final ClinicalWorkspaceScope? workspaceScope;
+  final ClinicalInvoiceActionScope? invoiceActionScope;
   @override
   State<ClinicalRelationPicker> createState() => _ClinicalRelationPickerState();
 }
@@ -1253,6 +1435,7 @@ class _ClinicalRelationPickerState extends State<ClinicalRelationPicker> {
         controlScope: widget.controlScope,
         stockScope: widget.stockScope,
         workspaceScope: widget.workspaceScope,
+        invoiceActionScope: widget.invoiceActionScope,
         resourceId: widget.resourceId,
         query: query,
         page: page,

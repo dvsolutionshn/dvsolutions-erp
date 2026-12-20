@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-20",
+  "block": "Native completions 5: original authorized invoice actions, payments, protected receipts and explicit Cloud WhatsApp delivery",
+  "base_commit": "d690782637f103cba70586f1783a9a21558e361c",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "backend": {
+    "final_full_suite": {
+      "state": "passed",
+      "passed": 673,
+      "failed": 0,
+      "skipped": 0,
+      "seconds": 200.887,
+      "system_check": "no issues",
+      "collection": "One invocation: native auto-discovery579 plus disjoint explicit record-photos37, series14, document-administration17, invoices13 and invoice-actions13; total673",
+      "command": "python -m django test clinica_native_api clinica_native_api.native_photos_cases clinica_native_api.native_agenda_extras_cases clinica_native_api.administration_documents_cases clinica_native_api.invoices_cases clinica_native_api.invoice_actions_cases --settings=config.settings_native_api_test --noinput"
+    },
+    "included_focused_suites": {
+      "invoice_action_transport": 11,
+      "invoice_delivery": 19,
+      "direct_original_actions": 13,
+      "quick_invoices_and_foreign_cai_read_guard": 13,
+      "note": "These cases are included in the final public native suite, not additional unique totals"
+    },
+    "real_policy_http": {
+      "passed": 37,
+      "failed": 0,
+      "seconds": 158.357,
+      "previous_cases": 34,
+      "new_invoice_action_cases": 3,
+      "collection": "One invocation of approved-device policy, clinical, linked-controls, workspace, agenda, inventory, invoice and invoice-action integration modules on the frozen source",
+      "scoped_files_source_equals_qa": 14,
+      "source_sha_verified_before_and_after": true,
+      "private_policy_unchanged": true,
+      "corpus": "Four companies,35 synthetic wire vectors each; no production records, secrets or real transport"
+    },
+    "original_mobile_payment_void_regressions": {
+      "passed": 82,
+      "failed": 0,
+      "checkpoint_collection": "An earlier93-case invocation combined82 original regressions and11 then-current native action cases. This checkpoint is not added to final native totals"
+    },
+    "independent_original_save_review": "AST comparison of8 original functions verified11 atomic occurrences/10 distinct original bodies after presentation-only return/message and request.POST-to-data normalization. Web and native use shared original forms/parsers/saves; original Cloud upload/send/cleanup is shared unchanged. No new fiscal algorithm",
+    "migrations": "makemigrations --check --dry-run: No changes detected; no models or migrations changed",
+    "important_regressions": [
+      "Edit, separate date permission, historical fiscal correction, void and original authorized draft/historical deletion in four companies",
+      "Original line IDs, manual-description preservation, discounts, taxes, totals, stock/FEFO, CAI/accounting and mandatory audit with atomic rollback",
+      "Matching committed void/delete receipts reauthorize without executing again; changed body, revoked access and incorrect result ID reject",
+      "Original simple/mixed payment parsers, correction, annulment, retention/account/date rules and scoped protected receipt PDF",
+      "Read/POS/edit/print/send permissions remain separate, including actual original middleware checks for send-only roles",
+      "Own invoice with foreign imported CAI and empty fiscal history rejects before projection/PDF/provider, without repair or creating/rearming claims",
+      "Durable unknown delivery claim commits before provider; simulated timeout, provider exception and final-receipt failure never automatically resend",
+      "Separate512 delivery-claim capacity retains terminal quarantine, admits an18th distinct intent and fails closed at true capacity; generic grant bound remains16"
+    ],
+    "prior_baseline_discrepancies": "The unrelated historical bare-phone-versus-+504 POS expectation remains documented in validation_invoices_report.json with its clean-baseline proof; no whole-ERP zero-error claim"
+  },
+  "flutter": {
+    "passed": 529,
+    "failed": 0,
+    "previous": 472,
+    "new_invoice_action_ui_cases": 25,
+    "new_actual_django_wire_cases": 32,
+    "analyzer_issues": 0,
+    "important_checks": [
+      "Closed action/payment scope and strict result parsing; no arbitrary model/path/recipient dispatch",
+      "Existing detail menu, grouped invoice fields, product/tax defaults only when product changes, retained original row IDs and zero-line original edit",
+      "Conditional payment modes retain RAM text but exclude inactive fields from submitted original forms",
+      "Parent refresh after child action is GET only, confirmed deletion returns to list, no automatic mutation replay",
+      "Explicit recipient and final confirmation, sent means accepted not delivered, unknown remains quarantined and acknowledgment does not clear warning",
+      "Quick-invoice result permits explicit send without invented list/print rights",
+      "Suspension while confirmation is open discards sensitive context and sends zero POSTs; private PDF/receipt bridge stays explicit"
+    ]
+  },
+  "responsive": {
+    "renderer_tests_passed": 2,
+    "synthetic_pngs": 112,
+    "matrix": "Four companies x320(text2x)/390 x14 action/detail/result scenes",
+    "root_samples_reviewed": 5,
+    "physical_devices": false,
+    "transport": "In-memory fabricated wire fixtures; send POSTs are simulated solely to render sent/unknown states. No sockets, real API mutations, provider calls or domain writes",
+    "generated_pngs_committed": false
+  },
+  "android_debug_build": {
+    "status": "build apk --debug --no-pub exited0",
+    "bytes": 186086825,
+    "sha256": "7499d8503f78ccc72aaa02179f5c2f24e52aa591fcc515390097e75cbe5c3474",
+    "live_enabled": false,
+    "distributed": false,
+    "committed": false
+  },
+  "preserved": [
+    "Existing quick-invoice three-step flow, palette, compact customer/amount rows and company navigation",
+    "Original web screens, forms, route permissions and operational save behavior",
+    "Original fiscal, stock, payment, audit and company rules; no new accounts or privileges",
+    "Installed PWA, production release, private device-policy sources and unrelated primary checkout work"
+  ],
+  "not_performed": [
+    "Production deployment or native API activation",
+    "Real patient, stock, invoice, account or permission changes",
+    "Real WhatsApp or other message delivery",
+    "Mac/Xcode compilation, iOS signing or physical iPhone/Android validation",
+    "App Store purchases or publication"
+  ],
+  "remaining": [
+    "Controlled API activation and operational acceptance on actual authorized devices",
+    "Mac/Xcode build, signing, distribution and iPhone physical validation are deferred by user",
+    "Ticket action is the original preview PDF, not native automatic printer integration",
+    "Unknown Cloud delivery requires manual operator verification; no cross-session/device/web exactly-once guarantee",
+    "Other partial flows and platform gates remain in native_status.json; this block is not whole-app certification"
+  ],
+  "conclusion": "Original native invoice actions and explicit Cloud sending validated on frozen synthetic source, approved-policy HTTP and Android debug build. Not a production deployment, iPhone release, delivery proof, whole-app completion or global zero-error certification"
+}

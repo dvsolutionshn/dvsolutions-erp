@@ -137,6 +137,10 @@ class ClinicalFailure implements Exception {
     'access_denied' || 'permission_denied' => 'El acceso ya no está autorizado. Los datos de la sesión se quitaron de la pantalla.',
     'not_found' => 'El registro no está disponible para esta sesión.',
     'invalid_request' => 'Revisá los datos de la consulta.',
+    'delivery_unknown' => 'No se pudo confirmar el envío. Verificá WhatsApp antes de decidir otro envío manual. La app no lo repetirá automáticamente.',
+    'delivery_sent' => 'La factura ya tiene un envío confirmado en esta sesión. No se enviará otra vez.',
+    'delivery_unavailable' => 'El envío por WhatsApp no está disponible. Revisá el teléfono, la configuración y tus permisos actuales.',
+    'delivery_capacity' => 'Esta sesión no puede registrar otro envío seguro. Revisá los envíos anteriores con el administrador.',
     'validation_error' => 'Revisá los campos marcados. Los datos ingresados se conservan mientras corregís el formulario.',
     'note_locked' => 'Esta nota está finalizada o bloqueada. Cerrá el formulario y consultá el registro; no se modificó su contenido.',
     'control_locked' => 'La sesión finalizada está bloqueada. Cerrá el formulario y consultá el registro.',
@@ -951,6 +955,7 @@ class ClinicalApiClient {
     ClinicalAppointmentActionScope? appointmentScope,
     ClinicalStockScope? stockScope,
     ClinicalWorkspaceScope? workspaceScope,
+    ClinicalInvoiceActionScope? invoiceActionScope,
     String? documentKind,
     String? documentCategory,
   }) async {
@@ -963,12 +968,14 @@ class ClinicalApiClient {
     if (date != null) _day(date);
     final json = await _request(
       'GET',
-      '${_formResourcePath(resource, id: resource == ClinicalFormResource.controlSession ? null : id, noteScope: noteScope, patientId: patientId, documentKind: documentKind, controlScope: controlScope, linkedScope: linkedScope, appointmentScope: appointmentScope, stockScope: stockScope, workspaceScope: workspaceScope)}form/',
+      '${_formResourcePath(resource, id: resource == ClinicalFormResource.controlSession ? null : id, noteScope: noteScope, patientId: patientId, documentKind: documentKind, controlScope: controlScope, linkedScope: linkedScope, appointmentScope: appointmentScope, stockScope: stockScope, workspaceScope: workspaceScope, invoiceActionScope: invoiceActionScope)}form/',
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
       query: {
         'date': ?date,
         'category': ?documentCategory,
+        if (resource == ClinicalFormResource.invoiceAction)
+          ..._invoiceActionQuery(invoiceActionScope!),
         if (resource == ClinicalFormResource.workspace)
           ..._workspaceQuery(workspaceScope!),
         if (resource == ClinicalFormResource.stockOperation)
@@ -1001,6 +1008,7 @@ class ClinicalApiClient {
       appointmentScope: appointmentScope,
       stockScope: stockScope,
       workspaceScope: workspaceScope,
+      invoiceActionScope: invoiceActionScope,
     );
   }
 
@@ -1013,6 +1021,7 @@ class ClinicalApiClient {
     ClinicalControlScope? controlScope,
     ClinicalStockScope? stockScope,
     ClinicalWorkspaceScope? workspaceScope,
+    ClinicalInvoiceActionScope? invoiceActionScope,
     String query = '',
     int page = 1,
     int pageSize = 25,
@@ -1027,7 +1036,9 @@ class ClinicalApiClient {
     }
     final json = await _request(
       'GET',
-      resource == ClinicalFormResource.workspace
+      resource == ClinicalFormResource.invoiceAction
+          ? '${_formResourcePath(resource, id: resourceId, invoiceActionScope: invoiceActionScope)}options/'
+          : resource == ClinicalFormResource.workspace
           ? '${_formResourcePath(resource, id: workspaceScope?.recordId, workspaceScope: workspaceScope)}options/'
           : resource == ClinicalFormResource.stockOperation
           ? '${_formResourcePath(resource, id: stockScope?.productId, stockScope: stockScope)}options/'
@@ -1041,10 +1052,13 @@ class ClinicalApiClient {
       query: {
         ..._query(query, page, pageSize),
         'field': field,
+        if (resource == ClinicalFormResource.invoiceAction)
+          ..._invoiceActionQuery(invoiceActionScope!),
         if (resource == ClinicalFormResource.workspace)
           ..._workspaceQuery(workspaceScope!),
         if (resource != ClinicalFormResource.stockOperation &&
-            resource != ClinicalFormResource.workspace)
+            resource != ClinicalFormResource.workspace &&
+            resource != ClinicalFormResource.invoiceAction)
           'resource_id': ?resourceId,
         if (resource == ClinicalFormResource.stockOperation)
           'product_id': ?stockScope?.productId,
@@ -1055,6 +1069,13 @@ class ClinicalApiClient {
       (item) => ClinicalRelationOption(
         _relationId(item['id']),
         _string(item, 'label'),
+        invoiceDefaults:
+            resource == ClinicalFormResource.invoiceAction &&
+                invoiceActionScope?.action == 'edit' &&
+                field == 'producto' &&
+                item['details'] != null
+            ? _invoiceLineDefaults(item['details'])
+            : null,
       ),
     );
     if (result.page != page || result.pageSize != pageSize) {
@@ -1152,10 +1173,13 @@ class ClinicalApiClient {
           appointmentScope: form.appointmentScope,
           stockScope: form.stockScope,
           workspaceScope: form.workspaceScope,
+          invoiceActionScope: form.invoiceActionScope,
         ),
         query: {
           if (form.resource == ClinicalFormResource.workspace)
             ..._workspaceQuery(form.workspaceScope!),
+          if (form.resource == ClinicalFormResource.invoiceAction)
+            ..._invoiceActionQuery(form.invoiceActionScope!),
           if (form.documentCategory != null) 'category': form.documentCategory!,
           if (form.resource == ClinicalFormResource.stockOperation)
             'product_id': ?form.stockScope?.productId,
@@ -1170,9 +1194,34 @@ class ClinicalApiClient {
         expectedCompany: scope.company.slug,
         body: multipart == null ? body : null,
         binaryBody: multipart?.$2,
+        timeout:
+            form.resource == ClinicalFormResource.invoiceAction &&
+                form.invoiceActionScope?.sending == true
+            ? const Duration(seconds: 90)
+            : null,
       );
       final data = _object(json['data']);
       final id = _id(data);
+      if (form.resource == ClinicalFormResource.invoiceAction &&
+          form.invoiceActionScope?.sending == true) {
+        if (id != form.id ||
+            data.length != 4 ||
+            !data.keys.every(
+              {'id', 'status', 'sent', 'retry_allowed'}.contains,
+            ) ||
+            !{'sent', 'unknown'}.contains(data['status']) ||
+            data['sent'] != (data['status'] == 'sent') ||
+            data['retry_allowed'] != false) {
+          throw const ClinicalFailure('invalid_response');
+        }
+        return ClinicalSavedResult(
+          id,
+          invoiceDeliveryStatus: data['status'] as String,
+          outcome: data['status'] == 'sent'
+              ? 'delivery_sent'
+              : 'delivery_unknown',
+        );
+      }
       if (data['saved'] != true ||
           (form.resource != ClinicalFormResource.stockOperation &&
               form.id != null &&
@@ -1259,6 +1308,7 @@ class ClinicalApiClient {
     Map<String, String> query = const {},
     String? expectedCompany,
     Uint8List? binaryBody,
+    Duration? timeout,
   }) async {
     final uri = config.endpoint(path, query);
     ClinicalResponse response;
@@ -1274,7 +1324,7 @@ class ClinicalApiClient {
           },
           body == null ? null : jsonEncode(body),
           binaryBody: binaryBody,
-          timeout: Duration(seconds: binaryBody == null ? 15 : 45),
+          timeout: timeout ?? Duration(seconds: binaryBody == null ? 15 : 45),
         ),
       );
     } on ClinicalFailure {
@@ -1373,6 +1423,10 @@ class ClinicalApiClient {
         'administration_document_unavailable',
         'series_result_unavailable',
         'photo_save_unavailable',
+        'delivery_unknown',
+        'delivery_sent',
+        'delivery_unavailable',
+        'delivery_capacity',
         'invalid_upload',
       };
       final raw = json['code'];
@@ -1627,7 +1681,21 @@ ClinicalFormDefinition _clinicalForm(
   ClinicalAppointmentActionScope? appointmentScope,
   ClinicalStockScope? stockScope,
   ClinicalWorkspaceScope? workspaceScope,
+  ClinicalInvoiceActionScope? invoiceActionScope,
 }) {
+  if (resource == ClinicalFormResource.invoiceAction) {
+    if (invoiceActionScope == null ||
+        requestedId != invoiceActionScope.invoiceId) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _validateInvoiceActionScope(invoiceActionScope);
+    final actual = _object(data['scope']),
+        expected = invoiceActionScope.toJson();
+    if (actual.length != 3 ||
+        expected.entries.any((entry) => actual[entry.key] != entry.value)) {
+      throw const ClinicalFailure('invalid_response');
+    }
+  }
   if (resource == ClinicalFormResource.workspace) {
     if (workspaceScope == null || requestedId != workspaceScope.recordId) {
       throw const ClinicalFailure('invalid_request');
@@ -1900,11 +1968,13 @@ ClinicalFormDefinition _clinicalForm(
     if (data['purchase'] != null && data['line_form'] != null) {
       throw const ClinicalFailure('invalid_response');
     }
-    if (resource != ClinicalFormResource.workspace ||
-        !((workspaceScope?.family == 'operations' &&
-                workspaceScope?.feature == 'purchases') ||
-            (workspaceScope?.family == 'clinical' &&
-                workspaceScope?.feature == 'expenses'))) {
+    if (!(resource == ClinicalFormResource.invoiceAction &&
+            invoiceActionScope?.action == 'edit') &&
+        (resource != ClinicalFormResource.workspace ||
+            !((workspaceScope?.family == 'operations' &&
+                    workspaceScope?.feature == 'purchases') ||
+                (workspaceScope?.family == 'clinical' &&
+                    workspaceScope?.feature == 'expenses')))) {
       throw const ClinicalFailure('invalid_response');
     }
     final raw = _object(data['purchase'] ?? data['line_form']),
@@ -1937,6 +2007,7 @@ ClinicalFormDefinition _clinicalForm(
       resource,
       requestedId,
       workspaceScope: workspaceScope,
+      invoiceActionScope: invoiceActionScope,
     );
     final initial = <ClinicalPurchaseLine>[],
         lineNames = nested.fields.map((field) => field.name).toSet();
@@ -1969,11 +2040,16 @@ ClinicalFormDefinition _clinicalForm(
         resource,
         requestedId,
         workspaceScope: workspaceScope,
+        invoiceActionScope: invoiceActionScope,
       );
       initial.add(
         ClinicalPurchaseLine(initial.length + 1, {
           for (final field in parsed.fields)
-            if (!field.readOnly) field.name: field.value,
+            if (!field.readOnly ||
+                (resource == ClinicalFormResource.invoiceAction &&
+                    invoiceActionScope?.action == 'edit' &&
+                    field.name == 'id'))
+              field.name: field.value,
         }),
       );
     }
@@ -1993,7 +2069,8 @@ ClinicalFormDefinition _clinicalForm(
     final always = _capability(value, 'always');
     if (always &&
         resource != ClinicalFormResource.stockOperation &&
-        resource != ClinicalFormResource.workspace) {
+        resource != ClinicalFormResource.workspace &&
+        resource != ClinicalFormResource.invoiceAction) {
       throw const ClinicalFailure('invalid_response');
     }
     final field = always ? '' : _string(value, 'field');
@@ -2066,6 +2143,7 @@ ClinicalFormDefinition _clinicalForm(
     appointmentScope: appointmentScope,
     stockScope: stockScope,
     workspaceScope: workspaceScope,
+    invoiceActionScope: invoiceActionScope,
     purchase: purchase,
     subjectName: subjectName,
     sourceName:
@@ -2077,6 +2155,7 @@ ClinicalFormDefinition _clinicalForm(
         {
           ClinicalFormResource.registrationLink,
           ClinicalFormResource.workspace,
+          ClinicalFormResource.invoiceAction,
         }.contains(resource)
         ? _optionalString(data, 'title')
         : null,
@@ -2084,6 +2163,7 @@ ClinicalFormDefinition _clinicalForm(
         {
           ClinicalFormResource.registrationLink,
           ClinicalFormResource.workspace,
+          ClinicalFormResource.invoiceAction,
         }.contains(resource)
         ? _optionalString(data, 'help_text')
         : null,
@@ -2118,6 +2198,40 @@ Object? _clinicalConditionValue(Object? value) {
   return value;
 }
 
+void _validateInvoiceActionScope(ClinicalInvoiceActionScope scope) {
+  _validateId(scope.invoiceId);
+  if (!clinicalInvoiceActions.contains(scope.action)) {
+    throw const ClinicalFailure('invalid_request');
+  }
+  if (scope.paymentId != null) _validateId(scope.paymentId!);
+  if ({'payment_edit', 'payment_void'}.contains(scope.action) !=
+      (scope.paymentId != null)) {
+    throw const ClinicalFailure('invalid_request');
+  }
+}
+
+ClinicalInvoiceLineDefaults _invoiceLineDefaults(Object? value) {
+  final details = _object(value);
+  if (details.length != 2 ||
+      !details.containsKey('precio') ||
+      !details.containsKey('impuesto')) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  final price = _productDecimal(details['precio']);
+  ClinicalRelationOption? tax;
+  if (details['impuesto'] != null) {
+    final choice = _object(details['impuesto']);
+    if (choice.length != 2) throw const ClinicalFailure('invalid_response');
+    tax = ClinicalRelationOption(_id(choice), _string(choice, 'label'));
+  }
+  return ClinicalInvoiceLineDefaults(price, tax);
+}
+
+Map<String, String> _invoiceActionQuery(ClinicalInvoiceActionScope scope) {
+  _validateInvoiceActionScope(scope);
+  return {'payment_id': ?scope.paymentId};
+}
+
 String _formResourcePath(
   ClinicalFormResource resource, {
   String? id,
@@ -2129,8 +2243,16 @@ String _formResourcePath(
   ClinicalAppointmentActionScope? appointmentScope,
   ClinicalStockScope? stockScope,
   ClinicalWorkspaceScope? workspaceScope,
+  ClinicalInvoiceActionScope? invoiceActionScope,
 }) {
   if (id != null) _validateId(id);
+  if (resource == ClinicalFormResource.invoiceAction) {
+    if (invoiceActionScope == null || id != invoiceActionScope.invoiceId) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _validateInvoiceActionScope(invoiceActionScope);
+    return 'invoices/$id/actions/${invoiceActionScope.action}/';
+  }
   if (resource == ClinicalFormResource.workspace) {
     if (workspaceScope == null || workspaceScope.recordId != id) {
       throw const ClinicalFailure('invalid_request');

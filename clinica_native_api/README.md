@@ -365,10 +365,45 @@ Los `GET` no inicializan configuración, clientes, bodegas ni cuentas. El víncu
 paciente/cliente sólo se sincroniza al confirmar el `POST`, dentro de esa misma
 transacción. La configuración fiscal debe existir y ser coherente; no se repara.
 
-El adaptador no expone edición fiscal, anulación, eliminación ni modificaciones
-de pagos. El comprobante HTML y el envío Cloud API por WhatsApp no se presentan
-como funciones nativas terminadas. El PDF original admite visualización y
-compartición explícita mediante el puente privado ya existente.
+## Acciones nativas de facturas y envío explícito
+
+Las rutas cerradas `invoices/<id>/actions/<action>/` añaden formularios,
+opciones y guardado para editar, cambiar fecha, corregir número fiscal, anular,
+eliminar borrador/histórico y registrar/corregir/anular cobros. Reutilizan los
+formularios, parsers y bloques de guardado originales extraídos a helpers que
+también usan las vistas existentes. No cambia el HTML, los permisos, CAI,
+correlativos, inventario, contabilidad, auditoría ni reglas fiscales de la web.
+
+Cada acción valida de nuevo empresa, relaciones, configuración ya existente,
+licencia, sólo lectura y autorización original de ruta/acción. El permiso POS
+no es requisito general ni concede editar, eliminar o enviar. La fecha tiene
+su permiso separado. Las líneas de edición conservan sus IDs originales y las
+omisiones se traducen al borrado original del formset; no se aceptan IDs ajenos.
+La descripción manual oculta se conserva sin hacerla editable por el cliente.
+
+El ámbito exacto es `{invoice_id,action,payment_id}`; el pago sólo corresponde
+a su factura y empresa. Las escrituras transaccionales comparten revisión,
+hash de intención, bloqueo de sesión y comprobante. Un replay exacto reautoriza
+al actor sin volver a ejecutar una anulación/eliminación ya confirmada, y no
+depende del estado mutable que esa misma acción cambió. Una intención distinta
+o un permiso revocado se rechaza. El resultado siempre identifica la factura.
+Los recibos se sirven como PDF protegido sin reenviar HTML ni redirecciones.
+El antiguo ticket se presenta como comprobante PDF, no impresión automática.
+
+La acción `send` usa un protocolo separado del motor transaccional: muestra el
+destinatario, exige confirmación y reutiliza la generación PDF y transporte
+Cloud WhatsApp originales. Una transacción durable confirma primero una marca
+`unknown`, libera sus bloqueos y sólo entonces realiza la llamada externa.
+Se mantienen los permisos originales general/POS, incluidos roles sólo envío;
+no se añade un requisito de listado o impresión. Un `sent` no prueba entrega.
+
+Se conservan hasta 512 marcas técnicas por sesión, separadas del límite de 16
+formularios transaccionales. Las marcas `sent/unknown` no se expulsan ni rearman:
+un historial lleno falla cerrado. El replay nunca reenvía. No se garantiza
+exactly-once entre sesiones, dispositivos o la web; un resultado desconocido
+requiere revisión operativa, no un nuevo intento automático. No se guardan PDF,
+teléfono ni respuestas del proveedor en los comprobantes. Todas las pruebas de
+transporte son simuladas y no se han enviado mensajes reales.
 
 ## Revisión de activación
 

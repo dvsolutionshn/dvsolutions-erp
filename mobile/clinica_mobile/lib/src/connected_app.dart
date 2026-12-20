@@ -672,6 +672,11 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
         warning.resource == ClinicalFormResource.workspace) {
       return null;
     }
+    if (warning.resource == ClinicalFormResource.invoiceAction) {
+      return caps.allows('invoices_read')
+          ? () => _open(ClinicSection.invoices)
+          : null;
+    }
     if ({
       ClinicalFormResource.product,
       ClinicalFormResource.stockOperation,
@@ -1064,6 +1069,11 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           connected: true,
           onBack: () => _open(ClinicSection.home),
           activeActions: {
+            if (capabilities.allows('invoices_read') &&
+                const ['payment_create', 'payment_edit', 'payment_void'].any(
+                  (action) => capabilities.allows('invoice_action_$action'),
+                ))
+              'cobros': () => _open(ClinicSection.invoices),
             for (final entry in const {
               'proveedores': 'operations/suppliers',
               'compras': 'operations/purchases',

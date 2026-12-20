@@ -4,6 +4,7 @@ enum ClinicalFormResource {
   product('products', 'producto'),
   stockOperation('inventory', 'operación de inventario'),
   workspace('workspace', 'gestión autorizada'),
+  invoiceAction('invoices', 'acción de factura'),
   appointment('agenda', 'cita'),
   appointmentAction('agenda', 'acción de cita'),
   note('notes', 'nota clínica'),
@@ -18,6 +19,36 @@ enum ClinicalFormResource {
   const ClinicalFormResource(this.path, this.label);
   final String path;
   final String label;
+}
+
+const clinicalInvoiceActions = {
+  'edit',
+  'date',
+  'fiscal',
+  'void',
+  'delete_draft',
+  'delete_historical',
+  'payment_create',
+  'payment_edit',
+  'payment_void',
+  'send',
+};
+
+class ClinicalInvoiceActionScope {
+  const ClinicalInvoiceActionScope({
+    required this.invoiceId,
+    required this.action,
+    this.paymentId,
+  });
+  final String invoiceId, action;
+  final String? paymentId;
+  bool get deleting => {'delete_draft', 'delete_historical'}.contains(action);
+  bool get sending => action == 'send';
+  Map<String, Object?> toJson() => {
+    'invoice_id': int.parse(invoiceId),
+    'action': action,
+    'payment_id': paymentId == null ? null : int.parse(paymentId!),
+  };
 }
 
 class ClinicalWorkspaceScope {
@@ -67,6 +98,7 @@ class ClinicalSavedResult {
     this.warnings = const [],
     this.series,
     this.preconsultation,
+    this.invoiceDeliveryStatus,
   });
   final String id;
   final ClinicalRelationOption? selected;
@@ -74,8 +106,12 @@ class ClinicalSavedResult {
   final List<String> warnings;
   final ClinicalSeriesCreated? series;
   final ClinicalPreconsultationLink? preconsultation;
+  final String? invoiceDeliveryStatus;
   bool get requiresReview => outcome == 'saved_requires_review';
-  bool get requiresAcknowledgment => series != null || preconsultation != null;
+  bool get requiresAcknowledgment =>
+      series != null ||
+      preconsultation != null ||
+      invoiceDeliveryStatus != null;
 }
 
 class ClinicalSeriesCreated {
@@ -234,9 +270,16 @@ class ClinicalFormChoice {
 }
 
 class ClinicalRelationOption {
-  const ClinicalRelationOption(this.id, this.label);
+  const ClinicalRelationOption(this.id, this.label, {this.invoiceDefaults});
   final String id;
   final String label;
+  final ClinicalInvoiceLineDefaults? invoiceDefaults;
+}
+
+class ClinicalInvoiceLineDefaults {
+  const ClinicalInvoiceLineDefaults(this.price, this.tax);
+  final String price;
+  final ClinicalRelationOption? tax;
 }
 
 class ClinicalFormField {
@@ -294,6 +337,7 @@ class ClinicalFormDefinition {
     this.helpText,
     this.stockScope,
     this.workspaceScope,
+    this.invoiceActionScope,
     this.purchase,
     this.sourceName,
     this.subjectName,
@@ -317,6 +361,7 @@ class ClinicalFormDefinition {
   final String? title, helpText;
   final ClinicalStockScope? stockScope;
   final ClinicalWorkspaceScope? workspaceScope;
+  final ClinicalInvoiceActionScope? invoiceActionScope;
   final ClinicalPurchaseForm? purchase;
   final String? sourceName;
   final String? subjectName;

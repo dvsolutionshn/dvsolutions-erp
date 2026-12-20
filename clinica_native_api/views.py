@@ -8,6 +8,7 @@ from datetime import date
 from functools import wraps
 
 from django.conf import settings
+from django.db import transaction
 from django.core.exceptions import PermissionDenied, RequestDataTooBig, TooManyFieldsSent, TooManyFilesSent
 from django.db import DatabaseError
 from django.http import Http404, JsonResponse
@@ -50,6 +51,8 @@ native_agenda_extras = SimpleLazyObject(lambda: import_module("clinica_native_ap
 administration_documents = SimpleLazyObject(lambda: import_module("clinica_native_api.administration_documents"))
 native_photos = SimpleLazyObject(lambda: import_module("clinica_native_api.native_photos"))
 invoices = SimpleLazyObject(lambda: import_module("clinica_native_api.invoices"))
+invoice_actions = SimpleLazyObject(lambda: import_module("clinica_native_api.invoice_actions"))
+invoice_delivery = SimpleLazyObject(lambda: import_module("clinica_native_api.invoice_delivery"))
 _PHOTO_FEATURES = {"product_photos", "patient_photos", "appointment_photos"}
 
 
@@ -506,7 +509,51 @@ def _workspace_modules():
 
 def _workspace_permissions(request):
     return {**{key: value for module in _workspace_modules()
-            for key, value in module.permissions(request).items()}, **native_photos.permissions(request)}
+            for key, value in module.permissions(request).items()}, **native_photos.permissions(request),
+            **invoice_actions.permissions(request), **invoice_delivery.permissions(request)}
+
+
+def _invoice_action_context(request, invoice_id, action, *, options=False):
+    from .invoice_action_contract import scope
+    _workspace_query(request, {"payment_id"} | ({"field", "q", "page", "page_size"} if options else set()))
+    return scope(invoice_id, action, _optional_inventory_id(request, "payment_id"))
+
+
+@endpoint("GET", writing=True)
+def invoice_action_form(request, invoice_id, action):
+    context = _invoice_action_context(request, invoice_id, action)
+    result = (invoice_delivery.prepare(request, invoice_id) if action == "send" else
+        invoice_actions.prepare(request, invoice_id, action, payment_id=context["payment_id"]))
+    return {"company": _company(request.empresa_erp), "data": result}
+
+
+@endpoint("GET", writing=True)
+def invoice_action_options(request, invoice_id, action):
+    context = _invoice_action_context(request, invoice_id, action, options=True)
+    if action == "send":
+        raise ValueError("Delivery does not accept relation lookups")
+    result = invoice_actions.options(request, invoice_id, action, request.GET.get("field", ""),
+        payment_id=context["payment_id"], q=_query(request),
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@transaction.non_atomic_requests
+@endpoint("POST", writing=True)
+def invoice_action_save(request, invoice_id, action):
+    context = _invoice_action_context(request, invoice_id, action)
+    payload = _write_payload(request)
+    # External delivery commits its one-time claim BEFORE transport, outside
+    # transactional domain mutations and ATOMIC_REQUESTS.
+    result = (invoice_delivery.submit(request, invoice_id, payload) if action == "send" else
+        invoice_actions.submit(request, invoice_id, action, payload, payment_id=context["payment_id"]))
+    return {"company": _company(request.empresa_erp), "data": result}
+
+
+@endpoint(("GET", "HEAD"), binary=True)
+def invoice_payment_receipt(request, invoice_id, payment_id):
+    _workspace_query(request, set())
+    return _protected_document_response(request, invoice_actions.receipt(request, invoice_id, payment_id))
 
 
 def _workspace_query(request, allowed):
@@ -635,6 +682,10 @@ def workspace_document(request, family, feature, record_id):
         response = module.document(request, feature, record_id, patient_id=patient_id, kind=kind)
     else:
         response = module.document(request, feature, record_id, patient_id=patient_id)
+    return _protected_document_response(request, response)
+
+
+def _protected_document_response(request, response):
     # Original views may deny/redirect; never transport HTML or a web login as PDF.
     if (not isinstance(response, HttpResponseBase) or response.status_code != 200
             or response.get("Content-Type", "").split(";", 1)[0].lower() != "application/pdf"):

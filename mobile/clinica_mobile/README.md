@@ -23,9 +23,11 @@ ni una versión apta para uso con pacientes.**
 - Se conserva la paleta y el orden de accesos de la PWA como referencia. No se ha
   certificado paridad visual exacta: faltan pantallas, variantes, tipografía,
   logos y revisión comparativa con la doctora.
-- Los demás módulos muestran su estado pendiente. Productos/inventario se detalla
-  abajo; la app no emite facturas. La compartición documental de este
-  bloque es una acción explícita del sistema operativo, no un envío automático.
+- Operación y Configuración conectan sus adaptadores autorizados. Facturación
+  rápida, consulta y acciones de factura se detallan abajo. Los flujos parciales
+  siguen inventariados en `docs/native_status.json`; no se declaran terminados
+  todos los módulos del ERP. Compartir documentos y enviar por WhatsApp son
+  acciones explícitas diferentes, nunca envíos automáticos.
 - El modo offline usa exclusivamente datos ficticios. El modo conectado nunca
   los usa como sustituto de una respuesta real o de un error del servidor.
 - El acceso real exige dos flags de build y la activación revisada de la API.
@@ -360,12 +362,31 @@ desde la app. Revisión y comprobante transaccional impiden reenvíos automátic
 un resultado desconocido queda bloqueado para revisión.
 
 `Ver Facturas` muestra número resumido, cliente, monto, fecha y estado, búsqueda
-por cliente, detalle y PDF original con sus permisos independientes. La
-compartición es una acción explícita del sistema operativo, no un envío Cloud
-API por WhatsApp. El comprobante HTML de impresión, edición/corrección fiscal,
-anulación, eliminación y operaciones de pagos aún no tienen adaptador nativo.
-Siguen disponibles donde ya existían en la app anterior; no se declara paridad
-completa de facturación ni de toda la aplicación.
+por cliente, detalle y PDF original con sus permisos independientes. El menú
+«Más acciones» conecta edición, cambio de fecha, corrección fiscal histórica,
+anulación y eliminación exclusivamente cuando las reglas originales lo permiten.
+Se conservan productos, cantidades, precios, descuentos, impuestos y notas;
+eliminar exige motivo y escribir `ELIMINAR`. No cambia ninguna regla fiscal.
+
+Los cobros de la factura permiten registrar, corregir y anular mediante los
+formularios y guardados originales, además de abrir el recibo PDF protegido.
+«Cobros» en Más funciones sólo abre las facturas cuando ya existe permiso de
+consulta y alguna acción de cobro. El comprobante de impresión se adapta como
+PDF original; no promete impresión automática ni reproduce la envoltura HTML.
+
+«Enviar por WhatsApp» es distinto de «Compartir PDF»: reutiliza la Cloud API
+original y pide confirmar el destinatario antes de enviar. También está en el
+resultado de Facturación rápida para usuarios que pueden enviar pero no listar
+o imprimir. La autorización se comprueba de nuevo en el servidor; el botón no
+concede consulta, impresión ni envío. No se muestran credenciales.
+
+Un envío `sent` significa aceptación por el proveedor, no entrega al paciente.
+Si el resultado queda desconocido, no se reenvía ni se habilita otro intento
+automáticamente: se debe verificar manualmente antes de continuar. El servidor
+confirma una marca técnica antes de llamar al proveedor y nunca la rearma en
+esa sesión. El límite separado de 512 marcas por sesión no es un permiso ni
+una garantía entre sesiones, dispositivos o la web; al llenarse falla cerrado.
+Las pruebas sólo utilizan transporte simulado, sin enviar mensajes reales.
 
 Los flags siguen apagados. Publicar este código no reemplaza la app instalada,
 no despliega producción ni compila/firma iOS o certifica un teléfono físico.

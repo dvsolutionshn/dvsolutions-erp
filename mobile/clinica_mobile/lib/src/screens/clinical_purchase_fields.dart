@@ -122,9 +122,11 @@ class _PurchaseFieldsState extends State<ClinicalPurchaseFields> {
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Las líneas y la cabecera se conservan mientras abrís un alta auxiliar. No se guarda ni se aplica este documento automáticamente.',
-            style: TextStyle(color: ClinicColors.muted, height: 1.5),
+          Text(
+            state.invoiceActionScope == null
+                ? 'Las líneas y la cabecera se conservan mientras abrís un alta auxiliar. No se guarda ni se aplica este documento automáticamente.'
+                : 'Revisá los productos, servicios, descuentos y notas. El total y las validaciones fiscales se confirman al guardar.',
+            style: const TextStyle(color: ClinicColors.muted, height: 1.5),
           ),
           if (form.canCreateSupplier &&
               state.session.bootstrap!.capabilities.allows(
@@ -146,7 +148,9 @@ class _PurchaseFieldsState extends State<ClinicalPurchaseFields> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       for (final field in form.lineFields)
-                        if (row.values[field.name] != null)
+                        if (row.values[field.name] != null &&
+                            !(state.invoiceActionScope != null &&
+                                field.name == 'id'))
                           Text(
                             '${field.label}: ${row.values[field.name] is ClinicalRelationOption ? (row.values[field.name] as ClinicalRelationOption).label : row.values[field.name]}',
                           ),
@@ -192,7 +196,11 @@ class _PurchaseFieldsState extends State<ClinicalPurchaseFields> {
                 ? null
                 : () => _line(),
             icon: const Icon(Icons.add),
-            label: const Text('Agregar producto'),
+            label: Text(
+              state.invoiceActionScope == null
+                  ? 'Agregar producto'
+                  : 'Agregar producto o servicio',
+            ),
           ),
           Text(
             '${lines.length} de ${form.maxLines} líneas',
@@ -228,7 +236,12 @@ class _PurchaseLineEditorState extends State<_PurchaseLineEditor> {
   void initState() {
     super.initState();
     for (final field in state.definition!.purchase!.lineFields) {
-      if (field.readOnly || field.type == 'unsupported') continue;
+      if (field.readOnly || field.type == 'unsupported') {
+        if (widget.existing?.values.containsKey(field.name) == true) {
+          _values[field.name] = widget.existing!.values[field.name];
+        }
+        continue;
+      }
       _values[field.name] = widget.existing?.values[field.name] ?? field.value;
       if (!{
         'relation',
@@ -275,15 +288,34 @@ class _PurchaseLineEditorState extends State<_PurchaseLineEditor> {
         useSafeArea: true,
         builder: (_) => ClinicalRelationPicker(
           session: state.session,
-          resource: ClinicalFormResource.workspace,
+          resource: state.resource,
           lookupField: field.lookupField ?? field.name,
           resourceId: state.id,
           label: field.label,
           workspaceScope: state.workspaceScope,
+          invoiceActionScope: state.invoiceActionScope,
         ),
       );
       if (value != null && mounted && state.editable) {
-        setState(() => _values[field.name] = value);
+        final old = _values[field.name];
+        final changed =
+            (old is ClinicalRelationOption ? old.id : '$old') != value.id;
+        setState(() {
+          _values[field.name] = value;
+          final defaults = value.invoiceDefaults;
+          if (state.invoiceActionScope?.action == 'edit' &&
+              field.name == 'producto' &&
+              changed &&
+              defaults != null) {
+            _values['precio_unitario'] = defaults.price;
+            _text['precio_unitario']?.text = defaults.price;
+            _values['impuesto'] = defaults.tax;
+            if ('${_values['cantidad'] ?? ''}'.trim().isEmpty) {
+              _values['cantidad'] = '1.00';
+              _text['cantidad']?.text = '1.00';
+            }
+          }
+        });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -402,6 +434,10 @@ class _PurchaseLineEditorState extends State<_PurchaseLineEditor> {
   }
 
   Widget _field(ClinicalFormField field) {
+    // Original formset identity is retained in RAM, never shown as an input.
+    if (state.invoiceActionScope != null && field.name == 'id') {
+      return const SizedBox.shrink();
+    }
     final enabled = state.editable && !_busy && !field.readOnly;
     final decoration = InputDecoration(
       labelText: '${field.label}${field.required ? ' *' : ''}',

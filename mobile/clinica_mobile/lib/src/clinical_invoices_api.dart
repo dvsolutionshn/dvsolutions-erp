@@ -58,6 +58,67 @@ void _invoiceFeature(String feature) {
   }
 }
 
+List<ClinicalInvoiceAction> _invoiceActions(
+  dynamic raw, {
+  required bool payment,
+}) {
+  if (raw is! List || raw.length > 8) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  const invoiceActions = {
+        'edit',
+        'date',
+        'fiscal',
+        'void',
+        'delete_draft',
+        'delete_historical',
+        'payment_create',
+        'send',
+      },
+      paymentActions = {'payment_edit', 'payment_void'};
+  final seen = <String>{};
+  final actions = raw
+      .map((value) {
+        final row = _object(value),
+            action = _string(row, 'action'),
+            label = _string(row, 'label');
+        if (row.length != 2 ||
+            label.length > 120 ||
+            !(payment ? paymentActions : invoiceActions).contains(action) ||
+            !seen.add(action)) {
+          throw const ClinicalFailure('invalid_response');
+        }
+        return ClinicalInvoiceAction(action, label);
+      })
+      .toList(growable: false);
+  if (seen.containsAll({'delete_draft', 'delete_historical'})) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return List.unmodifiable(actions);
+}
+
+ClinicalInvoicePayment _invoicePayment(dynamic raw) {
+  final row = _object(raw);
+  return ClinicalInvoicePayment(
+    id: _id(row),
+    sections: _clinicalReadSections(row['sections']),
+    actions: _invoiceActions(row['actions'], payment: true),
+    canDocument: _boolean(row, 'can_document'),
+  );
+}
+
+ClinicalInvoiceDelivery? _invoiceDelivery(dynamic raw) {
+  if (raw == null) return null;
+  final row = _object(raw),
+      status = _string(row, 'status'),
+      label = _string(row, 'label');
+  if (!{'ready', 'unavailable', 'sent', 'failed', 'unknown'}.contains(status) ||
+      label.length > 500) {
+    throw const ClinicalFailure('invalid_response');
+  }
+  return ClinicalInvoiceDelivery(status, label);
+}
+
 extension ClinicalInvoicesApi on ClinicalApiClient {
   Future<ClinicalInvoiceForm> invoiceForm() async {
     final active = _active();
@@ -347,12 +408,27 @@ extension ClinicalInvoicesApi on ClinicalApiClient {
       expectedCompany: active.company.slug,
     );
     final data = _object(json['data']), raw = _object(data['invoice']);
+    final actions = _invoiceActions(data['actions'] ?? [], payment: false),
+        paymentRows = data['payments'] ?? [],
+        canUsePayments = data.containsKey('can_use_payments')
+            ? _boolean(data, 'can_use_payments')
+            : false;
     if (_id(data) != id ||
-        (data.containsKey('actions') &&
-            (data['actions'] is! List ||
-                (data['actions'] as List).isNotEmpty)) ||
         (_boolean(data, 'can_share') && !_boolean(data, 'can_document')) ||
-        data['can_edit'] != false) {
+        _boolean(data, 'can_edit') != actions.any((a) => a.action == 'edit') ||
+        paymentRows is! List ||
+        paymentRows.length > 500) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    final payments = paymentRows.map(_invoicePayment).toList(growable: false),
+        delivery = _invoiceDelivery(data['delivery']);
+    if (payments.map((p) => p.id).toSet().length != payments.length ||
+        (!canUsePayments &&
+            (payments.isNotEmpty ||
+                actions.any((a) => a.action == 'payment_create'))) ||
+        (delivery != null &&
+            delivery.status != 'ready' &&
+            actions.any((a) => a.action == 'send'))) {
       throw const ClinicalFailure('invalid_response');
     }
     return ClinicalInvoiceDetail(
@@ -364,6 +440,10 @@ extension ClinicalInvoicesApi on ClinicalApiClient {
       ),
       _clinicalReadSections(data['sections']),
       canTicket: _boolean(raw, 'can_ticket'),
+      actions: actions,
+      payments: List.unmodifiable(payments),
+      canUsePayments: canUsePayments,
+      delivery: delivery,
     );
   }
 
@@ -379,6 +459,19 @@ extension ClinicalInvoicesApi on ClinicalApiClient {
       'workspace/operations/invoices/$id/document/',
       query: {'kind': kind},
       name: 'factura-$id.pdf',
+      allowedTypes: const {'application/pdf'},
+    );
+  }
+
+  Future<ClinicalDownloadedFile> invoicePaymentReceipt(
+    String invoiceId,
+    String paymentId,
+  ) {
+    _validateId(invoiceId);
+    _validateId(paymentId);
+    return _protectedFile(
+      'invoices/$invoiceId/payments/$paymentId/receipt/',
+      name: 'recibo-$paymentId.pdf',
       allowedTypes: const {'application/pdf'},
     );
   }

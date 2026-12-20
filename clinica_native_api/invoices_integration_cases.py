@@ -208,19 +208,16 @@ class ApprovedNativeInvoicesIntegrationTests(TestCase):
             self.assertEqual(self.snapshot(), before_replay)
             vector.update(invoice_created=created, invoices=self.read(token, self.PREFIX),
                 invoice_detail=self.read(token, self.PREFIX + f"{row.pk}/"))
-            self.assertFalse(vector["invoice_detail"]["data"]["can_edit"])
-            self.assertFalse(vector["invoice_detail"]["data"]["invoice"]["can_ticket"])
-            self.assertEqual(vector["invoice_detail"]["data"].get("actions", []), [])
+            self.assertTrue(vector["invoice_detail"]["data"]["can_edit"])
+            self.assertTrue(vector["invoice_detail"]["data"]["invoice"]["can_ticket"])
+            self.assertIn("edit", {action["action"] for action in vector["invoice_detail"]["data"]["actions"]})
             with patch.object(original, "HTML") as html, patch.object(original, "_obtener_logo_url", return_value=""):
                 html.return_value.write_pdf.return_value = b"%PDF synthetic original invoice"
                 for kind in ("pdf", "ticket"):
                     response = self.no_domain_writes(lambda: self.get_data(token,
                         self.PREFIX + f"{row.pk}/document/?kind={kind}"))
-                    self.assertEqual(response.status_code, 200 if kind == "pdf" else 503, response.content)
-                    if kind == "pdf":
-                        self.assertEqual(response.content, b"%PDF synthetic original invoice")
-                    else:
-                        self.assertEqual(response.json()["code"], "document_unavailable")
+                    self.assertEqual(response.status_code, 200, response.content)
+                    self.assertEqual(response.content, b"%PDF synthetic original invoice")
                     self.assertIn("no-store", response["Cache-Control"])
             corpus[slug] = self.sanitized(vector)
         if os.environ.get("CLINICA_NATIVE_EXPORT_INVOICES_WIRE") == "1":
