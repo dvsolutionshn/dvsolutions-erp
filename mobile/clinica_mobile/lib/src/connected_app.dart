@@ -12,6 +12,7 @@ import 'screens/clinical_login_screen.dart';
 import 'screens/clinical_form_screen.dart';
 import 'screens/clinical_record_screen.dart';
 import 'screens/clinical_documents_screen.dart';
+import 'screens/clinical_delivery_composer_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/patients_screen.dart';
 import 'screens/functions_screen.dart';
@@ -712,6 +713,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
         caps = _session.bootstrap!.capabilities;
     if (warning == null ||
         warning.companySlug != _session.bootstrap!.company.slug ||
+        warning.resource == ClinicalFormResource.clinicalDelivery ||
         warning.resource == ClinicalFormResource.registrationLink ||
         warning.resource == ClinicalFormResource.workspace) {
       return null;
@@ -1224,6 +1226,16 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                 (capabilities.recipesRead || capabilities.recipeCreate))
               'recetas': () =>
                   unawaited(_chooseDocuments(ClinicalDocumentsSection.recipes)),
+            if (!(capabilities.patientsList &&
+                    (capabilities.recipesRead || capabilities.recipeCreate)) &&
+                capabilities.allows('clinical_delivery_recipe'))
+              'recetas': () => unawaited(
+                showClinicalDeliveryComposer(
+                  context,
+                  session: _session,
+                  kind: 'recipe',
+                ),
+              ),
             if (capabilities.patientsList &&
                 (capabilities.documentsRead || capabilities.documentCreate))
               'anexos': () => unawaited(
@@ -1236,6 +1248,15 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                   session: _session,
                   patientId: '',
                   section: ClinicalDocumentsSection.manuals,
+                ),
+              ),
+            if (!capabilities.manualsRead &&
+                capabilities.allows('clinical_delivery_manuals'))
+              'manuales': () => unawaited(
+                showClinicalDeliveryComposer(
+                  context,
+                  session: _session,
+                  kind: 'manuals',
                 ),
               ),
             if (capabilities.patientsList && capabilities.clinicalRecordRead)

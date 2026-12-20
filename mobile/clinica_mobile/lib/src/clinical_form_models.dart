@@ -19,6 +19,7 @@ enum ClinicalFormResource {
   controlSession('controls', 'sesión de control'),
   linkedControlSession('controls', 'sesión de la cita'),
   linkedControlCreate('agenda', 'primer control de la cita'),
+  clinicalDelivery('delivery', 'envío clínico'),
   controlCapacity('controls', 'cupo de control');
 
   const ClinicalFormResource(this.path, this.label);

@@ -374,17 +374,31 @@ def enviar_correo(request, empresa_slug, gasto_id):
         messages.error(request, "Indique un correo válido o agréguelo en la ficha del paciente.")
         return _volver(request, empresa, gasto)
     try:
-        mensaje = EmailMultiAlternatives(subject=f"Gastos Adicionales {gasto.numero} - {empresa.nombre}", body=f"Hola {gasto.paciente.nombre},\n\nAdjuntamos su documento de Gastos Adicionales {gasto.numero}.\n\n{empresa.nombre}", from_email=settings.DEFAULT_FROM_EMAIL, to=[destino])
-        mensaje.attach(f"{gasto.numero}.pdf", generar_pdf_bytes(empresa, gasto), "application/pdf")
-        enviado = mensaje.send(fail_silently=False)
-        if not enviado:
-            raise RuntimeError("El proveedor de correo no confirmó el envío.")
+        _enviar_gasto_adicional_correo(empresa, gasto, destino)
     except Exception:
         logger.exception("No se pudo enviar GA %s por correo", gasto.pk)
         messages.error(request, "No se pudo enviar el documento. Revise la configuración de correo.")
     else:
         messages.success(request, f"Documento enviado por correo a {destino}.")
     return _volver(request, empresa, gasto)
+
+
+def _enviar_gasto_adicional_correo(empresa, gasto, destino):
+    """Original PDF and mail transport; callers own current authorization."""
+    mensaje = EmailMultiAlternatives(subject=f"Gastos Adicionales {gasto.numero} - {empresa.nombre}", body=f"Hola {gasto.paciente.nombre},\n\nAdjuntamos su documento de Gastos Adicionales {gasto.numero}.\n\n{empresa.nombre}", from_email=settings.DEFAULT_FROM_EMAIL, to=[destino])
+    mensaje.attach(f"{gasto.numero}.pdf", generar_pdf_bytes(empresa, gasto), "application/pdf")
+    enviado = mensaje.send(fail_silently=False)
+    if not enviado:
+        raise RuntimeError("El proveedor de correo no confirmó el envío.")
+
+
+def _enviar_gasto_adicional_whatsapp(empresa, gasto, config, telefono):
+    """Original PDF, temporary file and Cloud API; no logging or retries."""
+    with tempfile.TemporaryDirectory(prefix="gasto_adicional_") as directorio:
+        ruta = Path(directorio) / f"{gasto.numero}.pdf"
+        ruta.write_bytes(generar_pdf_bytes(empresa, gasto))
+        media_id = subir_documento_whatsapp(config, ruta, "application/pdf")
+        enviar_documento_whatsapp(config, telefono, media_id, ruta.name, caption=f"{empresa.nombre} le comparte sus Gastos Adicionales {gasto.numero}.")
 
 
 @login_required
@@ -398,11 +412,7 @@ def enviar_whatsapp(request, empresa_slug, gasto_id):
         messages.error(request, "Configure WhatsApp en CRM e indique el teléfono del paciente para enviar el documento.")
         return _volver(request, empresa, gasto)
     try:
-        with tempfile.TemporaryDirectory(prefix="gasto_adicional_") as directorio:
-            ruta = Path(directorio) / f"{gasto.numero}.pdf"
-            ruta.write_bytes(generar_pdf_bytes(empresa, gasto))
-            media_id = subir_documento_whatsapp(config, ruta, "application/pdf")
-            enviar_documento_whatsapp(config, telefono, media_id, ruta.name, caption=f"{empresa.nombre} le comparte sus Gastos Adicionales {gasto.numero}.")
+        _enviar_gasto_adicional_whatsapp(empresa, gasto, config, telefono)
     except Exception:
         logger.exception("No se pudo enviar GA %s por WhatsApp", gasto.pk)
         messages.error(request, "No se pudo enviar por WhatsApp. Revise la configuración e intente nuevamente.")

@@ -13,6 +13,7 @@ import '../widgets.dart';
 import 'clinical_form_extras.dart';
 import 'clinical_purchase_fields.dart';
 import 'clinical_appointment_fields.dart';
+import 'clinical_delivery_composer_screen.dart';
 
 const _readOnlyFormFailures = {
   'note_locked',
@@ -133,6 +134,8 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   final _retiredText = <TextEditingController>[];
   ClinicalFormDefinition? _rendered;
   String? _completedDelivery;
+  String? _preconsultationDelivery;
+  bool _preconsultationSending = false;
   bool _allowClose = false,
       _closing = false,
       _savedHandled = false,
@@ -181,6 +184,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   void _changed() {
     if (!_state.current) {
       _completedDelivery = null;
+      _preconsultationDelivery = null;
     } else if (_state.workspaceResult?.invoiceDeliveryStatus != null) {
       _completedDelivery = _state.workspaceResult!.invoiceDeliveryStatus;
     }
@@ -1139,6 +1143,51 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
               ),
               if (link.tokenAvailable) ...[
                 const SizedBox(height: 12),
+                if (widget.session.bootstrap!.capabilities.allows(
+                  'clinical_delivery_preconsultation',
+                )) ...[
+                  OutlinedButton.icon(
+                    key: const Key('workspace-preconsultation-send'),
+                    onPressed:
+                        _preconsultationSending ||
+                            _preconsultationDelivery != null ||
+                            !_state.canCopyPreconsultation
+                        ? null
+                        : () async {
+                            final patientId = widget.workspaceScope?.patientId;
+                            if (patientId == null ||
+                                !_state.canCopyPreconsultation) {
+                              return;
+                            }
+                            setState(() => _preconsultationSending = true);
+                            final receipt = await showClinicalDeliveryComposer(
+                              context,
+                              session: widget.session,
+                              kind: 'preconsultation',
+                              patientId: patientId,
+                              recordId: link.id,
+                              preconsultationUrl: link.url,
+                            );
+                            if (!mounted || !_state.current) return;
+                            setState(() {
+                              _preconsultationSending = false;
+                              _preconsultationDelivery =
+                                  receipt?.status ??
+                                  (widget.session.saveWarning?.resource ==
+                                          ClinicalFormResource.clinicalDelivery
+                                      ? 'unknown'
+                                      : null);
+                            });
+                          },
+                    icon: const Icon(Icons.send_outlined),
+                    label: Text(switch (_preconsultationDelivery) {
+                      'sent' => 'Envío aceptado · no confirma entrega',
+                      'unknown' => 'Envío sin confirmar · no repetir',
+                      _ => 'Enviar directo por WhatsApp',
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 FilledButton.icon(
                   key: const Key('workspace-preconsultation-copy'),
                   onPressed: _state.canCopyPreconsultation

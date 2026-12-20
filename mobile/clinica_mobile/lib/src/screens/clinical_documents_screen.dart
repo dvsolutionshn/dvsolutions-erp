@@ -12,6 +12,8 @@ import '../clinical_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'clinical_form_screen.dart';
+import 'clinical_delivery_composer_screen.dart';
+import 'clinical_delivery_history.dart';
 import 'clinical_record_screen.dart';
 import 'patients_screen.dart';
 import '../models.dart';
@@ -156,6 +158,13 @@ class _ClinicalDocumentsScreenState extends State<ClinicalDocumentsScreen> {
         : !_manuals && caps?.documentCreate == true;
   }
 
+  bool get _canSend =>
+      widget.session.bootstrap?.capabilities.allows(
+            'clinical_delivery_${_recipes ? 'recipe' : 'manuals'}',
+          ) ==
+          true &&
+      (_recipes || _manuals);
+
   @override
   void initState() {
     super.initState();
@@ -278,6 +287,15 @@ class _ClinicalDocumentsScreenState extends State<ClinicalDocumentsScreen> {
       _page = 1;
       await _read.load();
     }
+    if (result != null && mounted && _read.current && _recipes && _canSend) {
+      await showClinicalSavedDeliveryActions(
+        context,
+        session: widget.session,
+        kind: 'recipe',
+        recordId: result,
+        patientId: widget.patientId,
+      );
+    }
   }
 
   Future<void> _detail(ClinicalDocumentSummary item) =>
@@ -352,6 +370,33 @@ class _ClinicalDocumentsScreenState extends State<ClinicalDocumentsScreen> {
           ),
           if (widget.session.saveWarning != null)
             ClinicalSaveWarningBanner(session: widget.session),
+          if (_canSend)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: OutlinedButton.icon(
+                key: const Key('open-clinical-document-delivery'),
+                onPressed: _editorOpen
+                    ? null
+                    : () => showClinicalDeliveryComposer(
+                        context,
+                        session: widget.session,
+                        kind: _recipes ? 'recipe' : 'manuals',
+                        patientId: widget.patientId.isEmpty
+                            ? null
+                            : widget.patientId,
+                      ),
+                icon: const Icon(Icons.send_outlined),
+                label: Text(_recipes ? 'Enviar receta' : 'Compartir manuales'),
+              ),
+            ),
+          if (_manuals &&
+              widget.session.bootstrap!.capabilities.allows(
+                'clinical_delivery_manuals_history',
+              ))
+            ClinicalDeliveryHistoryPanel(
+              session: widget.session,
+              patientId: widget.patientId.isEmpty ? null : widget.patientId,
+            ),
           if (_canCreate)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -637,6 +682,27 @@ class _ClinicalDocumentDetailState extends State<_ClinicalDocumentDetailSheet> {
                 _fileButtons(
                   canView: value.summary.canViewFile,
                   canShare: value.summary.canShareFile,
+                ),
+              if (widget.section == ClinicalDocumentsSection.recipes &&
+                  widget.session.bootstrap!.capabilities.allows(
+                    'clinical_delivery_recipe',
+                  ))
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: OutlinedButton.icon(
+                    key: const Key('recipe-delivery-options'),
+                    onPressed: _fileBusy
+                        ? null
+                        : () => showClinicalDeliveryComposer(
+                            context,
+                            session: widget.session,
+                            kind: 'recipe',
+                            patientId: widget.patientId,
+                            recordId: widget.id,
+                          ),
+                    icon: const Icon(Icons.send_outlined),
+                    label: const Text('Enviar receta'),
+                  ),
                 ),
               for (final file in value.summary.files)
                 ClinicCard(

@@ -7,12 +7,14 @@ import '../clinical_files.dart';
 import '../clinical_document_models.dart';
 import '../clinical_form_models.dart';
 import '../clinical_workspace_models.dart';
+import '../clinical_delivery_models.dart';
 import '../clinical_record_state.dart';
 import '../clinical_state.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'clinical_form_screen.dart';
+import 'clinical_delivery_composer_screen.dart';
 import 'clinical_record_screen.dart';
 import 'patients_screen.dart';
 
@@ -225,6 +227,20 @@ class _WorkspaceScreenState extends State<ClinicalWorkspaceScreen> {
           generation,
           widget.onSaved,
         );
+        if (mounted &&
+            _read.current &&
+            widget.module.family == 'clinical' &&
+            widget.module.feature == 'expenses' &&
+            widget.session.bootstrap!.capabilities.allows(
+              clinicalDeliveryCapability('expense'),
+            )) {
+          await showClinicalSavedDeliveryActions(
+            context,
+            session: widget.session,
+            kind: 'expense',
+            recordId: saved,
+          );
+        }
       }
       if (mounted && _read.current && widget.module.canRead) await _read.load();
     } finally {
@@ -662,6 +678,26 @@ class _WorkspaceDetailState extends State<_WorkspaceDetail> {
                     onPressed: _busy ? null : () => _file(false),
                     icon: const Icon(Icons.picture_as_pdf_outlined),
                     label: const Text('Ver PDF original'),
+                  ),
+                ),
+              if (widget.module.family == 'clinical' &&
+                  widget.module.feature == 'expenses' &&
+                  widget.session.bootstrap!.capabilities.allows(
+                    clinicalDeliveryCapability('expense'),
+                  ))
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: OutlinedButton.icon(
+                    key: const Key('expense-delivery-options'),
+                    onPressed: _busy
+                        ? null
+                        : () => showClinicalExpenseDelivery(
+                            context,
+                            session: widget.session,
+                            recordId: widget.id,
+                          ),
+                    icon: const Icon(Icons.send_outlined),
+                    label: const Text('Enviar gasto adicional'),
                   ),
                 ),
               if (value.canDocument && value.canShare)

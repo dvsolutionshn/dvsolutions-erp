@@ -447,6 +447,37 @@ requiere revisión operativa, no un nuevo intento automático. No se guardan PDF
 teléfono ni respuestas del proveedor en los comprobantes. Todas las pruebas de
 transporte son simuladas y no se han enviado mensajes reales.
 
+## Envíos clínicos nativos: recetas, manuales, preconsultas y gastos
+
+El protocolo separado `delivery/` adapta únicamente los envíos originales de
+las cuatro clínicas. Recetas y manuales permiten correo y WhatsApp Cloud; manuales
+también conserva preparar un mensaje con enlaces firmados para copiar expresamente.
+Preparar no se presenta como enviar. Las recetas incluyen sus manuales vinculados.
+No se cambian plantillas, permisos, reglas de facturación ni interfaces web.
+Los helpers compartidos conservan sus defaults originales; la comprobación de
+aceptación de correo y el error genérico del historial son específicos del cliente
+nativo. El historial de manuales requiere su permiso original independiente.
+
+Cada envío muestra paciente, canal, documentos y destinatario autorizado, con
+confirmación explícita. Un permiso de enviar no concede un directorio ni acceso
+a datos de contacto restringidos. Gastos conserva la edición original del correo
+o teléfono destinatario; exige una vista previa nueva antes de confirmar y
+rechaza un destinatario modificado después. Una preconsulta sólo envía el enlace
+existente recién generado, en RAM: no regenera ni revoca invitaciones, no recupera
+su token desde el historial ni incrementa intentos de llenar el formulario.
+
+Antes del transporte se confirma una marca técnica durable `unknown` y se
+liberan los bloqueos; autorización, datos y destino se comprueban nuevamente.
+No hay reintentos automáticos ni rearme después de `sent/partial/unknown/prepared`.
+Los recibos guardan sólo IDs, HMAC, estados y tiempos, no nombres, destinatarios,
+PDFs, enlaces ni respuestas del proveedor. El texto preparado sólo se devuelve
+una vez en RAM; consulta de estado y replay no lo reconstruyen. La protección es
+acotada a 512 marcas por sesión, no una garantía permanente entre dispositivos,
+sesiones o envíos web. Aceptación del proveedor no demuestra entrega o lectura.
+
+Compartir PDF por el sistema operativo y copiar enlaces siguen siendo acciones
+separadas. No se enviaron mensajes reales ni se activó o desplegó producción.
+
 ## Revisión de activación
 
 Este commit no despliega el servicio. Deben revisarse el release realmente activo,

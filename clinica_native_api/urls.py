@@ -5,6 +5,14 @@ from . import views
 
 app_name = "clinica_native_api"
 urlpatterns = [
+    path("delivery/manuals/history/", views.clinical_delivery_history, name="clinical_delivery_history"),
+    path("delivery/expense/records/<int:record_id>/context/", views.clinical_delivery_expense_context, name="clinical_delivery_expense_context"),
+    path("delivery/<slug:kind>/options/", views.clinical_delivery_options, name="clinical_delivery_options"),
+    path("delivery/<slug:kind>/channels/", views.clinical_delivery_channels, name="clinical_delivery_channels"),
+    path("delivery/<slug:kind>/<slug:channel>/form/", views.clinical_delivery_form, name="clinical_delivery_form"),
+    path("delivery/<slug:kind>/<slug:channel>/preview/", views.clinical_delivery_preview, name="clinical_delivery_preview"),
+    path("delivery/<slug:kind>/<slug:channel>/status/", views.clinical_delivery_status, name="clinical_delivery_status"),
+    path("delivery/<slug:kind>/<slug:channel>/", views.clinical_delivery_send, name="clinical_delivery_send"),
     path("agenda/auxiliaries/<slug:kind>/form/", views.appointment_auxiliary_form, name="appointment_auxiliary_form"),
     path("agenda/auxiliaries/<slug:kind>/", views.appointment_auxiliary_save, name="appointment_auxiliary_save"),
     path("agenda/progress/", views.appointment_progress, name="appointment_progress"),

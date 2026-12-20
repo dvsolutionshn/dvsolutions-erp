@@ -54,6 +54,7 @@ native_photos = SimpleLazyObject(lambda: import_module("clinica_native_api.nativ
 invoices = SimpleLazyObject(lambda: import_module("clinica_native_api.invoices"))
 invoice_actions = SimpleLazyObject(lambda: import_module("clinica_native_api.invoice_actions"))
 invoice_delivery = SimpleLazyObject(lambda: import_module("clinica_native_api.invoice_delivery"))
+clinical_delivery = SimpleLazyObject(lambda: import_module("clinica_native_api.clinical_delivery"))
 _PHOTO_FEATURES = {"product_photos", "patient_photos", "appointment_photos"}
 
 
@@ -514,7 +515,102 @@ def _workspace_modules():
 def _workspace_permissions(request):
     return {**{key: value for module in _workspace_modules()
             for key, value in module.permissions(request).items()}, **native_photos.permissions(request),
-            **invoice_actions.permissions(request), **invoice_delivery.permissions(request)}
+            **invoice_actions.permissions(request), **invoice_delivery.permissions(request),
+            **clinical_delivery.permissions(request)}
+
+
+def _clinical_delivery_scope(request, kind, channel):
+    from .delivery_contract import validate
+    _workspace_query(request, {"patient_id", "record_id", "manual_ids"})
+    raw = request.GET.get("manual_ids", "")
+    if len(raw) > 1680:
+        raise ValueError("Invalid manual selection")
+    manuals = []
+    if raw:
+        for value in raw.split(","):
+            if not value.isascii() or not value.isdecimal() or not 0 < int(value) <= 2**63 - 1 or str(int(value)) != value:
+                raise ValueError("Invalid manual selection")
+            manuals.append(int(value))
+    return validate({"kind": kind, "channel": channel, "patient_id": _optional_inventory_id(request, "patient_id"),
+        "record_id": _optional_inventory_id(request, "record_id"), "manual_ids": manuals})
+
+
+@endpoint("GET", writing=True)
+def clinical_delivery_form(request, kind, channel):
+    scope = _clinical_delivery_scope(request, kind, channel)
+    return {"company": _company(request.empresa_erp), "data": clinical_delivery.prepare(request, scope)}
+
+
+@endpoint("POST", writing=True)
+def clinical_delivery_preview(request, kind, channel):
+    scope = _clinical_delivery_scope(request, kind, channel)
+    payload = _write_payload(request)
+    if set(payload) != {"fields"} or not isinstance(payload["fields"], dict):
+        raise ValueError("Invalid delivery preview")
+    return {"company": _company(request.empresa_erp),
+            "data": clinical_delivery.prepare(request, scope, fields=payload["fields"])}
+
+
+@transaction.non_atomic_requests
+@endpoint("POST", writing=True)
+def clinical_delivery_send(request, kind, channel):
+    scope = _clinical_delivery_scope(request, kind, channel)
+    return {"company": _company(request.empresa_erp),
+            "data": clinical_delivery.submit(request, scope, _write_payload(request))}
+
+
+@endpoint("GET")
+def clinical_delivery_status(request, kind, channel):
+    scope = _clinical_delivery_scope(request, kind, channel)
+    return {"company": _company(request.empresa_erp), "data": clinical_delivery.status(request, scope)}
+
+
+@endpoint("GET")
+def clinical_delivery_channels(request, kind):
+    from .delivery_contract import CHANNELS
+    if kind not in CHANNELS:
+        raise ValueError("Invalid delivery kind")
+    module, channels = clinical_delivery.adapter(kind), []
+    labels = {"whatsapp": "WhatsApp", "correo": "Correo electrónico", "whatsapp_manual": "Preparar mensaje de WhatsApp"}
+    for channel in sorted(CHANNELS[kind]):
+        scope = _clinical_delivery_scope(request, kind, channel)
+        try:
+            module.context(request, scope)
+        except (PermissionDenied, Http404):
+            continue
+        except APIError as error:
+            if error.code in {"delivery_unavailable", "form_unavailable", "native_writes_disabled"}:
+                continue
+            raise
+        channels.append({"value": channel, "label": labels[channel]})
+    return {"company": _company(request.empresa_erp), "data": {"channels": channels}}
+
+
+@endpoint("GET")
+def clinical_delivery_options(request, kind):
+    if kind not in {"recipe", "manuals"}:
+        raise ValueError("Invalid delivery selector")
+    _workspace_query(request, {"field", "patient_id", "q", "page", "page_size"})
+    result = clinical_delivery.adapter(kind).choices(request, kind, request.GET.get("field", ""),
+        patient_id=_optional_inventory_id(request, "patient_id"), q=_query(request),
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET")
+def clinical_delivery_expense_context(request, record_id):
+    _workspace_query(request, set())
+    return {"company": _company(request.empresa_erp),
+            "data": clinical_delivery.adapter("expense").target(request, "expense", record_id)}
+
+
+@endpoint("GET")
+def clinical_delivery_history(request):
+    _workspace_query(request, {"patient_id", "page", "page_size"})
+    result = clinical_delivery.adapter("manuals").history(request,
+        patient_id=_optional_inventory_id(request, "patient_id"),
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
 
 
 def _invoice_action_context(request, invoice_id, action, *, options=False):

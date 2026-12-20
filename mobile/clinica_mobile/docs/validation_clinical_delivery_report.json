@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-20",
+  "block": "Native completions 7: original recipe, manual, preconsultation and additional-expense explicit delivery",
+  "base_commit": "d61f6a7e63d9059e23b2be8b877a845c620ff54b",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "backend": {
+    "final_full_suite": {
+      "passed": 750,
+      "failed": 0,
+      "skipped": 0,
+      "seconds": 250.721,
+      "system_check": "no issues",
+      "command": "python -m django test clinica_native_api clinica_native_api.native_photos_cases clinica_native_api.native_agenda_extras_cases clinica_native_api.administration_documents_cases clinica_native_api.invoices_cases clinica_native_api.invoice_actions_cases clinica_native_api.appointment_auxiliaries_cases clinica_native_api.recipe_manual_delivery_cases --settings=config.settings_native_api_test --noinput",
+      "collection": "629 auto-discovered plus disjoint explicit photos37, series15, document-administration17, invoices13, invoice-actions13, appointment-auxiliaries11 and recipe/manual-delivery15; no imported helper TestCase duplicates"
+    },
+    "new_cases_included_in_750": {
+      "closed_contract_and_durable_claims": 15,
+      "preconsultation_expense_original_domain": 13,
+      "recipe_manual_original_domain": 15,
+      "total": 43
+    },
+    "real_policy_http": {
+      "passed": 54,
+      "failed": 0,
+      "seconds": 203.426,
+      "previous": 46,
+      "new_recipe_manual": 5,
+      "new_preconsultation_expense": 3,
+      "source_equals_qa_before_and_after": 13,
+      "runner": "Approved existing device-policy overlay, config.settings_native_device_qa, SQLite memory and NoNetworkRunner",
+      "private_policy_unchanged": true,
+      "command": "python manage.py test clinica_native_api.operations_integration_cases clinica_native_api.administration_integration_cases clinica_native_api.clinical_workspace_integration_cases clinica_native_api.extras_integration_cases clinica_native_api.administration_documents_integration_cases clinica_native_api.native_photos_integration_cases clinica_native_api.invoices_integration_cases clinica_native_api.invoice_actions_integration_cases clinica_native_api.agenda_completion_integration_cases clinica_native_api.appointment_completion_integration_cases clinica_native_api.recipe_manual_delivery_integration_cases clinica_native_api.clinical_delivery_documents_integration_cases --settings=config.settings_native_device_qa --noinput --verbosity 1",
+      "rich_wire_reverification": {"passed": 5, "failed": 0, "seconds": 10.743, "new_unique_cases": 0, "test_only_harness_sha256": "e23d398ff5fa42b8d00e7c80db8610b83361c6ef6220918b01123f7579230c63", "final_source_equals_qa": 13},
+      "wire_fixtures": ["backend_synthetic_recipe_manual_delivery_contract.json.gz.b64", "backend_synthetic_clinical_delivery_documents_contract.json.gz.b64", "backend_synthetic_recipe_manual_delivery_outcomes_contract.json.gz.b64"],
+      "wire_note": "Actual four-company synthetic HTTP envelopes, inert grants, no real patient data/credentials/provider IDs/public bearer links. Partial/prepared/SMTP-unknown export augmentation is test-only and separately rerun; not extra unique cases"
+    },
+    "original_backend_review": {
+      "recipe_manual": "Original view selection/authorization/recipient preconditions, recipe PDF, signed links and original provider/history calls independently AST-compared with d61f6a7e. Optional callbacks/native confirmation flags preserve original web defaults. Original49 and domain12 passed together before final native-only guards; final18 SMTP/original focused checks and final15 domain cases passed",
+      "additional_expenses": "Two original send try blocks re-inline with exact AST parity. Original focused4 and final13 domain tests passed; PDF templates, recipient override, permissions and messages unchanged",
+      "baseline_limit": "An exploratory broader original Gastos suite has one existing navigation fixture mismatch: its regex requires exact <nav class=bottom> while the unchanged original agenda-only template adds style. No claim of full ERP suite success; that test, CRM view/mobile module and templates are unchanged from d61f6a7e"
+    },
+    "important_checks": [
+      "Original granular/legacy send and read permissions, readonly/company/member/license/device policies retained; no new account or role grant",
+      "Send-only access does not invent patient/recipe directories, full contact visibility or manual-history permission; known record target is technical only",
+      "Expense GET always requires explicit recipient preview; override remains editable exactly as original, canonical effective target HMAC binds final confirmation",
+      "Existing preconsultation token hash, canonical origin, record, patient and validity checked without generating/revoking invitations or changing public-submission attempt counters",
+      "Durable unknown claim commits before PDF/provider work outside atomic; current authentication/context/snapshot/destination rechecked before transport",
+      "Receipt failure, timeout, zero SMTP acknowledgement and partial delivery never become false sent or trigger automatic retries/rearmed grants",
+      "Prepared signed message text returned once only; technical Session/status/replay contain no raw link, recipient, patient name, PDF or provider response",
+      "Terminal claims never evicted/rearmed at expiry; separate512/session capacity fails closed without changing16 generic mutation grants",
+      "Native manual history provider exceptions use safe generic detail; original web logging/history defaults unchanged",
+      "Missing canonical origin disables only manual prepared-link channel, not original available email/Cloud channels"
+    ],
+    "migrations": "makemigrations --check --dry-run: No changes detected; no models/migrations changed",
+    "final_formatting": "Removed one trailing empty EOF line from each of the two recipe/manual test-only files after validation. Python ASTs independently equal to the validated QA copies; production source unchanged, cached git diff --check clean",
+    "concurrency_limit": "SQLite and lock-call assertions verify commit/replay/failure behavior, not every PostgreSQL/native/web interleaving. This is bounded session replay protection, not permanent cross-session/device/web exactly-once delivery"
+  },
+  "flutter": {
+    "state": "passed_not_physical_phone_certification",
+    "passed": 632,
+    "failed": 0,
+    "seconds": 38,
+    "previous": 577,
+    "new_synthetic_controller_widget_cases": 27,
+    "new_actual_wire_cases": 28,
+    "analyzer_issues": 0,
+    "analyzer_seconds": 4.9,
+    "full_command": "flutter --suppress-analytics test --no-pub",
+    "responsive_pngs": 64,
+    "responsive_renderer_cases": 2,
+    "responsive_matrix": "8 scenes x4 companies x320(text2x)/390, no layout overflow; long receipts scroll",
+    "renderer": "tool/capture_native_clinical_delivery.dart",
+    "root_independent_visual_review": ["hospital_mia-320-manual-picker", "medical_spa-390-expense-preview", "luque_aestetic-320-partial", "serviciosmedicos-390-preconsultation", "hospital_mia-390-prepared"],
+    "important_checks": [
+      "Actual native capability names, including plural clinical_delivery_expenses, source-independent own-company sends and known-record technical target",
+      "Expense preview remains mandatory and preserves raw original override; edits invalidate confirmation",
+      "Original patient/recipe directory capability disables unavailable pickers while known-record and create-success sends remain possible",
+      "Preconsultation generation-result link reaches explicit send only in RAM; background/close/session privacy clears it",
+      "No double-tap/retry/rearm after sent/partial/unknown/prepared; late POST and status refresh cannot remove an uncertain warning",
+      "Prepared text copies only after explicit action; OS sharing remains separate",
+      "Strict parsing on actual four-company backend envelopes and malformed contracts; no parser weakening to fit fixtures"
+    ]
+  },
+  "android_debug_build": {
+    "state": "passed_default_disconnected_not_for_distribution",
+    "command": "flutter --suppress-analytics build apk --debug --no-pub",
+    "assemble_seconds": 22.1,
+    "wall_seconds": 26.053,
+    "bytes": 186242945,
+    "sha256": "8af7b90ee178c1730d7d52310ada9d31443e1a9ee4ab78634e1522b3bfa16e03",
+    "artifact_committed": false,
+    "ios_build_or_signing": false,
+    "physical_device_verified": false
+  },
+  "scope_preserved": [
+    "No web/PWA template, CSS or JS change",
+    "No facturacion file, invoice-specific native file, fiscal rule, Core, model, migration, configuration, secret, dependency or platform change",
+    "Original PDF/SMTP/Cloud/template/history logic shared with unchanged web defaults, not duplicated backend",
+    "No remote deployment/API activation, real send, real account/permission/data mutation, signing, store publication or purchase",
+    "Physical iPhone/Android and Mac/Xcode validation remain pending; current installed PWA is not replaced by publishing this source"
+  ]
+}

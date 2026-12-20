@@ -343,7 +343,8 @@ class ClinicalFormController extends ChangeNotifier {
     return switch (resource) {
       ClinicalFormResource.patient =>
         id == null ? caps.patientCreate : caps.patientEdit,
-      ClinicalFormResource.registrationLink => false,
+      ClinicalFormResource.registrationLink ||
+      ClinicalFormResource.clinicalDelivery => false,
       ClinicalFormResource.invoiceAction =>
         invoiceActionScope != null &&
             id == invoiceActionScope!.invoiceId &&

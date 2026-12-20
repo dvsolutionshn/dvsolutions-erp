@@ -425,6 +425,31 @@ Las pruebas sólo utilizan transporte simulado, sin enviar mensajes reales.
 Los flags siguen apagados. Publicar este código no reemplaza la app instalada,
 no despliega producción ni compila/firma iOS o certifica un teléfono físico.
 
+## Envíos clínicos originales
+
+Recetas y manuales ahora incorporan envío explícito por correo o WhatsApp de la
+empresa activa, conservando sus permisos y documentos originales. Manuales añade
+la preparación original de enlaces firmados para copiar: «Preparado» no significa
+«Enviado». Su historial compacto es sólo consulta y tiene permiso independiente.
+Los botones no conceden acceso a directorios, PDFs o contactos restringidos.
+
+Preconsultas ofrece enviar por WhatsApp el enlace recién generado en esa pantalla,
+sin generar otro ni revocar invitaciones. El enlace sólo vive en RAM y se descarta
+al suspender/cerrar la sesión; el listado histórico no recupera tokens. Gastos
+Adicionales conserva correo y WhatsApp con el destino editable original: primero
+se revisa el destino, luego se confirma. Modificarlo exige revisar nuevamente.
+
+Cada pantalla presenta canal, documentos y destinatario antes del envío. Los
+resultados parciales o desconocidos requieren revisión manual: no se repite el
+POST ni se habilita automáticamente un nuevo intento. La sesión mantiene sólo
+un comprobante técnico sin datos clínicos. Un resultado aceptado por el proveedor
+no certifica entrega al paciente. Compartir PDF y copiar siguen separados del
+envío de la empresa. No cambia la interfaz web, facturación ni permisos.
+
+Este bloque sólo publica código probado con datos sintéticos y transportes
+simulados; no envía mensajes reales ni instala una app. Mac/Xcode, firma iOS,
+activación controlada y prueba física siguen siendo etapas pendientes.
+
 ## Despliegue
 
 Este bloque añade el cliente y `clinica_native_api`, más el registro aditivo de

@@ -2571,6 +2571,102 @@ def descargar_manual_pdf_publico(request, token):
     )
 
 
+def _procesar_envio_manuales_pdf_original(request, empresa, paciente, manuales, usuario, canal, destinatario, *, on_accepted=None, log_errors=True, generic_error_detail=None, require_confirmation=False):
+    """Shared original batch delivery/history; never replays accepted documents."""
+    envio = EnvioManualPDF.objects.create(
+        empresa=empresa,
+        paciente=paciente,
+        enviado_por=usuario,
+        canal=canal,
+        destinatario=destinatario,
+        estado=EnvioManualPDF.ESTADO_FALLIDO,
+    )
+    envio.manuales.set(manuales)
+
+    if canal == EnvioManualPDF.CANAL_WHATSAPP_MANUAL:
+        manuales_con_enlace = "\n\n".join(
+            f"• {manual.titulo}\n{_enlace_publico_manual_pdf(request, manual, paciente)}"
+            for manual in manuales
+        )
+        texto = (
+            f"Hola {paciente.nombre}, le compartimos los siguientes manuales de {empresa.nombre}:\n\n"
+            f"{manuales_con_enlace}\n\n"
+            "Toque cada enlace para descargar el PDF. Los enlaces estarán disponibles durante 7 días."
+        )
+        _registrar_resultado_envio_manual(envio, EnvioManualPDF.ESTADO_PREPARADO)
+        return {"envio": envio, "enviados": 0, "texto": texto, "detalle": "", "configurada": True}
+
+    if canal == EnvioManualPDF.CANAL_CORREO:
+        try:
+            mensaje = EmailMultiAlternatives(
+                subject=f"Manuales clínicos - {empresa.nombre}",
+                body=(
+                    f"Hola {paciente.nombre},\n\n"
+                    f"Adjuntamos {len(manuales)} manual(es) compartido(s) por {empresa.nombre}.\n\n"
+                    f"{empresa.nombre}"
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                to=[destinatario],
+            )
+            for manual in manuales:
+                manual.archivo.open("rb")
+                try:
+                    mensaje.attach(Path(manual.archivo.name).name, manual.archivo.read(), "application/pdf")
+                finally:
+                    manual.archivo.close()
+            send_count = mensaje.send(fail_silently=False)
+            if require_confirmation and send_count != 1:
+                raise RuntimeError("No fue posible confirmar la aceptación del correo.")
+        except Exception as exc:
+            if log_errors:
+                logger.exception("No se pudieron enviar los manuales PDF %s por correo", envio.id)
+            _registrar_resultado_envio_manual(envio, EnvioManualPDF.ESTADO_FALLIDO,
+                generic_error_detail if generic_error_detail is not None else str(exc))
+        else:
+            _registrar_resultado_envio_manual(envio, EnvioManualPDF.ESTADO_ENVIADO)
+        return {"envio": envio, "enviados": len(manuales) if envio.estado == EnvioManualPDF.ESTADO_ENVIADO else 0,
+            "detalle": "", "configurada": True}
+
+    config = ConfiguracionCRM.objects.filter(empresa=empresa).first()
+    if not config or not config.whatsapp_activo:
+        detalle = "WhatsApp Cloud API no está activo para la empresa."
+        _registrar_resultado_envio_manual(envio, EnvioManualPDF.ESTADO_FALLIDO, detalle)
+        return {"envio": envio, "enviados": 0, "detalle": detalle, "configurada": False}
+
+    enviados = 0
+    try:
+        with tempfile.TemporaryDirectory(prefix="manuales_clinicos_") as directorio:
+            for indice, manual in enumerate(manuales, start=1):
+                nombre_archivo = Path(manual.archivo.name).name
+                ruta_manual = Path(directorio) / f"{indice}-{nombre_archivo}"
+                manual.archivo.open("rb")
+                try:
+                    ruta_manual.write_bytes(manual.archivo.read())
+                finally:
+                    manual.archivo.close()
+                media_id = subir_documento_whatsapp(config, ruta_manual, "application/pdf")
+                enviar_documento_whatsapp(
+                    config,
+                    destinatario,
+                    media_id,
+                    nombre_archivo,
+                    caption=manual.titulo,
+                )
+                enviados += 1
+                if on_accepted is not None:
+                    on_accepted()
+    except Exception as exc:
+        if log_errors:
+            logger.exception("No se pudieron enviar los manuales PDF %s por WhatsApp", envio.id)
+        estado = EnvioManualPDF.ESTADO_PARCIAL if enviados else EnvioManualPDF.ESTADO_FALLIDO
+        detalle = (generic_error_detail if generic_error_detail is not None else
+            str(exc) if isinstance(exc, WhatsAppAPIError) else "No fue posible preparar o enviar todos los documentos.")
+        _registrar_resultado_envio_manual(envio, estado, detalle)
+    else:
+        _registrar_resultado_envio_manual(envio, EnvioManualPDF.ESTADO_ENVIADO)
+    return {"envio": envio, "enviados": enviados, "detalle": detalle if envio.estado != EnvioManualPDF.ESTADO_ENVIADO else "", "configurada": True}
+
+
 @login_required
 @require_POST
 def enviar_manuales_pdf(request, empresa_slug):
@@ -2633,89 +2729,21 @@ def enviar_manuales_pdf(request, empresa_slug):
             messages.error(request, f"{paciente.nombre} no tiene teléfono o WhatsApp registrado.")
             return volver_manuales_app(request, empresa, can_view=_puede_consultar_manual_receta(request.user, empresa), error=True)
 
-    envio = EnvioManualPDF.objects.create(
-        empresa=empresa,
-        paciente=paciente,
-        enviado_por=request.user,
-        canal=canal,
-        destinatario=destinatario,
-        estado=EnvioManualPDF.ESTADO_FALLIDO,
-    )
-    envio.manuales.set(manuales)
-
+    resultado = _procesar_envio_manuales_pdf_original(
+        request, empresa, paciente, manuales, request.user, canal, destinatario)
+    envio, enviados, detalle = resultado["envio"], resultado["enviados"], resultado["detalle"]
     if canal == EnvioManualPDF.CANAL_WHATSAPP_MANUAL:
-        manuales_con_enlace = "\n\n".join(
-            f"• {manual.titulo}\n{_enlace_publico_manual_pdf(request, manual, paciente)}"
-            for manual in manuales
-        )
-        texto = (
-            f"Hola {paciente.nombre}, le compartimos los siguientes manuales de {empresa.nombre}:\n\n"
-            f"{manuales_con_enlace}\n\n"
-            "Toque cada enlace para descargar el PDF. Los enlaces estarán disponibles durante 7 días."
-        )
-        _registrar_resultado_envio_manual(envio, EnvioManualPDF.ESTADO_PREPARADO)
-        return whatsapp_manual_app(request, empresa, destinatario, texto)
-
+        return whatsapp_manual_app(request, empresa, destinatario, resultado["texto"])
     if canal == EnvioManualPDF.CANAL_CORREO:
-        try:
-            mensaje = EmailMultiAlternatives(
-                subject=f"Manuales clínicos - {empresa.nombre}",
-                body=(
-                    f"Hola {paciente.nombre},\n\n"
-                    f"Adjuntamos {len(manuales)} manual(es) compartido(s) por {empresa.nombre}.\n\n"
-                    f"{empresa.nombre}"
-                ),
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                to=[destinatario],
-            )
-            for manual in manuales:
-                manual.archivo.open("rb")
-                try:
-                    mensaje.attach(Path(manual.archivo.name).name, manual.archivo.read(), "application/pdf")
-                finally:
-                    manual.archivo.close()
-            mensaje.send(fail_silently=False)
-        except Exception as exc:
-            logger.exception("No se pudieron enviar los manuales PDF %s por correo", envio.id)
-            _registrar_resultado_envio_manual(envio, EnvioManualPDF.ESTADO_FALLIDO, str(exc))
+        if envio.estado == EnvioManualPDF.ESTADO_FALLIDO:
             messages.error(request, "No se pudieron enviar los manuales por correo. Revise la configuración e intente nuevamente.")
         else:
-            _registrar_resultado_envio_manual(envio, EnvioManualPDF.ESTADO_ENVIADO)
             messages.success(request, f"{len(manuales)} manual(es) enviados por correo a {paciente.nombre}.")
         return volver_manuales_app(request, empresa, can_view=_puede_consultar_manual_receta(request.user, empresa), error=envio.estado == EnvioManualPDF.ESTADO_FALLIDO)
-
-    config = ConfiguracionCRM.objects.filter(empresa=empresa).first()
-    if not config or not config.whatsapp_activo:
-        detalle = "WhatsApp Cloud API no está activo para la empresa."
-        _registrar_resultado_envio_manual(envio, EnvioManualPDF.ESTADO_FALLIDO, detalle)
+    if not resultado["configurada"]:
         messages.error(request, "Active y configure WhatsApp Cloud API antes de enviar manuales.")
         return volver_manuales_app(request, empresa, can_view=_puede_consultar_manual_receta(request.user, empresa), error=True)
-
-    enviados = 0
-    try:
-        with tempfile.TemporaryDirectory(prefix="manuales_clinicos_") as directorio:
-            for indice, manual in enumerate(manuales, start=1):
-                nombre_archivo = Path(manual.archivo.name).name
-                ruta_manual = Path(directorio) / f"{indice}-{nombre_archivo}"
-                manual.archivo.open("rb")
-                try:
-                    ruta_manual.write_bytes(manual.archivo.read())
-                finally:
-                    manual.archivo.close()
-                media_id = subir_documento_whatsapp(config, ruta_manual, "application/pdf")
-                enviar_documento_whatsapp(
-                    config,
-                    destinatario,
-                    media_id,
-                    nombre_archivo,
-                    caption=manual.titulo,
-                )
-                enviados += 1
-    except Exception as exc:
-        logger.exception("No se pudieron enviar los manuales PDF %s por WhatsApp", envio.id)
-        estado = EnvioManualPDF.ESTADO_PARCIAL if enviados else EnvioManualPDF.ESTADO_FALLIDO
-        detalle = str(exc) if isinstance(exc, WhatsAppAPIError) else "No fue posible preparar o enviar todos los documentos."
-        _registrar_resultado_envio_manual(envio, estado, detalle)
+    if envio.estado != EnvioManualPDF.ESTADO_ENVIADO:
         if enviados:
             messages.warning(request, f"Se enviaron {enviados} de {len(manuales)} manuales. Revise la conexión e intente completar el envío.")
         elif contacto_restringido:
@@ -2723,7 +2751,6 @@ def enviar_manuales_pdf(request, empresa_slug):
         else:
             messages.error(request, f"No se pudo completar el envío por WhatsApp: {detalle}")
     else:
-        _registrar_resultado_envio_manual(envio, EnvioManualPDF.ESTADO_ENVIADO)
         messages.success(request, f"{len(manuales)} manual(es) enviados por WhatsApp a {paciente.nombre}.")
     return volver_manuales_app(
         request, empresa, can_view=_puede_consultar_manual_receta(request.user, empresa),
@@ -2900,6 +2927,38 @@ def descargar_receta_pdf(request, empresa_slug, paciente_id, receta_id):
     return respuesta_recetas_app(request, empresa, response)
 
 
+def _enviar_receta_correo_original(empresa, paciente, receta, *, total_manuales=None):
+    """Exact original PDF/attached-manual SMTP pipeline; caller authorizes."""
+    if total_manuales is None:
+        total_manuales = receta.manuales.count()
+    detalle_manuales = (
+        f" junto con {total_manuales} manual(es) seleccionado(s)"
+        if total_manuales
+        else ""
+    )
+    mensaje = EmailMultiAlternatives(
+        subject=f"Receta médica - {empresa.nombre}",
+        body=(
+            f"Hola {paciente.nombre},\n\nAdjuntamos su receta médica{detalle_manuales}."
+            f"\n\n{empresa.nombre}"
+        ),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[paciente.correo],
+    )
+    mensaje.attach(
+        _nombre_receta_pdf(receta),
+        _generar_receta_pdf_bytes(empresa, paciente, receta),
+        "application/pdf",
+    )
+    for manual in receta.manuales.all():
+        manual.archivo.open("rb")
+        try:
+            mensaje.attach(Path(manual.archivo.name).name, manual.archivo.read(), "application/pdf")
+        finally:
+            manual.archivo.close()
+    return mensaje.send(fail_silently=False)
+
+
 @login_required
 @require_POST
 def enviar_receta_correo(request, empresa_slug, paciente_id, receta_id):
@@ -2912,33 +2971,8 @@ def enviar_receta_correo(request, empresa_slug, paciente_id, receta_id):
         return volver_receta_app(request, empresa, paciente, receta)
 
     total_manuales = receta.manuales.count()
-    detalle_manuales = (
-        f" junto con {total_manuales} manual(es) seleccionado(s)"
-        if total_manuales
-        else ""
-    )
     try:
-        mensaje = EmailMultiAlternatives(
-            subject=f"Receta médica - {empresa.nombre}",
-            body=(
-                f"Hola {paciente.nombre},\n\nAdjuntamos su receta médica{detalle_manuales}."
-                f"\n\n{empresa.nombre}"
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            to=[paciente.correo],
-        )
-        mensaje.attach(
-            _nombre_receta_pdf(receta),
-            _generar_receta_pdf_bytes(empresa, paciente, receta),
-            "application/pdf",
-        )
-        for manual in receta.manuales.all():
-            manual.archivo.open("rb")
-            try:
-                mensaje.attach(Path(manual.archivo.name).name, manual.archivo.read(), "application/pdf")
-            finally:
-                manual.archivo.close()
-        mensaje.send(fail_silently=False)
+        _enviar_receta_correo_original(empresa, paciente, receta, total_manuales=total_manuales)
     except Exception:
         logger.exception("No se pudo enviar la receta %s por correo", receta.id)
         messages.error(request, "No se pudo enviar la receta por correo. Revise la configuración de correo e intente nuevamente.")
@@ -2946,6 +2980,29 @@ def enviar_receta_correo(request, empresa_slug, paciente_id, receta_id):
         destinatario = "al correo registrado" if datos_paciente_limitados(request.user, empresa) else f"por correo a {paciente.correo}"
         messages.success(request, f"Receta{f' y {total_manuales} manual(es)' if total_manuales else ''} enviada {destinatario}.")
     return volver_receta_app(request, empresa, paciente, receta)
+
+
+def _enviar_receta_whatsapp_original(empresa, paciente, receta, config, telefono, *, on_accepted=None):
+    """Exact original document pipeline; optional technical acceptance callback."""
+    with tempfile.TemporaryDirectory(prefix="receta_medica_") as directorio:
+        documentos = []
+        ruta_receta = Path(directorio) / _nombre_receta_pdf(receta)
+        ruta_receta.write_bytes(_generar_receta_pdf_bytes(empresa, paciente, receta))
+        documentos.append((ruta_receta, ruta_receta.name, f"{empresa.nombre} le comparte su receta médica."))
+        for indice, manual in enumerate(receta.manuales.all(), start=1):
+            nombre_manual = Path(manual.archivo.name).name
+            ruta_manual = Path(directorio) / f"{indice}-{nombre_manual}"
+            manual.archivo.open("rb")
+            try:
+                ruta_manual.write_bytes(manual.archivo.read())
+            finally:
+                manual.archivo.close()
+            documentos.append((ruta_manual, nombre_manual, manual.titulo))
+        for ruta, nombre, caption in documentos:
+            media_id = subir_documento_whatsapp(config, ruta, "application/pdf")
+            enviar_documento_whatsapp(config, telefono, media_id, nombre, caption=caption)
+            if on_accepted is not None:
+                on_accepted()
 
 
 @login_required
@@ -2965,23 +3022,7 @@ def enviar_receta_whatsapp(request, empresa_slug, paciente_id, receta_id):
         return volver_receta_app(request, empresa, paciente, receta)
 
     try:
-        with tempfile.TemporaryDirectory(prefix="receta_medica_") as directorio:
-            documentos = []
-            ruta_receta = Path(directorio) / _nombre_receta_pdf(receta)
-            ruta_receta.write_bytes(_generar_receta_pdf_bytes(empresa, paciente, receta))
-            documentos.append((ruta_receta, ruta_receta.name, f"{empresa.nombre} le comparte su receta médica."))
-            for indice, manual in enumerate(receta.manuales.all(), start=1):
-                nombre_manual = Path(manual.archivo.name).name
-                ruta_manual = Path(directorio) / f"{indice}-{nombre_manual}"
-                manual.archivo.open("rb")
-                try:
-                    ruta_manual.write_bytes(manual.archivo.read())
-                finally:
-                    manual.archivo.close()
-                documentos.append((ruta_manual, nombre_manual, manual.titulo))
-            for ruta, nombre, caption in documentos:
-                media_id = subir_documento_whatsapp(config, ruta, "application/pdf")
-                enviar_documento_whatsapp(config, telefono, media_id, nombre, caption=caption)
+        _enviar_receta_whatsapp_original(empresa, paciente, receta, config, telefono)
     except Exception as exc:
         if datos_paciente_limitados(request.user, empresa):
             logger.warning("No se pudo enviar la receta %s por WhatsApp (%s)", receta.id, type(exc).__name__)

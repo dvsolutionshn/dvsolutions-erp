@@ -18,6 +18,7 @@ import 'clinical_product_models.dart';
 import 'clinical_workspace_models.dart';
 import 'clinical_photo_models.dart';
 import 'clinical_invoice_models.dart';
+import 'clinical_delivery_models.dart';
 
 part 'clinical_documents_api.dart';
 part 'clinical_workflows_api.dart';
@@ -29,6 +30,7 @@ part 'clinical_workspace_api.dart';
 part 'clinical_photos_api.dart';
 part 'clinical_invoices_api.dart';
 part 'clinical_appointment_extras_api.dart';
+part 'clinical_delivery_api.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {
@@ -142,6 +144,7 @@ class ClinicalFailure implements Exception {
     'delivery_sent' => 'La factura ya tiene un envío confirmado en esta sesión. No se enviará otra vez.',
     'delivery_unavailable' => 'El envío por WhatsApp no está disponible. Revisá el teléfono, la configuración y tus permisos actuales.',
     'delivery_capacity' => 'Esta sesión no puede registrar otro envío seguro. Revisá los envíos anteriores con el administrador.',
+    'delivery_preview_required' => 'Revisá el destinatario antes de confirmar el envío clínico.',
     'validation_error' => 'Revisá los campos marcados. Los datos ingresados se conservan mientras corregís el formulario.',
     'note_locked' => 'Esta nota está finalizada o bloqueada. Cerrá el formulario y consultá el registro; no se modificó su contenido.',
     'control_locked' => 'La sesión finalizada está bloqueada. Cerrá el formulario y consultá el registro.',
@@ -1116,6 +1119,7 @@ class ClinicalApiClient {
     if ({
       ClinicalFormResource.linkedControlSession,
       ClinicalFormResource.linkedControlCreate,
+      ClinicalFormResource.clinicalDelivery,
       ClinicalFormResource.registrationLink,
     }.contains(form.resource)) {
       throw const ClinicalFailure('invalid_request');
@@ -1480,6 +1484,7 @@ class ClinicalApiClient {
         'delivery_sent',
         'delivery_unavailable',
         'delivery_capacity',
+        'delivery_preview_required',
         'invalid_upload',
       };
       final raw = json['code'];
@@ -2384,6 +2389,9 @@ String _formResourcePath(
   ClinicalInvoiceActionScope? invoiceActionScope,
 }) {
   if (id != null) _validateId(id);
+  if(resource == ClinicalFormResource.clinicalDelivery) {
+    throw const ClinicalFailure('invalid_request');
+  }
   if (resource == ClinicalFormResource.appointmentAuxiliary) {
     if (appointmentAuxiliaryScope == null ||
         id != appointmentAuxiliaryScope.appointmentId) {

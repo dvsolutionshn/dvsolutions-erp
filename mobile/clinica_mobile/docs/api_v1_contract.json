@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.14.0-native-appointment-completion-linked-controls",
+  "contract_version": "1.15.0-native-original-clinical-deliveries",
   "reviewed_at": "2026-12-20",
   "implementation": "clinica_native_api",
   "status": "implemented_default_disabled_pending_controlled_activation",
@@ -50,6 +50,14 @@
     "error_note": "The error envelope is FLAT. Never display arbitrary server exception text, redirects, SQL errors or HTML. All responses no-store."
   },
   "routes": [
+    {"method": "GET", "path": "delivery/<kind>/<channel>/form/", "query": ["patient_id", "record_id except manuals", "manual_ids only manuals"], "response": ["ok", "company", "data:clinical-delivery-descriptor"]},
+    {"method": "POST", "path": "delivery/<kind>/<channel>/preview/", "query": ["same closed delivery scope"], "body": ["fields (expense recipient only)"], "response": ["ok", "company", "data:bound-clinical-delivery-descriptor"]},
+    {"method": "POST", "path": "delivery/<kind>/<channel>/", "query": ["same closed delivery scope"], "body": ["fields including confirm:true", "revision", "submission_key"], "response": ["ok", "company", "data:technical-clinical-delivery-receipt"]},
+    {"method": "GET", "path": "delivery/<kind>/<channel>/status/", "query": ["same closed delivery scope"], "response": ["ok", "company", "data:technical-clinical-delivery-receipt without prepared_text"]},
+    {"method": "GET", "path": "delivery/<kind>/channels/", "query": ["patient_id", "record_id except manuals", "manual_ids only manuals"], "response": ["ok", "company", "data{channels:[{value,label}]}"]},
+    {"method": "GET", "path": "delivery/<recipe|manuals>/options/", "query": ["field=patient|document", "optional:patient_id", "q,page,page_size<=50"], "response": ["ok", "company", "data{kind,field,items:[{id,label}]}", "meta"]},
+    {"method": "GET", "path": "delivery/expense/records/<id>/context/", "response": ["ok", "company", "data{kind:expense,patient_id,record_id}"]},
+    {"method": "GET", "path": "delivery/manuals/history/", "query": ["optional:patient_id", "page,page_size<=50"], "response": ["ok", "company", "data{items:[{id,date,channel,state,documents:[{key,label}]}]}", "meta"]},
     {"method": "GET", "path": "agenda/auxiliaries/<patient|treatment>/form/", "query": ["optional:appointment_id"], "response": ["ok", "company:selected", "data{native-form-schema,scope:{kind,appointment_id,source_company_slug},optional:source_company}"]},
     {"method": "POST", "path": "agenda/auxiliaries/<patient|treatment>/", "query": ["optional:appointment_id"], "body": ["fields", "revision", "submission_key"], "response": ["ok", "company:selected", "data{id:new record,saved:true,selected:{id,label}}"]},
     {"method": "GET", "path": "agenda/progress/", "query": ["patient_id", "optional:appointment_id"], "response": ["ok", "company:selected", "data{patient_id,choices:[{key,kind,label,values,completed}],therapy_capacity}"]},
@@ -364,6 +372,29 @@
     "bounds": "Up to512 technical claims per native Session. Terminal sent/unknown entries are never evicted or rearmed; full history fails closed. Generic mutation grant limit remains16. This is neither a rate override nor new send permission",
     "uncertainty": "Unknown remains blocked in server and RAM warning. Acknowledgment may close the screen but does not clear quarantine. No automatic retry, new grant or resend for that intent. Manual operator verification required; no cross-session/device/web exactly-once guarantee",
     "privacy": "Claims retain only technical identifiers, keyed revision/digest, enum and times, never phone/PDF/provider body/tokens. Foreground explicit confirmation only; session suspension cancels pending confirmation and clears sensitive state. Existing OS sharing stays separate. All validation uses synthetic invoices and simulated provider; no real sends, deployment or device certification"
+  },
+  "original_clinical_delivery_contract": {
+    "kinds": ["recipe", "manuals", "preconsultation", "expense"],
+    "scope": "Exactly {kind,patient_id,record_id,manual_ids,channel}. IDs positive signed64, never boolean. Manuals use record_id:null and1..80 sorted unique manual_ids; other kinds require record_id and manual_ids:[]. No company/model/arbitrary URL supplied",
+    "channels": {"recipe": ["whatsapp", "correo"], "manuals": ["whatsapp", "correo", "whatsapp_manual"], "preconsultation": ["whatsapp"], "expense": ["whatsapp", "correo"]},
+    "routes": [
+      "GET delivery/<kind>/<channel>/form/?patient_id&record_id?&manual_ids?",
+      "POST delivery/<kind>/<channel>/preview/?same-scope (expense only; body {fields:{email|telefono:string}})",
+      "POST delivery/<kind>/<channel>/?same-scope (body {fields,revision,submission_key})",
+      "GET delivery/<kind>/<channel>/status/?same-scope (read-only existing technical receipt, never new grant/provider)",
+      "GET delivery/<kind>/channels/?patient_id&record_id?&manual_ids?",
+      "GET delivery/<kind>/options/?field=patient|document&patient_id?&q&page&page_size (recipe/manuals only; original directory/read gates)",
+      "GET delivery/expense/records/<id>/context/ (original send permission; technical kind/patient_id/record_id only, not a directory)",
+      "GET delivery/manuals/history/?patient_id?&page&page_size (original independent manual-reader permission)"
+    ],
+    "descriptor": "Exactly schema_version:1,title,scope,revision:hex64,submission_key:hex32,patient:{id,name},recipient:{display,masked},documents:[{key,label}],recipient_fields:[{name,label,type,value,required}],transient_required_fields,requires_preview,warning,submit_label,submit_confirmation:{title,message,confirm_label},status:ready,retry_allowed:false.1..81 documents; recipe includes all original linked manuals",
+    "fields": "Final confirm must equal true. Recipe/manuals accept only confirm. Preconsultation also requires enlace_publico. Expense accepts original email or telefono override; GET is always requires_preview:true, explicit preview binds normalized effective destination by HMAC; changed destination cannot use an old grant",
+    "preconsultation": "Existing own invitation, current token hash, canonical public origin/path, expiry and original delegated-or-legacy send permission are verified. Only the URL from explicit generation remains in RAM and final POST; no token reconstruction, invitation generation/revocation, public-attempt counter update or stored URL in delivery claims",
+    "authorization": "Current actor/company/license/device/module/readonly and original granular-or-legacy route guards remain authoritative. Sending alone never grants directories/contact fields/PDF/manual history. Own-company clinical sending is not tied to unrelated shared-Hospital agenda source authorization. Gastos retains original recipient override without adding a read prerequisite",
+    "transport": "Dedicated non_atomic_requests endpoint commits unknown claim in durable transaction before invoking original helpers, outside locks. Fresh authentication/context/revision/destination immediately precede provider. Original PDFs/templates/contact semantics/history and shared helper defaults remain; native-only mail zero acknowledgement cannot become sent; provider errors are generic in native manual history",
+    "receipt": "Exactly scope,status:sent|partial|unknown|prepared,sent:boolean,accepted_count,retry_allowed:false,items:[{key,status:sent|unknown|not_attempted|prepared}],optional:prepared_text. Keys/order must match confirmed documents. sent means all provider accepted, not delivery/read. prepared applies only manual whatsapp_manual, zero accepted; text<=100000 returned first time only, not persisted/replayed/recovered",
+    "replay": "Only technical scope, nonce, keyed digests, expiry/state/count/items stored in native Session. No PHI/raw recipient/link/PDF/provider body. Terminal records never evicted, expired to rearm or auto-retried;512 per-session limit fails closed separately from16 generic mutation grants. Exact replay/status does not call provider; no permanent/cross-session/device/web exactly-once guarantee",
+    "client": "Native cards, explicit channel/recipient/document confirmation, expense preview invalidation and unknown/partial warning. Background/session changes clear sensitive state; status refresh never rearms or repeats a POST. OS sharing/copying remain separate. No added dependency/platform/web/invoice change or production activation"
   },
   "activation_requirements": [
     "Controlled review of actual active release and approved policy/schema, preserving all unpublished changes.",

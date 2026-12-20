@@ -27,6 +27,7 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
       ClinicalFormResource.stockOperation => 'Inventario',
       ClinicalFormResource.workspace => 'Gestión de la empresa',
       ClinicalFormResource.invoiceAction => 'Facturas y envíos',
+      ClinicalFormResource.clinicalDelivery => 'Envíos clínicos',
       ClinicalFormResource.appointment ||
       ClinicalFormResource.appointmentAuxiliary ||
       ClinicalFormResource.appointmentAction => 'Citas',
@@ -42,6 +43,7 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
     };
     final registration =
         warning.resource == ClinicalFormResource.registrationLink;
+    final delivery = warning.resource == ClinicalFormResource.clinicalDelivery;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxHeight: 210),
       child: SingleChildScrollView(
@@ -56,6 +58,8 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
               Text(
                 registration
                     ? 'Un enlace de registro pudo haberse generado en ${company.name}, pero no se confirmó. No puede recuperarse desde este aviso; el enlace anterior podría seguir vigente.'
+                    : delivery
+                    ? 'Un envío clínico quedó sin confirmar en ${company.name}. Puede haberse realizado; revisá el canal antes de decidir otro envío manual. La app no lo repetirá automáticamente.'
                     : 'Un guardado quedó sin confirmar en ${company.name}. Revisá $section antes de crear otro registro.',
                 style: const TextStyle(
                   color: ClinicColors.navy,
@@ -79,11 +83,15 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
                           title: Text(
                             registration
                                 ? 'Enlace sin confirmar'
+                                : delivery
+                                ? '¿Revisaste el envío?'
                                 : '¿Revisaste el registro?',
                           ),
                           content: Text(
                             registration
                                 ? 'El enlace anterior podría estar vigente aunque no se haya recuperado. Quitar este aviso no genera otro enlace. Si después generás otro, podrías tener varios enlaces vigentes.'
+                                : delivery
+                                ? 'Verificá el canal y el registro del proveedor. Quitar este aviso no confirma entrega ni vuelve a enviar; un intento desconocido no se repite desde la app.'
                                 : 'Confirmá que verificaste si el guardado anterior existe antes de quitar este aviso. Este botón no guarda ni repite operaciones.',
                           ),
                           actions: [
