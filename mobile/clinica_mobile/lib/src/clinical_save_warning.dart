@@ -28,13 +28,15 @@ class ClinicalSaveWarningBanner extends StatelessWidget {
       ClinicalFormResource.workspace => 'Gestión de la empresa',
       ClinicalFormResource.invoiceAction => 'Facturas y envíos',
       ClinicalFormResource.appointment ||
+      ClinicalFormResource.appointmentAuxiliary ||
       ClinicalFormResource.appointmentAction => 'Citas',
       ClinicalFormResource.note => 'Expediente y notas',
       ClinicalFormResource.recipe => 'Recetas',
       ClinicalFormResource.document => 'Documentos clínicos',
       ClinicalFormResource.treatment => 'Tratamientos',
       ClinicalFormResource.plan => 'Planes de tratamiento',
-      ClinicalFormResource.linkedControlSession => 'Citas y controles clínicos',
+      ClinicalFormResource.linkedControlSession ||
+      ClinicalFormResource.linkedControlCreate => 'Citas y controles clínicos',
       ClinicalFormResource.controlSession ||
       ClinicalFormResource.controlCapacity => 'Controles clínicos',
     };

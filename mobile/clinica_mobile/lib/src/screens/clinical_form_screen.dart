@@ -12,6 +12,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'clinical_form_extras.dart';
 import 'clinical_purchase_fields.dart';
+import 'clinical_appointment_fields.dart';
 
 const _readOnlyFormFailures = {
   'note_locked',
@@ -44,6 +45,8 @@ Future<String?> showClinicalForm(
   String? documentCategory,
   ClinicalControlScope? controlScope,
   ClinicalLinkedControlScope? linkedScope,
+  ClinicalLinkedControlCreateScope? linkedCreateScope,
+  ClinicalAppointmentAuxiliaryScope? appointmentAuxiliaryScope,
   String? sourceCompanyName,
   ClinicalAppointmentActionScope? appointmentScope,
   ClinicalStockScope? stockScope,
@@ -66,6 +69,8 @@ Future<String?> showClinicalForm(
     documentCategory: documentCategory,
     controlScope: controlScope,
     linkedScope: linkedScope,
+    linkedCreateScope: linkedCreateScope,
+    appointmentAuxiliaryScope: appointmentAuxiliaryScope,
     sourceCompanyName: sourceCompanyName,
     appointmentScope: appointmentScope,
     stockScope: stockScope,
@@ -87,6 +92,8 @@ class ClinicalFormScreen extends StatefulWidget {
     this.documentCategory,
     this.controlScope,
     this.linkedScope,
+    this.linkedCreateScope,
+    this.appointmentAuxiliaryScope,
     this.sourceCompanyName,
     this.appointmentScope,
     this.stockScope,
@@ -102,6 +109,8 @@ class ClinicalFormScreen extends StatefulWidget {
   final String? patientId, documentKind, documentCategory;
   final ClinicalControlScope? controlScope;
   final ClinicalLinkedControlScope? linkedScope;
+  final ClinicalLinkedControlCreateScope? linkedCreateScope;
+  final ClinicalAppointmentAuxiliaryScope? appointmentAuxiliaryScope;
   final String? sourceCompanyName;
   final ClinicalAppointmentActionScope? appointmentScope;
   final ClinicalStockScope? stockScope;
@@ -114,6 +123,10 @@ class ClinicalFormScreen extends StatefulWidget {
 }
 
 class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
+  bool get _nonRepeatable =>
+      widget.invoiceActionScope != null ||
+      widget.appointmentAuxiliaryScope != null ||
+      widget.linkedCreateScope != null;
   late final ClinicalFormController _state;
   final _formKey = GlobalKey<FormState>();
   final _text = <String, TextEditingController>{};
@@ -139,6 +152,8 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
       documentCategory: widget.documentCategory,
       controlScope: widget.controlScope,
       linkedScope: widget.linkedScope,
+      linkedCreateScope: widget.linkedCreateScope,
+      appointmentAuxiliaryScope: widget.appointmentAuxiliaryScope,
       appointmentScope: widget.appointmentScope,
       stockScope: widget.stockScope,
       workspaceScope: widget.workspaceScope,
@@ -284,17 +299,15 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
             builder: (context) => AlertDialog(
               title: const Text('Guardado sin confirmar'),
               content: Text(
-                widget.invoiceActionScope == null
+                !_nonRepeatable
                     ? 'El servidor podría haber guardado este registro. Si cerrás, se descartará el intento que permite comprobarlo. Consultá la lista antes de crear otro registro para evitar duplicados.'
-                    : 'El resultado quedó sin confirmar. No se volverá a enviar este intento. Cerrá y consultá el estado de la factura antes de realizar otra acción.',
+                    : 'El resultado quedó sin confirmar. No se volverá a enviar este intento. Cerrá y consultá el estado del registro antes de realizar otra acción.',
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context, false),
                   child: Text(
-                    widget.invoiceActionScope == null
-                        ? 'Seguir verificando'
-                        : 'Seguir revisando',
+                    !_nonRepeatable ? 'Seguir verificando' : 'Seguir revisando',
                   ),
                 ),
                 FilledButton(
@@ -364,11 +377,13 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
     if (_confirming ||
         _state.saving ||
         !_state.current ||
-        (widget.invoiceActionScope != null && _state.ambiguous)) {
+        (_nonRepeatable && _state.ambiguous)) {
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
-    if (_state.ambiguous || (_formKey.currentState?.validate() ?? false)) {
+    if (_state.ambiguous ||
+        widget.linkedCreateScope != null ||
+        (_formKey.currentState?.validate() ?? false)) {
       final confirmation = _state.definition?.submitConfirmation;
       if (!_state.ambiguous &&
           _state.requiresSubmitConfirmation &&
@@ -420,6 +435,31 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
     }
   }
 
+  Future<void> _correctLinkedDraft() async {
+    if (widget.linkedCreateScope == null) {
+      await _state.load();
+      return;
+    }
+    final linked = _state.linkedSave?.linkedControl;
+    if (linked == null || !linked.canEdit) {
+      await _close();
+      return;
+    }
+    final result = await showClinicalForm(
+      context,
+      session: widget.session,
+      resource: ClinicalFormResource.linkedControlSession,
+      id: linked.scope.sessionId,
+      linkedScope: linked.scope,
+      sourceCompanyName: linked.sourceName,
+    );
+    if (mounted && _state.current && result != null) {
+      widget.onSaved?.call(ClinicalSavedResult(result));
+      setState(() => _allowClose = true);
+      Navigator.pop(context, result);
+    }
+  }
+
   String _confirmationMessage(String message) {
     if (!{
       'payment_create',
@@ -456,7 +496,13 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _state.current;
-    final title = widget.invoiceActionScope != null
+    final title = widget.appointmentAuxiliaryScope != null
+        ? (widget.appointmentAuxiliaryScope!.kind == 'patient'
+              ? 'Nuevo paciente'
+              : 'Nuevo tratamiento')
+        : widget.linkedCreateScope != null
+        ? 'Registrar sesión desde cita'
+        : widget.invoiceActionScope != null
         ? (_state.definition?.title ?? 'Acción de factura')
         : widget.workspaceScope != null
         ? (_state.definition?.title ??
@@ -587,6 +633,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                 ),
                               ],
                               if (widget.linkedScope != null ||
+                                  widget.linkedCreateScope != null ||
                                   widget.appointmentScope != null ||
                                   _state.definition?.sourceName != null) ...[
                                 const SizedBox(height: 8),
@@ -673,9 +720,9 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                           const SizedBox(height: 12),
                           ClinicCard(
                             child: Text(
-                              widget.invoiceActionScope == null
+                              !_nonRepeatable
                                   ? 'El resultado del guardado no se pudo confirmar. No cambies los datos ni crees otro registro. Podés verificar este mismo intento; el servidor reconocerá si ya se guardó. No se reintenta automáticamente.'
-                                  : 'El resultado quedó sin confirmar. No se reenviará ni se habilitará otro intento automáticamente. Cerrá y consultá la factura antes de continuar.',
+                                  : 'El resultado quedó sin confirmar. No se reenviará ni se habilitará otro intento automáticamente. Cerrá y consultá el registro antes de continuar.',
                               style: const TextStyle(height: 1.5),
                             ),
                           ),
@@ -719,7 +766,7 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                 const SizedBox(height: 12),
                                 FilledButton.icon(
                                   key: const Key('native-linked-draft-correct'),
-                                  onPressed: _state.load,
+                                  onPressed: _correctLinkedDraft,
                                   icon: const Icon(Icons.edit_outlined),
                                   label: const Text(
                                     'Corregir y volver a intentar',
@@ -764,7 +811,10 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                             ),
                           ),
                         if (_state.workspaceResult != null)
-                          _state.workspaceResult!.invoiceDeliveryStatus == null
+                          _state.workspaceResult!.appointments != null
+                              ? _appointmentsAcknowledgment()
+                              : _state.workspaceResult!.invoiceDeliveryStatus ==
+                                    null
                               ? _workspaceAcknowledgment()
                               : _invoiceDeliveryAcknowledgment(),
                         if (_state.definition != null) ...[
@@ -790,6 +840,10 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                               widget.invoiceActionScope?.action != 'edit') ...[
                             const SizedBox(height: 14),
                             ClinicalPurchaseFields(controller: _state),
+                          ],
+                          if (_state.definition!.appointment != null) ...[
+                            const SizedBox(height: 14),
+                            ClinicalAppointmentFields(controller: _state),
                           ],
                           if (_state.definition!.uploads.isNotEmpty) ...[
                             const SizedBox(height: 14),
@@ -834,14 +888,16 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                                     : 'Recargar formulario',
                               ),
                             )
+                          else if (_state.linkedSave == null &&
+                              widget.linkedCreateScope != null)
+                            _linkedCreateButtons()
                           else if (_state.linkedSave == null)
                             FilledButton.icon(
                               key: const Key('native-form-submit'),
                               onPressed:
                                   _state.saving ||
                                       _state.loading ||
-                                      (widget.invoiceActionScope != null &&
-                                          _state.ambiguous)
+                                      (_nonRepeatable && _state.ambiguous)
                                   ? null
                                   : _submit,
                               icon: _state.saving
@@ -856,12 +912,19 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                               label: Text(
                                 _state.saving
                                     ? 'Guardando…'
+                                    : _nonRepeatable && _state.ambiguous
+                                    ? 'Resultado sin confirmar'
                                     : widget.invoiceActionScope != null
                                     ? _invoiceSubmitLabel(
                                         widget.invoiceActionScope!.action,
                                       )
                                     : _state.ambiguous
                                     ? 'Verificar el mismo intento'
+                                    : widget.appointmentAuxiliaryScope != null
+                                    ? widget.appointmentAuxiliaryScope!.kind ==
+                                              'patient'
+                                          ? 'Guardar paciente'
+                                          : 'Guardar tratamiento'
                                     : widget.stockScope != null
                                     ? 'Revisar y guardar'
                                     : widget.workspaceScope?.photo == true
@@ -942,6 +1005,72 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                 ...fields,
               ],
             ),
+    );
+  }
+
+  Widget _linkedCreateButtons() {
+    final enabled =
+        _state.editable &&
+        !_confirming &&
+        widget.session.saveWarning == null &&
+        _state.fieldEnabled('accion');
+    final offered =
+        (_state.definition!.fields
+                    .where((f) => f.name == 'accion')
+                    .firstOrNull
+                    ?.choices ??
+                const <ClinicalFormChoice>[])
+            .map((v) => v.value)
+            .toSet();
+    Future<void> send(String action) async {
+      if (!enabled) return;
+      _state.change('accion', action);
+      await _submit();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (offered.contains('borrador'))
+          OutlinedButton(
+            key: const Key('native-form-submit'),
+            onPressed: enabled ? () => send('borrador') : null,
+            child: Text(_state.saving ? 'Guardando…' : 'Guardar borrador'),
+          ),
+        const SizedBox(height: 12),
+        if (offered.contains('finalizar'))
+          FilledButton(
+            key: const Key('linked-create-finalize'),
+            onPressed: enabled ? () => send('finalizar') : null,
+            child: const Text('Finalizar sesión'),
+          ),
+      ],
+    );
+  }
+
+  Widget _appointmentsAcknowledgment() {
+    final result = _state.workspaceResult!.appointments!;
+    return ClinicCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Citas creadas: ${result.count}',
+            key: const Key('appointment-created-count'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'El guardado está confirmado. Los servicios y horarios se procesaron con las reglas originales. No vuelvas a enviar esta atención.',
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const Key('appointments-created-ack'),
+            onPressed: _state.acknowledgeWorkspaceResult,
+            child: const Text('Entendido; volver a la agenda'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1081,6 +1210,9 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
   }
 
   Widget _field(ClinicalFormField field) {
+    if (widget.linkedCreateScope != null && field.name == 'accion') {
+      return const SizedBox.shrink();
+    }
     if (!_invoiceFieldVisible(field)) {
       // The unselected payment mode stays private in RAM, not in the payload.
       return const SizedBox.shrink();
@@ -1289,6 +1421,12 @@ class _ClinicalFormScreenState extends State<ClinicalFormScreen> {
                         }
                       : null,
                   child: const Text('Quitar selección'),
+                ),
+              if (field.name == 'paciente' &&
+                  _state.definition?.appointment?.canCreatePatient == true)
+                ClinicalAppointmentAuxiliaryButton(
+                  controller: _state,
+                  kind: 'patient',
                 ),
             ],
           ),

@@ -22,6 +22,8 @@ class ClinicalFormController extends ChangeNotifier {
     this.documentCategory,
     this.controlScope,
     this.linkedScope,
+    this.linkedCreateScope,
+    this.appointmentAuxiliaryScope,
     this.appointmentScope,
     this.stockScope,
     this.workspaceScope,
@@ -41,6 +43,8 @@ class ClinicalFormController extends ChangeNotifier {
   final String? documentCategory;
   final ClinicalControlScope? controlScope;
   final ClinicalLinkedControlScope? linkedScope;
+  final ClinicalLinkedControlCreateScope? linkedCreateScope;
+  final ClinicalAppointmentAuxiliaryScope? appointmentAuxiliaryScope;
   final ClinicalAppointmentActionScope? appointmentScope;
   final ClinicalStockScope? stockScope;
   final ClinicalWorkspaceScope? workspaceScope;
@@ -80,6 +84,8 @@ class ClinicalFormController extends ChangeNotifier {
                 ClinicalFormResource.appointment,
                 ClinicalFormResource.appointmentAction,
                 ClinicalFormResource.linkedControlSession,
+                ClinicalFormResource.linkedControlCreate,
+                ClinicalFormResource.appointmentAuxiliary,
               }.contains(resource) ||
               workspaceScope?.sourceScoped == true) ||
           session.sourceGeneration == _sourceScope);
@@ -154,11 +160,16 @@ class ClinicalFormController extends ChangeNotifier {
       workspaceScope?.action == 'create';
 
   void auxiliaryUnconfirmed() {
-    if (!current || !newPurchase || saving) return;
+    if (!current || !(newPurchase || appointmentDraft) || saving) return;
     needsReload = true;
     failure = const ClinicalFailure('workspace_auxiliary_unconfirmed');
     notifyListeners();
   }
+
+  bool get appointmentDraft =>
+      resource == ClinicalFormResource.appointment ||
+      (resource == ClinicalFormResource.workspace &&
+          workspaceScope?.createsSeries == true);
 
   String _rebaseShape(ClinicalFormDefinition form) {
     Map<String, Object?> field(ClinicalFormField value) => {
@@ -181,6 +192,25 @@ class ClinicalFormController extends ChangeNotifier {
     return jsonEncode({
       'scope': form.workspaceScope?.toJson(),
       'id': form.id,
+      'source': form.sourceName,
+      'source_slug': form.sourceCompanySlug,
+      'appointment': form.appointment == null
+          ? null
+          : {
+              'enabled': form.appointment!.detailsEnabled,
+              'max': form.appointment!.maxDetails,
+              'services': form.appointment!.services,
+              'hours': [
+                for (final value in form.appointment!.hours)
+                  [value.value, value.label],
+              ],
+              'periods': [
+                for (final value in form.appointment!.periods)
+                  [value.value, value.label],
+              ],
+              'patient': form.appointment!.canCreatePatient,
+              'treatment': form.appointment!.canCreateTreatment,
+            },
       'sections': [
         for (final section in form.sections)
           {
@@ -259,6 +289,54 @@ class ClinicalFormController extends ChangeNotifier {
     }
   }
 
+  /// Confirmed inline appointment inserts never replace or submit the parent.
+  Future<bool> rebaseAppointmentAfterAuxiliary() async {
+    if (!appointmentDraft ||
+        !editable ||
+        session.saveWarning != null ||
+        _frozen != null) {
+      if (appointmentDraft && current) auxiliaryUnconfirmed();
+      return false;
+    }
+    final prior = definition!, request = ++_request;
+    loading = true;
+    failure = null;
+    notifyListeners();
+    try {
+      final fresh = await session.api.formDefinition(
+        resource,
+        id: id,
+        workspaceScope: workspaceScope,
+        date: resource == ClinicalFormResource.appointment && id == null
+            ? '${values['fecha_cita'] ?? clinicDate(session.selectedDate)}'
+            : null,
+      );
+      if (!current || request != _request) return false;
+      if (_rebaseShape(prior) != _rebaseShape(fresh)) {
+        needsReload = true;
+        failure = const ClinicalFailure('workspace_rebase_conflict');
+        return false;
+      }
+      definition = fresh;
+      _saveIntent = null;
+      return true;
+    } catch (error) {
+      if (!current || request != _request) return false;
+      if (error is ClinicalFailure && error.endsSession) {
+        session.invalidate(error);
+        return false;
+      }
+      needsReload = true;
+      failure = const ClinicalFailure('workspace_rebase_required');
+      return false;
+    } finally {
+      if (current && request == _request) {
+        loading = false;
+        notifyListeners();
+      }
+    }
+  }
+
   bool get permitted {
     final caps = session.bootstrap?.capabilities;
     if (caps == null) return false;
@@ -292,6 +370,16 @@ class ClinicalFormController extends ChangeNotifier {
             ),
       ClinicalFormResource.appointment =>
         id == null ? caps.agendaCreate : caps.agendaEdit,
+      ClinicalFormResource.appointmentAuxiliary =>
+        appointmentAuxiliaryScope != null &&
+            caps.allows('agenda_quick_${appointmentAuxiliaryScope!.kind}') &&
+            (appointmentAuxiliaryScope!.appointmentId == null
+                ? caps.agendaCreate
+                : caps.agendaEdit),
+      ClinicalFormResource.linkedControlCreate =>
+        linkedCreateScope != null &&
+            id == linkedCreateScope!.appointmentId &&
+            caps.allows('linked_control_write_${linkedCreateScope!.kind}'),
       ClinicalFormResource.appointmentAction =>
         appointmentScope != null &&
             id == appointmentScope!.appointmentId &&
@@ -385,6 +473,8 @@ class ClinicalFormController extends ChangeNotifier {
         documentCategory: documentCategory,
         controlScope: controlScope,
         linkedScope: linkedScope,
+        linkedCreateScope: linkedCreateScope,
+        appointmentAuxiliaryScope: appointmentAuxiliaryScope,
         appointmentScope: appointmentScope,
         stockScope: stockScope,
         workspaceScope: workspaceScope,
@@ -405,6 +495,9 @@ class ClinicalFormController extends ChangeNotifier {
         }
       }
       if (form.purchase != null) values['lines'] = form.purchase!.lines;
+      if (form.appointment?.detailsEnabled == true) {
+        values['appointment_details'] = form.appointment!.initialDetails;
+      }
       loading = false;
       notifyListeners();
     } catch (error) {
@@ -435,6 +528,10 @@ class ClinicalFormController extends ChangeNotifier {
   }
 
   bool fieldEnabled(String name) {
+    if (name == 'appointment_details' &&
+        definition?.appointment?.detailsEnabled == true) {
+      return true;
+    }
     if (name == 'lines' && definition?.purchase != null) return true;
     if (definition?.recipe != null &&
         {'medications', 'manuales'}.contains(name)) {
@@ -470,6 +567,10 @@ class ClinicalFormController extends ChangeNotifier {
         key,
         value is ClinicalRelationOption
             ? value.id
+            : value is List<ClinicalAppointmentDetailItem>
+            ? List.unmodifiable(
+                value.map((item) => Map.unmodifiable(item.toJson())),
+              )
             : value is List<ClinicalPurchaseLine>
             ? List.unmodifiable(
                 value.map((line) => Map.unmodifiable(line.toJson())),
@@ -488,7 +589,11 @@ class ClinicalFormController extends ChangeNotifier {
   );
 
   Future<void> submit({bool confirmationAccepted = false}) async {
-    if (resource == ClinicalFormResource.invoiceAction &&
+    if ({
+          ClinicalFormResource.invoiceAction,
+          ClinicalFormResource.appointmentAuxiliary,
+          ClinicalFormResource.linkedControlCreate,
+        }.contains(resource) &&
         (ambiguous || session.saveWarning != null)) {
       return;
     }
@@ -516,7 +621,12 @@ class ClinicalFormController extends ChangeNotifier {
     _saveIntent = session.beginNativeSave(
       resource,
       intent: _saveIntent,
-      sourceScoped: workspaceScope?.sourceScoped == true,
+      sourceScoped:
+          workspaceScope?.sourceScoped == true ||
+          {
+            ClinicalFormResource.appointmentAuxiliary,
+            ClinicalFormResource.linkedControlCreate,
+          }.contains(resource),
     );
     saving = true;
     failure = null;
@@ -526,6 +636,8 @@ class ClinicalFormController extends ChangeNotifier {
     try {
       final linkedResult = resource == ClinicalFormResource.linkedControlSession
           ? await session.api.saveLinkedControlForm(form, _frozen!)
+          : resource == ClinicalFormResource.linkedControlCreate
+          ? await session.api.createLinkedControlForm(form, _frozen!)
           : null;
       final genericResult = linkedResult == null
           ? await session.api.saveFormResult(form, _frozen!, files: uploads)
@@ -541,6 +653,7 @@ class ClinicalFormController extends ChangeNotifier {
           outcome: linkedResult.outcome,
           finalized: linkedResult.finalized,
           errorsNeedReload: linkedResult.errorsNeedReload,
+          linkedControl: linkedResult.linkedControl,
         );
         saving = false;
         ambiguous = false;
@@ -643,14 +756,25 @@ class ClinicalFormController extends ChangeNotifier {
       names.addAll(definition?.uploads.map((item) => item.field) ?? const []);
       if (definition?.recipe != null) names.addAll({'medications', 'manuales'});
       if (definition?.purchase != null) names.add('lines');
+      if (definition?.appointment?.detailsEnabled == true) {
+        names.add('appointment_details');
+      }
+      final offeredErrors = safe.fieldErrors.map(
+        (key, value) => MapEntry(
+          key == 'detalles_agenda' && definition?.appointment != null
+              ? 'appointment_details'
+              : key,
+          value,
+        ),
+      );
       fieldErrors = Map.unmodifiable(
         Map<String, List<String>>.fromEntries(
-          safe.fieldErrors.entries.where((entry) => names.contains(entry.key)),
+          offeredErrors.entries.where((entry) => names.contains(entry.key)),
         ),
       );
       nonFieldErrors = [
         ...safe.nonFieldErrors,
-        if (safe.fieldErrors.keys.any((name) => !names.contains(name))) 'No se pudo validar un dato no editable. Volvé a cargar el formulario o revisalo en el sistema.',
+        if (offeredErrors.keys.any((name) => !names.contains(name))) 'No se pudo validar un dato no editable. Volvé a cargar el formulario o revisalo en el sistema.',
       ];
       // Don't retain unknown/readonly field names or values from an error.
       failure = const ClinicalFailure('validation_error', status: 422);

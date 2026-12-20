@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from clinica.models import CitaClinica, Paciente, ProfesionalSalud, ServicioClinico
 from core.audit_context import reset_audit_request, set_audit_request
-from core.models import RegistroAuditoria, RolSistema, Usuario
+from core.models import Empresa, RegistroAuditoria, RolSistema, Usuario
 from crm.forms import CitaClienteForm
 from crm.models import BloqueoDisponibilidadMedica, CitaCliente
 from crm.test_citas_virtuales import _VirtualFixtures
@@ -139,6 +139,13 @@ class NativeAppointmentWriteTests(_VirtualFixtures):
         del request.clinica_native_check_source
         with self.assertRaises(PermissionDenied):
             writes.prepare(request)
+
+    def test_native_source_serialization_does_not_block_clinical_foreign_key_share(self):
+        manager = Empresa.objects
+        with transaction.atomic(), patch.object(manager, "select_for_update", wraps=manager.select_for_update) as lock:
+            context = writes._context(self.request(), lock=True)
+        self.assertEqual(context.source.pk, self.hospital.pk)
+        lock.assert_called_once_with(no_key=True)
 
     def test_original_save_hook_still_notifies_immediately_by_default(self):
         form = CitaClienteForm(self.fields(estado="pendiente"), empresa=self.hospital, usuario=self.admin, initialize_catalogs=False)

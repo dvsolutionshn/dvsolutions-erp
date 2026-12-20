@@ -3014,6 +3014,29 @@ def buscar_clientes_cita(request, empresa_slug):
     })
 
 
+def _guardar_paciente_rapido_cita(empresa, form, usuario):
+    """Original quick-patient save, shared without rendering or new authority."""
+    from clinica.views import _proximo_codigo_expediente, _sincronizar_cliente_facturacion_paciente
+
+    with transaction.atomic():
+        Empresa.objects.select_for_update().get(pk=empresa.pk)
+        codigo = _proximo_codigo_expediente(empresa)
+        prefijo, numero = codigo.rsplit("-", 1)
+        while Paciente.objects.filter(empresa=empresa, expediente_codigo=codigo).exists():
+            numero = str(int(numero) + 1).zfill(5)
+            codigo = f"{prefijo}-{numero}"
+
+        paciente = form.save(commit=False)
+        paciente.empresa = empresa
+        paciente.expediente_codigo = codigo
+        paciente.creado_por = usuario
+        paciente.activo = True
+        paciente.save()
+        _sincronizar_cliente_facturacion_paciente(paciente)
+
+    return paciente
+
+
 @login_required
 @require_POST
 def crear_paciente_rapido_cita(request, empresa_slug):
@@ -3049,23 +3072,7 @@ def crear_paciente_rapido_cita(request, empresa_slug):
             status=400,
         )
 
-    from clinica.views import _proximo_codigo_expediente, _sincronizar_cliente_facturacion_paciente
-
-    with transaction.atomic():
-        Empresa.objects.select_for_update().get(pk=empresa.pk)
-        codigo = _proximo_codigo_expediente(empresa)
-        prefijo, numero = codigo.rsplit("-", 1)
-        while Paciente.objects.filter(empresa=empresa, expediente_codigo=codigo).exists():
-            numero = str(int(numero) + 1).zfill(5)
-            codigo = f"{prefijo}-{numero}"
-
-        paciente = form.save(commit=False)
-        paciente.empresa = empresa
-        paciente.expediente_codigo = codigo
-        paciente.creado_por = request.user
-        paciente.activo = True
-        paciente.save()
-        _sincronizar_cliente_facturacion_paciente(paciente)
+    paciente = _guardar_paciente_rapido_cita(empresa, form, request.user)
 
     contacto = {"id": paciente.id, "nombre": paciente.nombre}
     if not datos_paciente_limitados(request.user, empresa_operativa):
@@ -3158,6 +3165,28 @@ def crear_tipo_consulta_rapido(request, empresa_slug):
     })
 
 
+def _validar_nombre_tratamiento_rapido(nombre):
+    """Original whitespace/length validation, shared by both presentations."""
+    nombre = " ".join((nombre or "").split())
+    if len(nombre) < 3 or len(nombre) > 180:
+        raise ValidationError("Escriba un nombre de tratamiento entre 3 y 180 caracteres.")
+    return nombre
+
+
+def _guardar_tratamiento_rapido_agenda(empresa, nombre, usuario):
+    """Original treatment option lookup/reactivation; caller authorizes its scope."""
+    opcion, creada = OpcionServicioAgenda.objects.get_or_create(
+        empresa=empresa,
+        categoria="tratamientos",
+        nombre__iexact=nombre,
+        defaults={"nombre": nombre, "creado_por": usuario, "activo": True},
+    )
+    if not creada and not opcion.activo:
+        opcion.activo = True
+        opcion.save(update_fields=["activo"])
+    return opcion, creada
+
+
 @login_required
 @require_POST
 def crear_tratamiento_rapido(request, empresa_slug):
@@ -3170,22 +3199,43 @@ def crear_tratamiento_rapido(request, empresa_slug):
         or request.user.tiene_permiso_erp("puede_configuracion_clinica", empresa)
     ):
         return JsonResponse({"ok": False, "error": "No tiene permiso para agregar tratamientos."}, status=403)
-    nombre = " ".join((request.POST.get("nombre") or "").split())
-    if len(nombre) < 3 or len(nombre) > 180:
+    try:
+        nombre = _validar_nombre_tratamiento_rapido(request.POST.get("nombre"))
+    except ValidationError as exc:
         return JsonResponse(
-            {"ok": False, "error": "Escriba un nombre de tratamiento entre 3 y 180 caracteres."},
+            {"ok": False, "error": exc.messages[0]},
             status=400,
         )
-    opcion, creada = OpcionServicioAgenda.objects.get_or_create(
-        empresa=empresa,
-        categoria="tratamientos",
-        nombre__iexact=nombre,
-        defaults={"nombre": nombre, "creado_por": request.user, "activo": True},
-    )
-    if not creada and not opcion.activo:
-        opcion.activo = True
-        opcion.save(update_fields=["activo"])
+    opcion, creada = _guardar_tratamiento_rapido_agenda(empresa, nombre, request.user)
     return JsonResponse({"ok": True, "creada": creada, "opcion": {"id": opcion.id, "nombre": opcion.nombre}})
+
+
+def _datos_progreso_servicios_paciente(empresa, paciente, formulario_recurso):
+    """Original read-only progress query; native supplies an uninitialized form."""
+    paciente_id = paciente.pk
+    completadas = CitaCliente.objects.filter(
+        empresa=empresa,
+        paciente=paciente,
+        estado="realizada",
+        sesion_servicio__isnull=False,
+    ).select_related("servicio_clinico")
+    terapias = []
+    camara = []
+    for cita in completadas:
+        recurso = formulario_recurso._recurso_capacidad_servicio(cita.servicio_clinico)
+        if recurso == "terapias" and cita.fase_servicio:
+            terapias.append({"fase": cita.fase_servicio, "sesion": cita.sesion_servicio})
+        elif recurso == "camara_hiperbarica":
+            camara.append(cita.sesion_servicio)
+    programa_terapia = ProgramaTerapiaPostQuirurgica.objects.filter(
+        empresa=empresa, paciente_id=paciente_id, activo=True
+    ).first()
+    return {
+        "ok": True,
+        "terapias": terapias,
+        "camara": camara,
+        "terapias_habilitadas": max(30, programa_terapia.sesiones_habilitadas) if programa_terapia else 30,
+    }
 
 
 @login_required
@@ -3200,30 +3250,8 @@ def progreso_servicios_paciente(request, empresa_slug):
     paciente = Paciente.objects.filter(empresa=empresa, activo=True, id=paciente_id).first()
     if not paciente:
         return JsonResponse({"ok": False, "error": "Seleccione un paciente válido."}, status=400)
-    completadas = CitaCliente.objects.filter(
-        empresa=empresa,
-        paciente=paciente,
-        estado="realizada",
-        sesion_servicio__isnull=False,
-    ).select_related("servicio_clinico")
-    terapias = []
-    camara = []
     formulario_recurso = CitaClienteForm(empresa=empresa)
-    for cita in completadas:
-        recurso = formulario_recurso._recurso_capacidad_servicio(cita.servicio_clinico)
-        if recurso == "terapias" and cita.fase_servicio:
-            terapias.append({"fase": cita.fase_servicio, "sesion": cita.sesion_servicio})
-        elif recurso == "camara_hiperbarica":
-            camara.append(cita.sesion_servicio)
-    programa_terapia = ProgramaTerapiaPostQuirurgica.objects.filter(
-        empresa=empresa, paciente_id=paciente_id, activo=True
-    ).first()
-    return JsonResponse({
-        "ok": True,
-        "terapias": terapias,
-        "camara": camara,
-        "terapias_habilitadas": max(30, programa_terapia.sesiones_habilitadas) if programa_terapia else 30,
-    })
+    return JsonResponse(_datos_progreso_servicios_paciente(empresa, paciente, formulario_recurso))
 
 
 def _numero_contacto_cita(cita):

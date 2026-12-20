@@ -10,7 +10,7 @@ from django.test.utils import CaptureQueriesContext
 
 from crm import test_citas_virtuales as original
 from crm.models import CitaCliente
-from clinica.models import CitaClinica
+from clinica.models import CitaClinica, ServicioClinico
 from core.models import Usuario
 
 from . import auth, mutations, native_agenda_extras as extra
@@ -53,7 +53,7 @@ class NativeAgendaExtrasCases(original._VirtualFixtures):
         request = self.request()
         with patch("crm.forms.asegurar_profesionales_agenda_base") as seeding:
             context = extra.series_context(request)
-            schema = extra.series_fields(context)
+            schema = extra.series_fields(context, request)
         seeding.assert_not_called()
         self.assertEqual(before, (CitaCliente.objects.count(), CitaClinica.objects.count()))
         self.assertNotIn("pending", schema)
@@ -72,6 +72,25 @@ class NativeAgendaExtrasCases(original._VirtualFixtures):
         self.assertEqual({str(row.grupo_atencion) for row in rows}, {result["group"]})
         self.assertTrue(all(row.virtual and row.pagada and not row.cortesia for row in rows))
         self.assertEqual(CitaClinica.objects.filter(pk__in=[row.cita_clinica_id for row in rows]).count(), 3)
+
+    def test_advanced_series_keeps_original_single_detail_and_session_increment_rules(self):
+        service = ServicioClinico.objects.create(empresa=self.hospital, nombre="Cámara hiperbárica", categoria="tratamiento", duracion_minutos=60)
+        choice = {"tipo": "camara", "clave": "camara-2", "sesion": 2, "hora": "10:00", "periodo": "AM"}
+        for details in ([choice, {**choice, "clave": "camara-3", "sesion": 3, "hora": "11:00"}], [{**choice, "sesion": 21}]):
+            request = self.request()
+            with self.assertRaises(FormErrors):
+                extra.validate_series(request, extra.series_context(request),
+                    self.fields(servicio_clinico=str(service.pk), appointment_details=details))
+        self.assertFalse(CitaCliente.objects.exists())
+        request = self.request()
+        schema = extra.prepare(request)
+        self.assertTrue(schema["appointment"]["details_enabled"])
+        body = {"fields": self.fields(servicio_clinico=str(service.pk), appointment_details=[choice]),
+            "revision": schema["revision"], "submission_key": schema["submission_key"]}
+        result = extra.submit(request, "series", "create", body)
+        rows = list(CitaCliente.objects.filter(pk__in=result["created_ids"]).order_by("fecha_hora"))
+        self.assertEqual([row.sesion_servicio for row in rows], [2, 3, 4])
+        self.assertEqual(result["count"], 3)
 
     def test_series_never_silently_degrades_to_one_appointment(self):
         for changes in ({"crear_serie": False}, {"cantidad_serie": "1"}, {"cantidad_serie": "31"}):
@@ -101,7 +120,8 @@ class NativeAgendaExtrasCases(original._VirtualFixtures):
     def test_photo_write_protocol_is_explicitly_pending_not_a_fake_live_capability(self):
         self.assertEqual(set(extra.PHOTO_INTEGRATION_PENDING), {"appointment", "product", "patient"})
         self.assertFalse(hasattr(extra, "submit_photo"))
-        schema = extra.series_fields(extra.series_context(self.request()))
+        request = self.request()
+        schema = extra.series_fields(extra.series_context(request), request)
         self.assertEqual(schema["title"], "Agendar serie de citas")
 
     def test_changing_between_own_cards_and_hospital_source_before_save_is_stale_not_a_new_series(self):

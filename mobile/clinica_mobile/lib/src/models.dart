@@ -122,6 +122,7 @@ class AppointmentSummary {
     this.wallClock = false,
     this.canEdit = false,
     this.linkedControls = const [],
+    this.controlActions = const [],
     this.actions = const [],
     this.photos,
   });
@@ -142,6 +143,7 @@ class AppointmentSummary {
   /// API values are clinic wall-clock components, never device-zone instants.
   final bool wallClock;
   final List<ClinicalLinkedControlDescriptor> linkedControls;
+  final List<ClinicalAppointmentControlAction> controlActions;
   final List<ClinicalAppointmentAction> actions;
   final ClinicalPhotoDescriptor? photos;
   DateTime get displayStart => wallClock ? startsAt : startsAt.toLocal();

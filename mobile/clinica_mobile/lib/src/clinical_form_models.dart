@@ -1,3 +1,6 @@
+import 'clinical_appointment_models.dart';
+export 'clinical_appointment_models.dart';
+
 enum ClinicalFormResource {
   patient('patients', 'paciente'),
   registrationLink('patients', 'enlace de registro'),
@@ -6,6 +9,7 @@ enum ClinicalFormResource {
   workspace('workspace', 'gestión autorizada'),
   invoiceAction('invoices', 'acción de factura'),
   appointment('agenda', 'cita'),
+  appointmentAuxiliary('agenda', 'alta auxiliar de cita'),
   appointmentAction('agenda', 'acción de cita'),
   note('notes', 'nota clínica'),
   recipe('recipes', 'receta'),
@@ -14,6 +18,7 @@ enum ClinicalFormResource {
   plan('plans', 'plan de tratamiento'),
   controlSession('controls', 'sesión de control'),
   linkedControlSession('controls', 'sesión de la cita'),
+  linkedControlCreate('agenda', 'primer control de la cita'),
   controlCapacity('controls', 'cupo de control');
 
   const ClinicalFormResource(this.path, this.label);
@@ -99,6 +104,7 @@ class ClinicalSavedResult {
     this.series,
     this.preconsultation,
     this.invoiceDeliveryStatus,
+    this.appointments,
   });
   final String id;
   final ClinicalRelationOption? selected;
@@ -107,11 +113,67 @@ class ClinicalSavedResult {
   final ClinicalSeriesCreated? series;
   final ClinicalPreconsultationLink? preconsultation;
   final String? invoiceDeliveryStatus;
+  final ClinicalAppointmentsCreated? appointments;
   bool get requiresReview => outcome == 'saved_requires_review';
   bool get requiresAcknowledgment =>
       series != null ||
       preconsultation != null ||
-      invoiceDeliveryStatus != null;
+      invoiceDeliveryStatus != null ||
+      appointments != null;
+}
+
+class ClinicalAppointmentsCreated {
+  const ClinicalAppointmentsCreated(this.createdIds);
+  final List<String> createdIds;
+  int get count => createdIds.length;
+}
+
+class ClinicalAppointmentAuxiliaryScope {
+  const ClinicalAppointmentAuxiliaryScope({
+    required this.kind,
+    required this.sourceCompanySlug,
+    this.appointmentId,
+  });
+  final String kind, sourceCompanySlug;
+  final String? appointmentId;
+  Map<String, Object?> toJson() => {
+    'kind': kind,
+    'appointment_id': appointmentId == null ? null : int.parse(appointmentId!),
+    'source_company_slug': sourceCompanySlug,
+  };
+}
+
+class ClinicalLinkedControlCreateScope {
+  const ClinicalLinkedControlCreateScope({
+    required this.patientId,
+    required this.kind,
+    required this.appointmentId,
+    required this.sourceCompanySlug,
+  });
+  final String patientId, kind, appointmentId, sourceCompanySlug;
+  Map<String, Object?> toJson() => {
+    'patient_id': int.parse(patientId),
+    'kind': kind,
+    'program_id': null,
+    'session_id': null,
+    'appointment_id': int.parse(appointmentId),
+    'source_company_slug': sourceCompanySlug,
+  };
+}
+
+class ClinicalAppointmentControlAction {
+  const ClinicalAppointmentControlAction({
+    required this.scope,
+    required this.label,
+    required this.sourceName,
+    required this.sourceInitial,
+    required this.canCreate,
+    required this.canRead,
+    required this.locked,
+  });
+  final ClinicalLinkedControlCreateScope scope;
+  final String label, sourceName, sourceInitial;
+  final bool canCreate, canRead, locked;
 }
 
 class ClinicalSeriesCreated {
@@ -220,11 +282,13 @@ class ClinicalLinkedControlSave {
     required this.errorsNeedReload,
     this.fieldErrors = const {},
     this.nonFieldErrors = const [],
+    this.linkedControl,
   });
   final String id, outcome;
   final bool finalized, errorsNeedReload;
   final Map<String, List<String>> fieldErrors;
   final List<String> nonFieldErrors;
+  final ClinicalLinkedControlDescriptor? linkedControl;
   bool get draftSaved => outcome == 'draft_saved';
 }
 
@@ -270,10 +334,16 @@ class ClinicalFormChoice {
 }
 
 class ClinicalRelationOption {
-  const ClinicalRelationOption(this.id, this.label, {this.invoiceDefaults});
+  const ClinicalRelationOption(
+    this.id,
+    this.label, {
+    this.invoiceDefaults,
+    this.appointmentChoice,
+  });
   final String id;
   final String label;
   final ClinicalInvoiceLineDefaults? invoiceDefaults;
+  final ClinicalAppointmentChoice? appointmentChoice;
 }
 
 class ClinicalInvoiceLineDefaults {
@@ -332,6 +402,9 @@ class ClinicalFormDefinition {
     this.documentCategory,
     this.controlScope,
     this.linkedScope,
+    this.linkedCreateScope,
+    this.appointmentAuxiliaryScope,
+    this.appointment,
     this.appointmentScope,
     this.title,
     this.helpText,
@@ -340,6 +413,7 @@ class ClinicalFormDefinition {
     this.invoiceActionScope,
     this.purchase,
     this.sourceName,
+    this.sourceCompanySlug,
     this.subjectName,
   });
   final ClinicalFormResource resource;
@@ -357,6 +431,9 @@ class ClinicalFormDefinition {
   final String? documentCategory;
   final ClinicalControlScope? controlScope;
   final ClinicalLinkedControlScope? linkedScope;
+  final ClinicalLinkedControlCreateScope? linkedCreateScope;
+  final ClinicalAppointmentAuxiliaryScope? appointmentAuxiliaryScope;
+  final ClinicalAppointmentForm? appointment;
   final ClinicalAppointmentActionScope? appointmentScope;
   final String? title, helpText;
   final ClinicalStockScope? stockScope;
@@ -364,6 +441,7 @@ class ClinicalFormDefinition {
   final ClinicalInvoiceActionScope? invoiceActionScope;
   final ClinicalPurchaseForm? purchase;
   final String? sourceName;
+  final String? sourceCompanySlug;
   final String? subjectName;
   Iterable<ClinicalFormField> get fields =>
       sections.expand((section) => section.fields);

@@ -74,7 +74,7 @@ def prepare(request, feature="series", action="create", record_id=None, patient_
     scope = workspace_contract.scope("clinical", "series", "create")
     revision = appointment_writes._revision(request, context)
     key = mutations.issue(request, "workspace_save", None, revision, scope=scope)
-    schema = series_fields(context)
+    schema = series_fields(context, request)
     schema.update(scope=scope, revision=revision, submission_key=key)
     if context.source.pk != context.selected.pk:
         schema["source_company"] = {"slug": context.source.slug, "name": context.source.nombre,
@@ -149,10 +149,11 @@ def series_context(request, *, lock=False):
     return context
 
 
-def series_fields(context):
+def series_fields(context, request):
     """Original form presentation; only prepare() issues a bound intent."""
     schema = write_forms.form_schema(context.form, SERIES_SECTIONS,
         resource_id=None, revision="", submission_key="")
+    schema["appointment"] = appointment_writes.metadata(request, context)
     schema.update(title="Agendar serie de citas",
         submit_confirmation={"always": True, "title": "Generar serie de citas",
             "message": "Se crearán todas las citas indicadas a la misma hora, omitiendo los domingos según el formulario original.",
@@ -163,7 +164,7 @@ def series_fields(context):
 def validate_series(request, context, fields):
     """Same original form/validators; a disabled series never becomes one cite."""
     allowed = {name for _, names in SERIES_SECTIONS for name in names}
-    data = write_forms.read_values(context.form, fields, allowed_names=allowed)
+    data = appointment_writes.read_values(context, fields, allowed_names=allowed)
     form = context.form
     previous = "pendiente"
     state = data.get("estado") or previous

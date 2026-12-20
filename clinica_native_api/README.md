@@ -171,7 +171,7 @@ convierte permisos de una clínica en derechos sobre otra. Los controles propios
 históricos de las otras clínicas siguen en consulta, sin adquirir un gate nuevo
 de Hospital ni trasladarse entre pacientes/empresas.
 
-`linked_controls` sólo edita sesiones existentes, con los ModelForms y guardado
+`linked_controls` edita sesiones existentes, con los ModelForms y guardado
 atómico CRM originales. Fase/número impuestos por cita no son asignables. No
 inicializa ni crea sesiones/programas en GET, no altera citas/pagos y no envía
 avisos. Las sesiones finalizadas conservan su bloqueo.
@@ -202,7 +202,49 @@ ejecutan facturación ni el guardado general que recalcula otros campos.
 Los guardados originales de CRM se comparten mediante helpers con defaults web
 intactos. Sólo la llamada nativa difiere sus avisos originales hasta el commit;
 rollback/recibo repetido no envían de nuevo. No se certifica entrega al paciente.
-Disponibilidad/bloqueos, series y fotos de citas siguen como subbloques pendientes.
+Disponibilidad/bloqueos, series y fotos de citas tienen sus adaptadores separados.
+
+### Completar el formulario y el primer control con cita
+
+`appointment_writes` presenta metadatos tipados de los detalles originales,
+progreso y selección de tratamientos; los valores se vinculan a `CitaClienteForm`
+y a su parser original, nunca a una nueva regla de capacidad, agenda o clínica.
+Los GET no inicializan catálogos. Se conservan los límites originales del
+constructor Hospital y la agenda espejo. Las notificaciones que el guardado
+original fuerza activas se explican como campos informativos, no como un opt-out.
+
+`appointment_auxiliaries` adapta las altas rápidas originales de paciente y
+tratamiento con ámbito exacto `{kind,appointment_id,source_company_slug}`,
+vinculado a la empresa/sesión, permisos y revisión del formulario padre. Sus
+helpers, validación de nombre y lectura de progreso son compartidos con las
+vistas originales, cuyas pantallas y comportamiento se mantienen. El cliente
+renueva y compara el esquema antes de recuperar su borrador; nunca autoenvía.
+La creación múltiple guarda sólo los IDs técnicos exactos del resultado en el
+comprobante, no datos clínicos ni una consulta de grupo reconstruida al repetir.
+
+`GET agenda/<appointment_id>/controls/<kind>/` añade consulta del control cerrado
+o pendiente; `GET .../form/` prepara el primer registro y POST lo guarda mediante
+el mismo contexto, formularios y helper original. Crear usa un ámbito distinto
+de editar: programa y sesión son siempre null en el ámbito y se resuelven en el
+servidor. El resultado identifica la nueva sesión, no la cita del recurso.
+La auditoría técnica obligatoria del primer registro y el comprobante se guardan
+en la misma transacción; errores revierten todo. Los errores clínicos sólo se
+devuelven en la respuesta, nunca se persisten en el comprobante.
+
+`GET agenda/controls/<kind>/` es la lista por tipo/día con paginación acotada,
+sin formularios ni cuerpos clínicos fuera de página. Mantiene autorización por
+área y origen, no inventa el requisito de agenda general para el acceso clínico
+de Hospital. Leer no exige el flag de escritura. Los estados finalizados, permisos
+de sólo lectura y filtros de origen/empresa siguen bloqueando modificaciones.
+Las capacidades de altas rápidas del bootstrap no ejecutan la puerta del origen:
+una denegación de Hospital no invalida la sesión ni los pacientes propios de otra
+clínica. Preparar o guardar sigue comprobando esa puerta obligatoriamente.
+Los bloqueos de empresa de Citas/controles usan `no_key=True` para no oponerse al
+`KEY SHARE` de claves foráneas de guardados clínicos concurrentes que ya tienen
+el paciente bloqueado. Las pruebas SQLite verifican la intención y rollback;
+no certifican todos los intercalados de PostgreSQL ni escritores web antiguos.
+No se añade borrado físico de citas por elección expresa del usuario; Cancelar
+continúa usando su operación original. No cambian web ni facturación.
 
 ## Enlace de registro de paciente nuevo
 

@@ -24,7 +24,7 @@ TTL_SECONDS = 900
 KEY_PATTERN = re.compile(r"[a-f0-9]{32}\Z")
 ACTIONS = frozenset({"patient_create", "patient_edit", "appointment_create", "appointment_edit",
                      "history_note_create", "history_note_edit", "recipe_create", "document_create",
-                     "treatment_create", "plan_create", "control_session_save", "control_slot_add", "linked_control_edit", "agenda_action",
+                     "treatment_create", "plan_create", "control_session_save", "control_slot_add", "linked_control_edit", "linked_control_create", "agenda_action", "appointment_auxiliary",
                      "registration_link_create", "product_create", "product_edit", "stock_operation", "workspace_save", "invoice_action"})
 LINKED_OUTCOMES = frozenset({"draft", "finalized", "draft_saved"})
 
@@ -89,6 +89,26 @@ def _scope(action, resource_id, scope=None):
                 or not isinstance(scope.get("source_company_slug"), str)
                 or scope["source_company_slug"] not in {"hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"}):
             raise APIError("invalid_request", "El contexto de la acción de agenda no es válido.")
+        return dict(scope)
+    if action == "appointment_auxiliary":
+        if (not isinstance(scope, dict) or set(scope) != {"kind", "appointment_id", "source_company_slug"}
+                or not isinstance(scope.get("kind"), str) or scope["kind"] not in {"patient", "treatment"}
+                or scope.get("appointment_id") != resource_id
+                or (resource_id is not None and not _positive_id(resource_id))
+                or not isinstance(scope.get("source_company_slug"), str)
+                or scope["source_company_slug"] not in {"hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"}):
+            raise APIError("invalid_request", "El contexto del alta auxiliar de la cita no es válido.")
+        return dict(scope)
+    if action == "linked_control_create":
+        if (not isinstance(scope, dict) or set(scope) != {
+                "patient_id", "kind", "program_id", "session_id", "appointment_id", "source_company_slug"}
+                or any(not _positive_id(scope.get(name)) for name in ("patient_id", "appointment_id"))
+                or scope.get("appointment_id") != resource_id
+                or scope.get("program_id") is not None or scope.get("session_id") is not None
+                or scope.get("source_company_slug") != "hospital_mia"
+                or not isinstance(scope.get("kind"), str)
+                or scope["kind"] not in {"camara_hiperbarica", "terapias_postquirurgicas"}):
+            raise APIError("invalid_request", "El contexto del primer control con cita no es válido.")
         return dict(scope)
     if action == "linked_control_edit":
         if (not isinstance(scope, dict) or set(scope) != {
@@ -199,6 +219,17 @@ def _linked_receipt(grant):
             "finalized": outcome == "finalized", "errors_need_reload": outcome == "draft_saved"}
 
 
+def _appointment_result(result):
+    """Exact technical IDs of the original multi-attention save, never its body."""
+    ids = result.get("created_ids") if isinstance(result, dict) else None
+    if (not isinstance(result, dict) or set(result) != {"id", "outcome", "created_ids"}
+            or result.get("outcome") != "appointments_created" or not _positive_id(result.get("id"))
+            or not isinstance(ids, list) or not 1 <= len(ids) <= 32
+            or any(not _positive_id(pk) for pk in ids) or len(set(ids)) != len(ids) or ids[0] != result["id"]):
+        raise APIError("service_unavailable", "No se pudo confirmar el grupo de citas guardado.", 503)
+    return {**result, "saved": True, "count": len(ids)}
+
+
 def issue(request, action, resource_id, revision, *, scope=None):
     scope = _scope(action, resource_id, scope)
     with transaction.atomic():
@@ -248,13 +279,24 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
                     or not constant_time_compare(str(grant.get("payload_hash", "")), payload_hash)):
                 raise APIError("submission_conflict", "Este intento ya fue utilizado. Revisá la factura.", 409)
             context = authorize(replay=True)
+        elif action == "linked_control_create" and "result_id" in grant:
+            # A matching first-registration receipt acknowledges the session it
+            # already created; it can never overwrite that session or initialize
+            # another one. Fresh source/actor/area authorization still applies.
+            if (not _positive_id(grant.get("result_id"))
+                    or not constant_time_compare(str(grant.get("payload_hash", "")), payload_hash)):
+                raise APIError("submission_conflict", "Este intento ya fue utilizado. Revisá el control.", 409)
+            context = authorize(replay=True)
         else:
             context = authorize()
         if "result_id" in grant:
             if not constant_time_compare(str(grant.get("payload_hash", "")), payload_hash):
                 raise APIError("submission_conflict", "Este intento ya fue utilizado. Consultá el registro antes de continuar.", 409)
-            if action == "linked_control_edit":
+            if action in {"linked_control_edit", "linked_control_create"}:
                 return _linked_receipt(grant)
+            if action == "appointment_create" and "appointment_created_ids" in grant:
+                return _appointment_result({"id": grant["result_id"], "outcome": "appointments_created",
+                                            "created_ids": grant["appointment_created_ids"]})
             result = {"id": grant["result_id"], "saved": True}
             if action == "workspace_save" and "workspace_outcome" in grant:
                 saved_result = {"id": grant["result_id"], "outcome": grant["workspace_outcome"]}
@@ -267,11 +309,15 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
         result_id = save(context, fields)
         if action == "invoice_action" and result_id != resource_id:
             raise APIError("service_unavailable", "No se pudo confirmar la factura seleccionada.", 503)
-        linked = _linked_result(result_id) if action == "linked_control_edit" else None
+        linked = _linked_result(result_id) if action in {"linked_control_edit", "linked_control_create"} else None
         if linked is not None:
             result_id = linked["id"]
-            if result_id != resource_id:
+            if action == "linked_control_edit" and result_id != resource_id:
                 raise APIError("service_unavailable", "No se pudo confirmar la sesión seleccionada.", 503)
+        appointment_result = None
+        if action == "appointment_create" and isinstance(result_id, dict):
+            appointment_result = _appointment_result(result_id)
+            result_id = appointment_result["id"]
         workspace_review = None
         if action == "workspace_save" and isinstance(result_id, dict):
             workspace_review = _workspace_result(result_id, scope)
@@ -281,10 +327,12 @@ def execute(request, action, resource_id, payload, *, authorize, revision, save,
         grant.update({"payload_hash": payload_hash, "result_id": result_id})
         if linked is not None:
             grant["result_outcome"] = linked["outcome"]
+        if appointment_result is not None:
+            grant["appointment_created_ids"] = appointment_result["created_ids"]
         if workspace_review is not None:
             grant["workspace_outcome"] = workspace_review["outcome"]
             if workspace_review["outcome"] == "series_created":
                 grant["workspace_created_ids"] = workspace_review["created_ids"]
         data[SESSION_KEY] = grants
         _store(row, data, native)
-        return linked if linked is not None else workspace_review if workspace_review is not None else {"id": result_id, "saved": True}
+        return linked if linked is not None else appointment_result if appointment_result is not None else workspace_review if workspace_review is not None else {"id": result_id, "saved": True}

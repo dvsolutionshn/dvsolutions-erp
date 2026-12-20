@@ -28,6 +28,7 @@ part 'clinical_products_api.dart';
 part 'clinical_workspace_api.dart';
 part 'clinical_photos_api.dart';
 part 'clinical_invoices_api.dart';
+part 'clinical_appointment_extras_api.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {
@@ -952,6 +953,8 @@ class ClinicalApiClient {
     String? patientId,
     ClinicalControlScope? controlScope,
     ClinicalLinkedControlScope? linkedScope,
+    ClinicalLinkedControlCreateScope? linkedCreateScope,
+    ClinicalAppointmentAuxiliaryScope? appointmentAuxiliaryScope,
     ClinicalAppointmentActionScope? appointmentScope,
     ClinicalStockScope? stockScope,
     ClinicalWorkspaceScope? workspaceScope,
@@ -968,12 +971,14 @@ class ClinicalApiClient {
     if (date != null) _day(date);
     final json = await _request(
       'GET',
-      '${_formResourcePath(resource, id: resource == ClinicalFormResource.controlSession ? null : id, noteScope: noteScope, patientId: patientId, documentKind: documentKind, controlScope: controlScope, linkedScope: linkedScope, appointmentScope: appointmentScope, stockScope: stockScope, workspaceScope: workspaceScope, invoiceActionScope: invoiceActionScope)}form/',
+      '${_formResourcePath(resource, id: resource == ClinicalFormResource.controlSession ? null : id, noteScope: noteScope, patientId: patientId, documentKind: documentKind, controlScope: controlScope, linkedScope: linkedScope, linkedCreateScope: linkedCreateScope, appointmentAuxiliaryScope: appointmentAuxiliaryScope, appointmentScope: appointmentScope, stockScope: stockScope, workspaceScope: workspaceScope, invoiceActionScope: invoiceActionScope)}form/',
       headers: _headers(scope),
       expectedCompany: scope.company.slug,
       query: {
         'date': ?date,
         'category': ?documentCategory,
+        if (resource == ClinicalFormResource.appointmentAuxiliary)
+          'appointment_id': ?appointmentAuxiliaryScope?.appointmentId,
         if (resource == ClinicalFormResource.invoiceAction)
           ..._invoiceActionQuery(invoiceActionScope!),
         if (resource == ClinicalFormResource.workspace)
@@ -1005,6 +1010,8 @@ class ClinicalApiClient {
       documentCategory: documentCategory,
       controlScope: controlScope,
       linkedScope: linkedScope,
+      linkedCreateScope: linkedCreateScope,
+      appointmentAuxiliaryScope: appointmentAuxiliaryScope,
       appointmentScope: appointmentScope,
       stockScope: stockScope,
       workspaceScope: workspaceScope,
@@ -1022,6 +1029,8 @@ class ClinicalApiClient {
     ClinicalStockScope? stockScope,
     ClinicalWorkspaceScope? workspaceScope,
     ClinicalInvoiceActionScope? invoiceActionScope,
+    ClinicalAppointmentAuxiliaryScope? appointmentAuxiliaryScope,
+    ClinicalLinkedControlCreateScope? linkedCreateScope,
     String query = '',
     int page = 1,
     int pageSize = 25,
@@ -1076,6 +1085,15 @@ class ClinicalApiClient {
                 item['details'] != null
             ? _invoiceLineDefaults(item['details'])
             : null,
+        appointmentChoice:
+            resource == ClinicalFormResource.appointment &&
+                field == 'tratamiento_agenda' &&
+                item['details'] != null
+            ? _appointmentChoice({
+                ..._object(item['details']),
+                'label': _string(item, 'label'),
+              })
+            : null,
       ),
     );
     if (result.page != page || result.pageSize != pageSize) {
@@ -1097,6 +1115,7 @@ class ClinicalApiClient {
   }) async {
     if ({
       ClinicalFormResource.linkedControlSession,
+      ClinicalFormResource.linkedControlCreate,
       ClinicalFormResource.registrationLink,
     }.contains(form.resource)) {
       throw const ClinicalFailure('invalid_request');
@@ -1119,6 +1138,12 @@ class ClinicalApiClient {
       permitted.add('medications');
     }
     if (form.purchase != null) permitted.add('lines');
+    if ((form.resource == ClinicalFormResource.appointment ||
+            (form.resource == ClinicalFormResource.workspace &&
+                form.workspaceScope?.createsSeries == true)) &&
+        form.appointment?.detailsEnabled == true) {
+      permitted.add('appointment_details');
+    }
     if (fields.keys.any((key) => !permitted.contains(key))) {
       throw const ClinicalFailure('invalid_request');
     }
@@ -1174,8 +1199,11 @@ class ClinicalApiClient {
           stockScope: form.stockScope,
           workspaceScope: form.workspaceScope,
           invoiceActionScope: form.invoiceActionScope,
+          appointmentAuxiliaryScope: form.appointmentAuxiliaryScope,
         ),
         query: {
+          if (form.resource == ClinicalFormResource.appointmentAuxiliary)
+            'appointment_id': ?form.appointmentAuxiliaryScope?.appointmentId,
           if (form.resource == ClinicalFormResource.workspace)
             ..._workspaceQuery(form.workspaceScope!),
           if (form.resource == ClinicalFormResource.invoiceAction)
@@ -1224,9 +1252,34 @@ class ClinicalApiClient {
       }
       if (data['saved'] != true ||
           (form.resource != ClinicalFormResource.stockOperation &&
+              form.resource != ClinicalFormResource.appointmentAuxiliary &&
               form.id != null &&
               id != form.id)) {
         throw const ClinicalFailure('invalid_response');
+      }
+      if (form.resource == ClinicalFormResource.appointment &&
+          data['outcome'] == 'appointments_created') {
+        final ids = data['created_ids'], count = data['count'];
+        if (form.id != null ||
+            data.length != 5 ||
+            !data.keys.every(
+              {'id', 'saved', 'outcome', 'created_ids', 'count'}.contains,
+            ) ||
+            ids is! List ||
+            ids.isEmpty ||
+            ids.length > 32 ||
+            count != ids.length) {
+          throw const ClinicalFailure('invalid_response');
+        }
+        final parsed = ids.map(_relationId).toList(growable: false);
+        if (parsed.first != id || parsed.toSet().length != parsed.length) {
+          throw const ClinicalFailure('invalid_response');
+        }
+        return ClinicalSavedResult(
+          id,
+          outcome: 'appointments_created',
+          appointments: ClinicalAppointmentsCreated(List.unmodifiable(parsed)),
+        );
       }
       if (form.resource == ClinicalFormResource.workspace &&
           form.workspaceScope?.photo == true &&
@@ -1594,6 +1647,7 @@ AppointmentSummary _appointment(
     wallClock: true,
     canEdit: _capability(map, 'can_edit'),
     linkedControls: _appointmentLinkedControls(map),
+    controlActions: _appointmentControlActions(map),
     actions: _appointmentActions(map, sourceFromMeta: sourceFromMeta),
     photos: includePhotos
         ? _photoDescriptor(
@@ -1678,11 +1732,44 @@ ClinicalFormDefinition _clinicalForm(
   String? documentCategory,
   ClinicalControlScope? controlScope,
   ClinicalLinkedControlScope? linkedScope,
+  ClinicalLinkedControlCreateScope? linkedCreateScope,
+  ClinicalAppointmentAuxiliaryScope? appointmentAuxiliaryScope,
   ClinicalAppointmentActionScope? appointmentScope,
   ClinicalStockScope? stockScope,
   ClinicalWorkspaceScope? workspaceScope,
   ClinicalInvoiceActionScope? invoiceActionScope,
 }) {
+  if (resource == ClinicalFormResource.appointmentAuxiliary) {
+    if (appointmentAuxiliaryScope == null ||
+        requestedId != appointmentAuxiliaryScope.appointmentId) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _validateAppointmentAuxiliaryScope(appointmentAuxiliaryScope);
+    final actual = _object(data['scope']),
+        expected = appointmentAuxiliaryScope.toJson();
+    if (actual.length != expected.length ||
+        expected.entries.any((e) => actual[e.key] != e.value) ||
+        (data['source_company'] != null &&
+            _company(data['source_company']).slug !=
+                appointmentAuxiliaryScope.sourceCompanySlug)) {
+      throw const ClinicalFailure('invalid_response');
+    }
+  }
+  if (resource == ClinicalFormResource.linkedControlCreate) {
+    if (linkedCreateScope == null ||
+        requestedId != linkedCreateScope.appointmentId) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _validateLinkedCreateScope(linkedCreateScope);
+    final actual = _object(data['scope']),
+        expected = linkedCreateScope.toJson();
+    if (actual.length != expected.length ||
+        expected.entries.any((e) => actual[e.key] != e.value) ||
+        (patientId != null && patientId != linkedCreateScope.patientId)) {
+      throw const ClinicalFailure('invalid_response');
+    }
+    patientId = linkedCreateScope.patientId;
+  }
   if (resource == ClinicalFormResource.invoiceAction) {
     if (invoiceActionScope == null ||
         requestedId != invoiceActionScope.invoiceId) {
@@ -2140,6 +2227,14 @@ ClinicalFormDefinition _clinicalForm(
     documentCategory: documentCategory,
     controlScope: controlScope,
     linkedScope: linkedScope,
+    linkedCreateScope: linkedCreateScope,
+    appointmentAuxiliaryScope: appointmentAuxiliaryScope,
+    appointment: _nativeAppointmentForm(
+      data,
+      resource,
+      id,
+      workspaceScope: workspaceScope,
+    ),
     appointmentScope: appointmentScope,
     stockScope: stockScope,
     workspaceScope: workspaceScope,
@@ -2147,15 +2242,30 @@ ClinicalFormDefinition _clinicalForm(
     purchase: purchase,
     subjectName: subjectName,
     sourceName:
-        resource == ClinicalFormResource.workspace &&
+        {
+              ClinicalFormResource.workspace,
+              ClinicalFormResource.appointment,
+              ClinicalFormResource.appointmentAuxiliary,
+            }.contains(resource) &&
             data['source_company'] != null
         ? _company(data['source_company']).name
+        : null,
+    sourceCompanySlug:
+        {
+              ClinicalFormResource.workspace,
+              ClinicalFormResource.appointment,
+              ClinicalFormResource.appointmentAuxiliary,
+            }.contains(resource) &&
+            data['source_company'] != null
+        ? _company(data['source_company']).slug
         : null,
     title:
         {
           ClinicalFormResource.registrationLink,
           ClinicalFormResource.workspace,
           ClinicalFormResource.invoiceAction,
+          ClinicalFormResource.appointmentAuxiliary,
+          ClinicalFormResource.linkedControlCreate,
         }.contains(resource)
         ? _optionalString(data, 'title')
         : null,
@@ -2164,6 +2274,8 @@ ClinicalFormDefinition _clinicalForm(
           ClinicalFormResource.registrationLink,
           ClinicalFormResource.workspace,
           ClinicalFormResource.invoiceAction,
+          ClinicalFormResource.appointmentAuxiliary,
+          ClinicalFormResource.linkedControlCreate,
         }.contains(resource)
         ? _optionalString(data, 'help_text')
         : null,
@@ -2232,6 +2344,30 @@ Map<String, String> _invoiceActionQuery(ClinicalInvoiceActionScope scope) {
   return {'payment_id': ?scope.paymentId};
 }
 
+void _validateAppointmentAuxiliaryScope(
+  ClinicalAppointmentAuxiliaryScope scope,
+) {
+  if (!{'patient', 'treatment'}.contains(scope.kind) ||
+      !{
+        'hospital_mia',
+        'medical_spa',
+        'luque_aestetic',
+        'serviciosmedicos',
+      }.contains(scope.sourceCompanySlug)) {
+    throw const ClinicalFailure('invalid_request');
+  }
+  if (scope.appointmentId != null) _validateId(scope.appointmentId!);
+}
+
+void _validateLinkedCreateScope(ClinicalLinkedControlCreateScope scope) {
+  _validateId(scope.patientId);
+  _validateId(scope.appointmentId);
+  if (!clinicalControlKinds.contains(scope.kind) ||
+      scope.sourceCompanySlug != 'hospital_mia') {
+    throw const ClinicalFailure('invalid_request');
+  }
+}
+
 String _formResourcePath(
   ClinicalFormResource resource, {
   String? id,
@@ -2240,12 +2376,31 @@ String _formResourcePath(
   String? documentKind,
   ClinicalControlScope? controlScope,
   ClinicalLinkedControlScope? linkedScope,
+  ClinicalLinkedControlCreateScope? linkedCreateScope,
+  ClinicalAppointmentAuxiliaryScope? appointmentAuxiliaryScope,
   ClinicalAppointmentActionScope? appointmentScope,
   ClinicalStockScope? stockScope,
   ClinicalWorkspaceScope? workspaceScope,
   ClinicalInvoiceActionScope? invoiceActionScope,
 }) {
   if (id != null) _validateId(id);
+  if (resource == ClinicalFormResource.appointmentAuxiliary) {
+    if (appointmentAuxiliaryScope == null ||
+        id != appointmentAuxiliaryScope.appointmentId) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _validateAppointmentAuxiliaryScope(appointmentAuxiliaryScope);
+    return 'agenda/auxiliaries/${appointmentAuxiliaryScope.kind}/';
+  }
+  if (resource == ClinicalFormResource.linkedControlCreate) {
+    if (linkedCreateScope == null ||
+        id != linkedCreateScope.appointmentId ||
+        (patientId != null && patientId != linkedCreateScope.patientId)) {
+      throw const ClinicalFailure('invalid_request');
+    }
+    _validateLinkedCreateScope(linkedCreateScope);
+    return 'agenda/${linkedCreateScope.appointmentId}/controls/${linkedCreateScope.kind}/';
+  }
   if (resource == ClinicalFormResource.invoiceAction) {
     if (invoiceActionScope == null || id != invoiceActionScope.invoiceId) {
       throw const ClinicalFailure('invalid_request');

@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-20",
+  "block": "Native completions 6: original appointment details, inline quick creation and first/read linked clinical controls",
+  "base_commit": "098bb874d69f22bb0d30c7bdcf03e9670bca8957",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "backend": {
+    "final_full_suite": {
+      "passed": 707,
+      "failed": 0,
+      "skipped": 0,
+      "seconds": 179.426,
+      "system_check": "no issues",
+      "collection": "One invocation:601 native auto-discovery plus disjoint explicit photos37, agenda-series15, document-administration17, original-invoices13, invoice-actions13 and appointment-auxiliaries11",
+      "command": "python -m django test clinica_native_api clinica_native_api.native_photos_cases clinica_native_api.native_agenda_extras_cases clinica_native_api.administration_documents_cases clinica_native_api.invoices_cases clinica_native_api.invoice_actions_cases clinica_native_api.appointment_auxiliaries_cases --settings=config.settings_native_api_test --noinput"
+    },
+    "included_focused_suites": {
+      "closed_transport_receipts": 10,
+      "new_direct_appointment_auxiliary_cases": 11,
+      "linked_cases": {"old": 16, "new": 11, "combined_passed": 27},
+      "old_appointment_cases_plus_new_lock_assertion": 23,
+      "old_series_plus_advanced_compatibility_case": 15,
+      "note": "These cases are included in the707 final collection, not additional unique totals. Test helper classes are imported as modules to avoid double collection"
+    },
+    "real_policy_http": {
+      "passed": 46,
+      "failed": 0,
+      "seconds": 179.737,
+      "previous_cases": 37,
+      "new_linked_cases": 3,
+      "new_appointment_cases": 6,
+      "source_equals_qa_before_and_after": 16,
+      "runner": "Approved existing device-policy overlay, config.settings_native_device_qa, SQLite memory and NoNetworkRunner",
+      "private_policy_unchanged": true,
+      "wire_fixtures": ["backend_synthetic_appointment_completion_contract.json.gz.b64", "backend_synthetic_linked_create_contract.json.gz.b64"],
+      "wire_note": "Actual four-company synthetic HTTP envelopes, no real accounts/patients/provider calls, inert grants and no production credentials"
+    },
+    "original_backend_review": "Exact AST/precondition parity verified for original quick-patient atomic save, quick-treatment lookup/reactivation and both quick-route preconditions; shared treatment-name validation and pure progress queries preserve original web behavior. Native always uses original CitaClienteForm/details parser and CRM save, not a separate clinical validator or recurrence engine",
+    "migrations": "makemigrations --check --dry-run: No changes detected; no models/migrations changed",
+    "important_checks": [
+      "Native patient/treatment auxiliaries retain original source, parent and action permissions with technical keyed receipts; no patient-directory or mirror treatment-admin grant",
+      "Original advanced phase/session/treatment/time rows, completed progress, overlap/capacity rules and exact multi-attention result IDs; old series remains single-attention original recurrence",
+      "Original forced notification flags displayed readonly with explanation; original callbacks mocked in every test and deferred to commit only for native",
+      "First linked control resolves active program/session server-side, validates original fixed appointment metadata, supports original finalize-to-draft outcome and corrects through existing editGET",
+      "Mandatory first-registration technical audit, program/session and receipt roll back together; exact replay creates no additional program/session/audit",
+      "Finalized/read-only protected detail and type/day listing work under original area/source policy without a new general-calendar or patient-directory prerequisite",
+      "Source denial blocks actual agenda/form/save but bootstrap and own-company patients remain available; global policy-dependency failures retain original global handling",
+      "All source Empresa lock paths for native appointment and linked controls explicitly request no_key=True to avoid the specific PostgreSQL Empresa/Patient FK KEY SHARE inversion"
+    ],
+    "verification_corrections": [
+      "An intermediate705 run caught one bootstrap source-separation regression. Aggregate auxiliary capabilities no longer invoke the source gate; actual operation gates remain mandatory. The strengthened original auth test passes in final707",
+      "The initial optional HTTP fixture patched a nonexistent provider symbol and six setups failed before domain execution. Corrected to the actual service guard; final46 passed",
+      "Stopped obsolete checkpoints and imported helper-class duplicates are not counted as successful final validation"
+    ],
+    "concurrency_limit": "SQLite and lock-call assertions verify intent, transaction rollback and replay semantics, not all PostgreSQL interleavings or every native-versus-legacy-web writer race"
+  },
+  "flutter": {
+    "state": "passed",
+    "passed": 577,
+    "failed": 0,
+    "previous": 529,
+    "new_synthetic_cases": 19,
+    "new_actual_wire_cases": 29,
+    "pre_wire_checkpoint": {"passed": 546, "failed": 0},
+    "analyzer_issues": 0,
+    "important_checks": [
+      "Closed auxiliary and first-linked scopes, strict parent/source/result bindings; no permission inferred from a selected label or child result",
+      "Native typed details from server options, paged/search treatment modal, lazy bounded progress list, no eager full catalogue fetch or duplicated Dart clinical counts",
+      "Confirmed child creation returns to preserved date/note/selection/details; renewal compares immutable parent/source/schema/permission shape and never auto-submits",
+      "First-create Guardar borrador / Finalizar sesión use original accion; backend performs original validation/fallback and finalize requires explicit confirmation",
+      "Committed draft correction opens existing linked editor, never creates another first-registration intent",
+      "Unknown auxiliary/first-control saves block repeat intents. Source-only revocation clears raw drafts and late results while preserving a source-scoped unknown warning and selected-company session",
+      "Per-area shortcuts use protected daily list, not a new generic-calendar permission; locked detail has no edit action; Cancel remains, physical deletion excluded"
+    ]
+  },
+  "responsive": {
+    "renderer_tests_passed": 2,
+    "synthetic_pngs": 58,
+    "matrix": "Four companies x320(text2x)/390 x7 appointment/auxiliary/control/read/draft/unknown scenes plus2 Hospital service-picker scenes",
+    "root_unique_samples_reviewed": 5,
+    "final_label_render_pending": false,
+    "physical_devices": false,
+    "transports": "In-memory fabricated data and simulated fixture POSTs only; no sockets, real API mutations or providers",
+    "generated_pngs_committed": false
+  },
+  "android_debug_build": {"status": "build apk --debug --no-pub exited0", "bytes": 186153459, "sha256": "b2d1c413bbf5a09e73d0026fa9afcb20e8d9c42479f276a0fdb7eee6152cb3ee", "live_enabled": false, "distributed": false, "committed": false},
+  "preserved": [
+    "Same original Django forms, helpers, permission/source/mirror policies and authorizations across four selected companies",
+    "Original web screens/templates/CSS/JS and fiscal/invoice behavior; facturacion, core, configuration, models and migrations untouched",
+    "Existing direct controls, prior linked editor and clinical-note restrictions",
+    "User choice: Cancelar only, no native physical appointment deletion",
+    "Installed PWA, production service, primary dirty checkout and unrelated generated QA artifacts"
+  ],
+  "not_performed": ["Production deployment or API activation", "Real record/account/permission changes or patient messages", "Physical iPhone/Android acceptance", "Mac/Xcode build/signing, TestFlight/App Store distribution or purchases"],
+  "remaining": ["Controlled operational acceptance and physical-device lifecycle/storage/file/share validation", "Mac/iOS build/signing deferred by user", "Other clinical document-send, documentary receipt/incapacity and platform gaps remain recorded in native_status.json; this is not whole-app completion"],
+  "conclusion": "Original native appointment completion and first/read linked controls validated on frozen synthetic source, approved-policy HTTP, native widget/wire tests and Android debug build. No installed-phone, production, actual notification delivery, whole-app completion or global zero-error claim"
+}

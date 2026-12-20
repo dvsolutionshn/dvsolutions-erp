@@ -265,7 +265,7 @@ class NativeAuthTests(TestCase):
         payload.update(username=another.username, password="SyntheticOther!123")
         self.assertRegex(auth.login_session(request, payload)["token"], r"^cln_[a-z0-9]{32}$")
 
-    @override_settings(CLINICA_NATIVE_API_ENABLED=True)
+    @override_settings(CLINICA_NATIVE_API_ENABLED=True, CLINICA_NATIVE_WRITES_ENABLED=True)
     def test_source_denial_blocks_agenda_before_data_read_but_keeps_own_session_and_patients(self):
         from clinica.models import Paciente
         from core.models import EmpresaModulo, Modulo
@@ -274,8 +274,9 @@ class NativeAuthTests(TestCase):
         selected = self.companies["serviciosmedicos"]
         self.user.es_administrador_empresa = True
         self.user.save(update_fields=["es_administrador_empresa"])
-        module, _ = Modulo.objects.get_or_create(codigo="clinica_medica", defaults={"nombre": "Clínica sintética"})
-        EmpresaModulo.objects.create(empresa=selected, modulo=module, activo=True)
+        for code in ("clinica_medica", "agenda_citas"):
+            module, _ = Modulo.objects.get_or_create(codigo=code, defaults={"nombre": "Clínica sintética"})
+            EmpresaModulo.objects.get_or_create(empresa=selected, modulo=module, defaults={"activo": True})
         patient = Paciente.objects.create(empresa=selected, nombre="Paciente sintético propio", expediente_codigo="NATIVE-OWN-PATIENT")
         with patch.object(device_policy, "policy_active", return_value=True):
             token = self.login("serviciosmedicos")["token"]
@@ -301,6 +302,17 @@ class NativeAuthTests(TestCase):
             own_response = views.patients(read("/api/clinica/mobile/v1/patients/"))
             self.assertEqual(own_response.status_code, 200)
             self.assertEqual([item["id"] for item in json.loads(own_response.content)["data"]["items"]], [patient.pk])
+            child = views.appointment_auxiliary_form(read("/api/clinica/mobile/v1/agenda/auxiliaries/patient/form/"), "patient")
+            self.assertEqual(child.status_code, 403)
+            self.assertEqual(json.loads(child.content)["code"], "source_device_authorization_required")
+            write = self.factory.post("/api/clinica/mobile/v1/agenda/auxiliaries/patient/", json.dumps({
+                "fields": {}, "revision": "a" * 64, "submission_key": "f" * 32}),
+                content_type="application/json", secure=True, HTTP_AUTHORIZATION=f"Bearer {token}")
+            write.session = {"untouched_web_session": "synthetic"}
+            saved = views.appointment_auxiliary_save(write, "patient")
+            self.assertEqual(saved.status_code, 403)
+            self.assertEqual(json.loads(saved.content)["code"], "source_device_authorization_required")
+            self.assertTrue(Session.objects.filter(session_key=token[4:]).exists())
 
     def test_only_other_source_errors_are_prefixed_and_dependency_failure_stays_global(self):
         with patch.object(device_policy, "policy_active", return_value=True):

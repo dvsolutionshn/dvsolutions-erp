@@ -17,6 +17,7 @@ import 'screens/patients_screen.dart';
 import 'screens/functions_screen.dart';
 import 'screens/clinical_workflows_screen.dart';
 import 'screens/clinical_controls_screen.dart';
+import 'screens/clinical_appointment_control_screen.dart';
 import 'screens/clinical_registration_screen.dart';
 import 'screens/clinical_products_screen.dart';
 import 'screens/clinical_product_history_screen.dart';
@@ -543,6 +544,10 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           Navigator.pop(context);
           unawaited(_linkedControl(descriptor));
         },
+        onControlAction: (action) {
+          Navigator.pop(context);
+          unawaited(_appointmentControl(action));
+        },
         executableActions: {
           for (final action in item.actions)
             if (_canAppointmentAction(action)) action.scope.action,
@@ -577,6 +582,45 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
         session: _session,
         descriptor: descriptor,
       );
+      if (mounted &&
+          _session.ready &&
+          generation == _session.generation &&
+          source == _session.sourceGeneration) {
+        _agenda.refresh();
+      }
+    } finally {
+      _openingLinkedControl = false;
+    }
+  }
+
+  Future<void> _appointmentControl(
+    ClinicalAppointmentControlAction action,
+  ) async {
+    if (!mounted ||
+        !_session.ready ||
+        _openingLinkedControl ||
+        (!action.canCreate && !action.canRead)) {
+      return;
+    }
+    _openingLinkedControl = true;
+    final generation = _session.generation, source = _session.sourceGeneration;
+    try {
+      if (!action.canRead && action.canCreate) {
+        await showClinicalForm(
+          context,
+          session: _session,
+          resource: ClinicalFormResource.linkedControlCreate,
+          id: action.scope.appointmentId,
+          linkedCreateScope: action.scope,
+          sourceCompanyName: action.sourceName,
+        );
+      } else {
+        await showAppointmentControl(
+          context,
+          session: _session,
+          action: action,
+        );
+      }
       if (mounted &&
           _session.ready &&
           generation == _session.generation &&
@@ -676,6 +720,17 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
       return caps.allows('invoices_read')
           ? () => _open(ClinicSection.invoices)
           : null;
+    }
+    if (warning.resource == ClinicalFormResource.linkedControlCreate) {
+      return const [
+            'camara_hiperbarica',
+            'terapias_postquirurgicas',
+          ].any((kind) => caps.allows('linked_control_read_$kind'))
+          ? () => _open(ClinicSection.functions)
+          : null;
+    }
+    if (warning.resource == ClinicalFormResource.appointmentAuxiliary) {
+      return caps.patientsList ? () => _open(ClinicSection.patients) : null;
     }
     if ({
       ClinicalFormResource.product,
@@ -1069,6 +1124,18 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           connected: true,
           onBack: () => _open(ClinicSection.home),
           activeActions: {
+            for (final entry in const {
+              'camara_citas': 'camara_hiperbarica',
+              'postquirurgicas_citas': 'terapias_postquirurgicas',
+            }.entries)
+              if (capabilities.allows('linked_control_read_${entry.value}'))
+                entry.key: () => unawaited(
+                  showAppointmentControls(
+                    context,
+                    session: _session,
+                    kind: entry.value,
+                  ),
+                ),
             if (capabilities.allows('invoices_read') &&
                 const ['payment_create', 'payment_edit', 'payment_void'].any(
                   (action) => capabilities.allows('invoice_action_$action'),

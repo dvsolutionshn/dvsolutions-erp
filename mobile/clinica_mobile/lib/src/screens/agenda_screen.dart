@@ -1133,6 +1133,7 @@ class ClinicAppointmentDetails extends StatelessWidget {
     this.isPreview = true,
     this.onEdit,
     this.onEditLinkedControl,
+    this.onControlAction,
     this.editableLinkedKinds = const {},
     this.onAction,
     this.executableActions = const {},
@@ -1142,6 +1143,7 @@ class ClinicAppointmentDetails extends StatelessWidget {
   final bool isPreview;
   final VoidCallback? onEdit;
   final ValueChanged<ClinicalLinkedControlDescriptor>? onEditLinkedControl;
+  final ValueChanged<ClinicalAppointmentControlAction>? onControlAction;
   final Set<String> editableLinkedKinds;
   final ValueChanged<ClinicalAppointmentAction>? onAction;
   final Set<String> executableActions;
@@ -1248,6 +1250,9 @@ class ClinicAppointmentDetails extends StatelessWidget {
           if (onEditLinkedControl != null)
             for (final descriptor in appointment.linkedControls)
               if (descriptor.canEdit &&
+                  !appointment.controlActions.any(
+                    (a) => a.scope.kind == descriptor.scope.kind,
+                  ) &&
                   editableLinkedKinds.contains(descriptor.scope.kind))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -1260,6 +1265,22 @@ class ClinicAppointmentDetails extends StatelessWidget {
                     label: Text(
                       'Editar sesión de ${descriptor.scope.kind == 'camara_hiperbarica' ? 'cámara hiperbárica' : 'terapia postquirúrgica'} · ${descriptor.sourceName}',
                     ),
+                  ),
+                ),
+          if (onControlAction != null)
+            for (final action in appointment.controlActions)
+              if (action.canRead || action.canCreate)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: OutlinedButton.icon(
+                    key: ValueKey('appointment-control-${action.scope.kind}'),
+                    onPressed: () => onControlAction!(action),
+                    icon: Icon(
+                      action.canCreate
+                          ? Icons.add_circle_outline
+                          : Icons.visibility_outlined,
+                    ),
+                    label: Text(action.label),
                   ),
                 ),
           if (onAction != null)

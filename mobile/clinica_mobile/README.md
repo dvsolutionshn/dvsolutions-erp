@@ -187,7 +187,7 @@ abre sólo su formulario, sin consultar atenciones previas. El permiso de un
 control no habilita el otro ni concede un directorio de pacientes.
 
 Las sesiones vinculadas conservan un circuito separado: su descriptor autorizado
-abre «Editar sesión de la cita» con los formularios originales y el origen Hospital
+abre su consulta, primer registro o «Editar sesión de la cita» con los formularios originales y el origen Hospital
 Mía visible. Las cuatro empresas reutilizan la agenda central según los permisos
 existentes; los controles propios históricos de una clínica satélite no se mueven
 ni se hacen editables. No se abre una página web como sustituto.
@@ -217,7 +217,41 @@ Cancelar conserva historial y pide confirmación; no incorpora borrado físico.
 Al revocarse el acceso a la agenda central se descartan datos y texto de búsqueda
 del origen, conservando fecha/vista y el acceso propio autorizado a pacientes.
 No se reenvían guardados automáticamente. Disponibilidad/bloqueos, series y fotos
-de citas todavía son subbloques pendientes, al igual que otros módulos no clínicos.
+de citas tienen adaptadores separados; su permiso no se deduce de consultar agenda.
+
+### Citas y controles vinculados: cierre funcional
+
+El formulario reutiliza los detalles originales de atención: fases, sesiones,
+tratamientos y horarios por atención. Las opciones y el progreso provienen del
+servidor; Flutter no calcula un catálogo clínico paralelo. El constructor avanzado
+y el alta rápida de tratamientos conservan la restricción original de Hospital
+Mía; una agenda espejo no recibe derechos nuevos por usar los mismos componentes.
+
+«Crear paciente sin salir» y «Agregar tratamiento» mantienen el borrador. Después
+de un alta confirmada, una renovación explícita verifica el mismo formulario,
+empresa de origen y permisos antes de conservar los valores. Si algo cambió o
+el alta quedó sin confirmar, el borrador no se envía ni se repite automáticamente.
+Las series reutilizan las validaciones originales de una atención y su guardado.
+Cuando se crean varias citas, la confirmación conserva los IDs exactos guardados,
+no reconstruye el grupo con una búsqueda posterior.
+
+El proceso original activa determinados avisos y recordatorios al guardar. Esos
+campos se muestran informativos, activos y no editables para no prometer una
+desactivación que el backend original no aplica. No cambia ninguna regla de envío
+ni se realizan avisos reales en las pruebas.
+
+Desde una cita se puede iniciar el primer control de cámara/postquirúrgico,
+consultar el existente aunque esté finalizado o editar un borrador autorizado.
+Los accesos «Cámara desde citas» y «Postquirúrgicas desde citas» usan su lista
+diaria protegida, sin exigir consulta de agenda general a un rol sólo clínico.
+Una sesión finalizada nunca se reabre. Corregir un primer registro guardado como
+borrador abre su editor existente, no otro formulario de alta.
+
+Se conserva el vínculo original con Hospital, el paciente y la cita; no se crean
+programas/sesiones con GET. El primer guardado y su comprobante comparten una
+transacción y auditoría técnica obligatoria. Un replay exacto sólo confirma el
+resultado anterior después de volver a autorizar, sin crear otra sesión.
+Por decisión del usuario, Citas conserva «Cancelar» y no incorpora borrado físico.
 
 ## Enlace de registro en Pacientes
 

@@ -30,6 +30,7 @@ auth = SimpleLazyObject(lambda: import_module("clinica_native_api.auth"))
 queries = SimpleLazyObject(lambda: import_module("clinica_native_api.queries"))
 patient_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.patient_writes"))
 appointment_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.appointment_writes"))
+appointment_auxiliaries = SimpleLazyObject(lambda: import_module("clinica_native_api.appointment_auxiliaries"))
 history_reads = SimpleLazyObject(lambda: import_module("clinica_native_api.history_reads"))
 history_writes = SimpleLazyObject(lambda: import_module("clinica_native_api.history_writes"))
 recipes = SimpleLazyObject(lambda: import_module("clinica_native_api.recipes"))
@@ -188,10 +189,12 @@ def _write_payload(request):
 
 def _write_permissions(request):
     denied = {"patient_create": False, "patient_edit": False, "agenda_create": False, "agenda_edit": False,
-              "clinical_note_create": False, "therapy_note_create": False}
+              "clinical_note_create": False, "therapy_note_create": False,
+              "agenda_quick_patient": False, "agenda_quick_treatment": False}
     if not getattr(settings, "CLINICA_NATIVE_WRITES_ENABLED", False):
         return denied
     return {**denied, **patient_writes.permissions(request), **appointment_writes.permissions(request),
+            **appointment_auxiliaries.permissions(request),
             **history_writes.permissions(request), "therapy_note_create": history_writes.can_create(request, "terapias")}
 
 
@@ -352,6 +355,7 @@ def appointment(request, appointment_id):
     result["data"]["can_edit"] = bool(getattr(settings, "CLINICA_NATIVE_WRITES_ENABLED", False)
                                            and appointment_writes.can_edit(request, appointment_id))
     result["data"]["linked_controls"] = linked_controls.by_appointment(request, appointment_id)
+    result["data"]["control_actions"] = linked_controls.by_appointment_actions(request, appointment_id)
     result["data"]["actions"] = agenda_actions.descriptor(request, appointment_id)
     result["data"]["photos"] = native_photos.descriptor(request, "appointment_photos", record_id=appointment_id)
     return {"company": _company(request.empresa_erp), **result}
@@ -711,6 +715,7 @@ def appointment_form(request, appointment_id=None):
 
 @endpoint("GET", writing=True)
 def appointment_options(request):
+    _workspace_query(request, {"field", "resource_id", "q", "page", "page_size"})
     field = request.GET.get("field", "")
     if not field or len(field) > 80 or any(not (character.isascii() and (character.isalnum() or character == "_")) for character in field):
         raise ValueError("Invalid field")
@@ -724,6 +729,39 @@ def appointment_options(request):
         _int_parameter(request, "page", 1, 9999), _int_parameter(request, "page_size", 25, 50),
         appointment_id=appointment_id)
     return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET", writing=True)
+def appointment_progress(request):
+    _workspace_query(request, {"patient_id", "appointment_id"})
+    patient_id = _optional_inventory_id(request, "patient_id")
+    if patient_id is None:
+        raise ValueError("Patient is required")
+    result = appointment_writes.progress(request, patient_id,
+        appointment_id=_optional_inventory_id(request, "appointment_id"))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET")
+def appointment_controls(request, kind):
+    _workspace_query(request, {"date", "q", "page", "page_size"})
+    result = linked_controls.listing(request, kind, date=request.GET.get("date"), q=_query(request),
+        page=_int_parameter(request, "page", 1, 9999), page_size=_int_parameter(request, "page_size", 25, 50))
+    return {"company": _company(request.empresa_erp), **result}
+
+
+@endpoint("GET", writing=True)
+def appointment_auxiliary_form(request, kind):
+    _workspace_query(request, {"appointment_id"})
+    return {"company": _company(request.empresa_erp), "data": appointment_auxiliaries.prepare(request, kind,
+        appointment_id=_optional_inventory_id(request, "appointment_id"))}
+
+
+@endpoint("POST", writing=True)
+def appointment_auxiliary_save(request, kind):
+    _workspace_query(request, {"appointment_id"})
+    return {"company": _company(request.empresa_erp), "data": appointment_auxiliaries.submit(request, kind,
+        _write_payload(request), appointment_id=_optional_inventory_id(request, "appointment_id"))}
 
 
 @endpoint("GET")
@@ -932,6 +970,22 @@ def linked_control_form(request, patient_id, kind, session_id):
 def linked_control_save(request, patient_id, kind, session_id):
     return {"company": _company(request.empresa_erp),
             "data": linked_controls.submit(request, _write_payload(request), patient_id, kind, session_id)}
+
+
+@endpoint("GET", writing=True)
+def appointment_control_form(request, appointment_id, kind):
+    _workspace_query(request, set())
+    return {"company": _company(request.empresa_erp),
+            "data": linked_controls.prepare_create(request, appointment_id, kind)}
+
+
+@endpoint(("GET", "POST"))
+def appointment_control(request, appointment_id, kind):
+    _workspace_query(request, set())
+    if request.method == "POST":
+        return {"company": _company(request.empresa_erp),
+                "data": linked_controls.submit_create(request, appointment_id, kind, _write_payload(request))}
+    return {"company": _company(request.empresa_erp), "data": linked_controls.detail(request, appointment_id, kind)}
 
 
 @endpoint("GET", writing=True)
