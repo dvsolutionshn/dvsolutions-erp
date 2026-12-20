@@ -4,7 +4,7 @@ from .errors import APIError
 
 
 FEATURES = {
-    "operations": frozenset({"suppliers", "purchases", "receipts", "product_photos"}),
+    "operations": frozenset({"suppliers", "purchases", "receipts", "product_photos", "invoices", "invoice_products"}),
     "administration": frozenset({"clinical", "professionals", "services", "agenda_catalog",
         "users", "roles", "company", "advanced", "communication", "recipe_templates", "manuals"}),
     "clinical": frozenset({"expenses", "antecedents", "evaluation", "tricopigmentation",
@@ -33,7 +33,7 @@ def scope(family, name, action, record_id=None, patient_id=None):
             or (action == "edit" and record_id is None)):
         raise APIError("invalid_request", "El contexto de la función no es válido.")
     if ((family == "operations" and (name == "receipts" or action == "configure"
-            or (name == "purchases" and action != "create")))
+            or (name in {"purchases", "invoices", "invoice_products"} and action != "create")))
             or (family == "administration" and name in {"clinical", "roles"})):
         raise APIError("invalid_request", "Esta función es de consulta.")
     return {"family": family, "feature": name, "action": action,

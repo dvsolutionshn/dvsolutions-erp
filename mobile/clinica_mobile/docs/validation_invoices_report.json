@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "reviewed_at": "2026-12-20",
+  "block": "Native completions 4: original quick invoice workflow and compact invoice consultation",
+  "base_commit": "7e173433198b97b980c9b3f991f5e556c2fa395f",
+  "companies": ["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"],
+  "backend": {
+    "final_full_suite": {"passed": 629, "failed": 0, "skipped": 0, "seconds": 100.218, "system_check": "no issues", "collection": "Single invocation: native auto-discovery549 plus disjoint explicit record-photos37, series14, document-administration17 and invoices12"},
+    "new_invoice_direct_cases": 12,
+    "new_invoice_transport_cases_in_discovery": 7,
+    "real_policy_http": {"passed": 34, "failed": 0, "seconds": 49.954, "previous_cases": 20, "new_invoice_cases": 14, "collection": "One invocation of the previous six modules and invoices_integration_cases on the frozen source", "scoped_files_source_equals_qa": 7, "private_policy_unchanged": true},
+    "original_pos_mobile_print_regressions": {"passed": 54, "preexisting_failed": 1, "baseline_commit": "b2b2e1ee05b09014c8f69a06acfe3166725a3e47", "baseline_proof": "The same quick-client phone expectation fails on the clean baseline: bare local number expected, existing +504 normalization returned. Unrelated client behavior and that test were not altered"},
+    "independent_original_save_review": "AST equality verified for all27 original POS preamble/validation/atomic statements and the original quick-product atomic body after sole request.user-to-usuario parameter normalization. Native and original views call the shared bodies; no copied fiscal algorithm",
+    "migrations": "No changes detected; no model or migration modifications",
+    "important_regressions": ["Same original date, tax, CAI, full payment and receipt in four companies", "Exact replay does not allocate another invoice, payment, receipt or CAI number", "Customer synchronization, stock/FEFO and financial audit roll back together on injected failure", "Patient search is read-only, including renamed patients with stale linked customer data", "Existing price-flag mismatch cannot be silently repaired by POS permission", "Read, create, quick-product and print permissions remain separate; print-only PDF is not blocked by invoice-list permission", "Foreign IDs, unknown/fiscal fields, browser transport and wrong scopes are rejected"]
+  },
+  "flutter": {"passed": 472, "failed": 0, "previous": 418, "new_invoice_cases": 38, "new_home_permission_cases": 16, "analyzer_issues": 0, "actual_django_wire_companies": 4, "draft_checks": ["Inline product retains client, lines, notes, date and payment reference", "No invoice GET before first opening; RAM draft survives tab navigation", "Inactive invoice PopScope does not intercept other screens", "Privacy suspension clears draft and late responses", "Explicit form renewal preserves only identical scope/schema/permissions and never auto-submits", "Unknown save blocks new grants and resubmission"]},
+  "responsive": {"synthetic_pngs": 32, "matrix": "Four companies x320/390 x quick-initial/quick-populated/list/detail", "root_samples_reviewed": 4, "physical_devices": false, "transport": "Synthetic fixtures only; renderer mutation/file-delivery transports denied", "generated_pngs_committed": false},
+  "android_debug_build": {"status": "build apk --debug --no-pub exited0", "bytes": 186055920, "sha256": "22eb7e3e6dc885f0c8d988282f3ef0b05c82e7c5e4b42f907498b51f2f63a4da", "live_enabled": false, "distributed": false, "committed": false},
+  "preserved": ["Three original quick-invoice steps, palette, compact last-four/customer/amount invoice rows and current permissions", "Original web templates, styling and operational save behavior", "Original fiscal, stock, payment, audit and company rules; no new privileges", "Current installed PWA and production service"],
+  "not_performed": ["Production deployment or native API activation", "Real patient, stock, account or permission changes", "Real message delivery", "Mac/Xcode compilation, iOS signing or physical phone validation", "App Store purchases or publication"],
+  "remaining": ["Original invoice edit, date correction, historical fiscal correction, annulment, deletion and payment operations still need dedicated native adapters", "The original HTML ticket is not a native PDF; can_ticket remains false", "Explicit OS PDF sharing does not implement the existing Cloud WhatsApp send", "Other partial flows remain inventoried in native_status.json; this is not whole-app completion"],
+  "conclusion": "Native quick creation and invoice consultation validated on synthetic source and Android debug build. Not full old-app functional parity, not an installed iPhone release, and not a global zero-error claim; prior baseline discrepancies remain documented"
+}

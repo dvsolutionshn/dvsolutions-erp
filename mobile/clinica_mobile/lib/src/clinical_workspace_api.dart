@@ -13,6 +13,13 @@ void _validateWorkspaceScope(ClinicalWorkspaceScope scope) {
   }
   if (scope.recordId != null) _validateId(scope.recordId!);
   if (scope.patientId != null) _validateId(scope.patientId!);
+  if (scope.family == 'operations' &&
+      {'invoices', 'invoice_products'}.contains(scope.feature) &&
+      (scope.action != 'create' ||
+          scope.recordId != null ||
+          scope.patientId != null)) {
+    throw const ClinicalFailure('invalid_request');
+  }
   if (scope.photo &&
       (scope.feature == 'patient_photos'
           ? scope.action != 'configure' ||

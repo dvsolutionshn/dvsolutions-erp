@@ -515,6 +515,209 @@ def facturas_dashboard(request, empresa_slug):
     })
 
 
+def _guardar_venta_pos(empresa, usuario, payload, *, productos_qs, impuesto_default,
+                       cuentas_financieras, modo_catalogo_rumi, cliente_obligatorio,
+                       precios_incluyen_impuesto):
+    """Proceso POS original compartido; sin otra emision fiscal."""
+    items = payload.get("items") or []
+    metodo = (payload.get("metodo") or "efectivo").strip()
+    cuenta_id = payload.get("cuenta_financiera")
+    referencia = (payload.get("referencia") or "").strip()
+    monto_recibido_raw = payload.get("monto_recibido")
+    pagos_mixtos_payload = payload.get("pagos_mixtos") or []
+    usa_pago_mixto_pos = bool(payload.get("usa_pago_mixto") and pagos_mixtos_payload)
+    cliente_id = payload.get("cliente_id")
+    fecha_venta_raw = (payload.get("fecha") or "").strip()
+    fecha_venta = _parsear_fecha_latam(fecha_venta_raw) if fecha_venta_raw else timezone.localdate()
+
+    if modo_catalogo_rumi and not cuentas_financieras.exists():
+        raise ValidationError(
+            "Configure una caja o cuenta financiera de RUMI enlazada a su catálogo antes de cobrar esta venta."
+        )
+    if fecha_venta_raw and not fecha_venta:
+        raise ValidationError("Selecciona una fecha de factura valida.")
+    if not usa_pago_mixto_pos and metodo not in dict(PagoFactura.METODOS):
+        raise ValidationError("Selecciona un metodo de pago valido.")
+    if not impuesto_default and any(not p.impuesto_predeterminado_id for p in productos_qs):
+        raise ValidationError("Configura al menos un impuesto activo antes de usar el punto de venta.")
+    if not items:
+        raise ValidationError("Agrega al menos un producto al carrito.")
+    if cliente_obligatorio and not cliente_id:
+        raise ValidationError("Selecciona o crea el cliente antes de cobrar esta venta.")
+
+    pagos_mixtos_validos = []
+    total_pago_mixto = Decimal("0.00")
+    cuenta_financiera = None
+    if usa_pago_mixto_pos:
+        pagos_mixtos_validos, total_pago_mixto = _pagos_mixtos_desde_payload(pagos_mixtos_payload, cuentas_financieras)
+        if not pagos_mixtos_validos:
+            raise ValidationError("Ingresa al menos un monto valido para el pago mixto.")
+    else:
+        cuenta_financiera = cuentas_financieras.filter(id=cuenta_id).first() or _cuenta_financiera_por_defecto(cuentas_financieras, metodo)
+        if not cuenta_financiera:
+            raise ValidationError("Configura una caja o cuenta bancaria activa para cobrar en punto de venta.")
+
+    producto_ids = []
+    for item in items:
+        try:
+            producto_ids.append(int(item.get("producto_id")))
+        except (TypeError, ValueError):
+            raise ValidationError("El carrito contiene un producto invalido.")
+
+    productos = {producto.id: producto for producto in productos_qs.filter(id__in=producto_ids)}
+    lineas_preparadas = []
+    for item in items:
+        producto_id = int(item.get("producto_id"))
+        producto = productos.get(producto_id)
+        if not producto:
+            raise ValidationError("Uno de los productos del carrito ya no esta disponible.")
+        cantidad = Decimal(str(item.get("cantidad") or "0")).quantize(Decimal("0.01"))
+        precio_unitario = Decimal(str(item.get("precio_unitario") or producto.precio)).quantize(Decimal("0.01"))
+        if cantidad <= 0:
+            raise ValidationError(f"La cantidad de {producto.nombre} debe ser mayor que cero.")
+        if precio_unitario < 0:
+            raise ValidationError(f"El precio de {producto.nombre} no puede ser negativo.")
+        impuesto = producto.impuesto_predeterminado or impuesto_default
+        if not impuesto:
+            raise ValidationError(f"El producto {producto.nombre} no tiene impuesto asignado.")
+        lineas_preparadas.append({
+            "producto": producto,
+            "cantidad": cantidad,
+            "precio_unitario": precio_unitario,
+            "impuesto": impuesto,
+            "comentario": (item.get("comentario") or "").strip(),
+        })
+    regalos_promocion, promocion_pos = _calcular_regalos_promocion_pos(
+        empresa,
+        lineas_preparadas,
+        fecha_venta,
+        payload.get("promocion_regalos") or [],
+    )
+
+    with transaction.atomic():
+        cliente = None
+        if cliente_id:
+            cliente = Cliente.objects.filter(empresa=empresa, id=cliente_id, activo=True).first()
+        if cliente_obligatorio and not cliente:
+            raise ValidationError("El cliente seleccionado ya no esta disponible. Vuelve a buscarlo o crealo nuevamente.")
+        if not cliente:
+            cliente = Cliente.objects.filter(
+                empresa=empresa,
+                nombre__iexact="Consumidor Final",
+            ).first()
+            if not cliente:
+                cliente = Cliente.objects.create(
+                    empresa=empresa,
+                    nombre="Consumidor Final",
+                    rtn="",
+                    ciudad=empresa.ciudad or "",
+                )
+        asegurar_cuenta_contable_cliente(cliente)
+
+        factura = Factura.objects.create(
+            empresa=empresa,
+            cliente=cliente,
+            vendedor=usuario,
+            estado="emitida",
+            fecha_emision=fecha_venta,
+            fecha_vencimiento=fecha_venta,
+            moneda="HNL",
+            tipo_cambio=Decimal("1.0000"),
+        )
+
+        lineas = [
+            LineaFactura(
+                factura=factura,
+                producto=linea["producto"],
+                cantidad=linea["cantidad"],
+                precio_unitario=linea["precio_unitario"],
+                impuesto=linea["impuesto"],
+                precio_incluye_impuesto=precios_incluyen_impuesto,
+                comentario=linea["comentario"],
+            )
+            for linea in lineas_preparadas
+        ]
+        if promocion_pos and regalos_promocion:
+            for producto_id, cantidad_gratis in regalos_promocion.items():
+                if cantidad_gratis <= 0:
+                    continue
+                producto = Producto.objects.filter(
+                    empresa=empresa,
+                    activo=True,
+                    eliminado=False,
+                    tipo_item="producto",
+                    id=producto_id,
+                ).first()
+                if not producto:
+                    continue
+                impuesto = producto.impuesto_predeterminado or impuesto_default
+                lineas.append(LineaFactura(
+                    factura=factura,
+                    producto=producto,
+                    cantidad=cantidad_gratis,
+                    precio_unitario=producto.precio,
+                    impuesto=impuesto,
+                    precio_incluye_impuesto=precios_incluyen_impuesto,
+                    descuento_porcentaje=Decimal("100.00"),
+                    comentario=f"{promocion_pos.nombre}: unidad gratis aplicada automaticamente.",
+                ))
+        for linea in lineas:
+            linea.save()
+
+        _validar_stock_disponible_para_lineas(lineas)
+        _actualizar_totales_factura(factura)
+        _registrar_salida_factura(factura, usuario=usuario)
+        registrar_asiento_factura_emitida(factura)
+
+        monto_recibido = None
+        cambio = Decimal("0.00")
+        if usa_pago_mixto_pos:
+            total_pago_mixto = total_pago_mixto.quantize(Decimal("0.01"))
+            total_factura = Decimal(factura.total_documento_ajustado or factura.total or 0).quantize(Decimal("0.01"))
+            if total_pago_mixto != total_factura:
+                raise ValidationError("La suma de los pagos mixtos debe ser igual al total de la venta.")
+        elif metodo == "efectivo" and monto_recibido_raw not in (None, ""):
+            monto_recibido = Decimal(str(monto_recibido_raw)).quantize(Decimal("0.01"))
+            if monto_recibido < factura.total_documento_ajustado:
+                raise ValidationError("El efectivo recibido es menor que el total de la venta.")
+            cambio = monto_recibido - factura.total_documento_ajustado
+
+        referencia_pago = referencia or f"POS {factura.numero_factura or factura.id}"
+        if monto_recibido is not None:
+            referencia_pago = (
+                f"{referencia_pago} | Recibido L. {monto_recibido:.2f} | Cambio L. {cambio:.2f}"
+            )[:100]
+
+        pagos_creados = []
+        if usa_pago_mixto_pos:
+            for metodo_mixto, monto_decimal, referencia_mixta, cuenta_mixta in pagos_mixtos_validos:
+                pago = PagoFactura.objects.create(
+                    factura=factura,
+                    fecha=fecha_venta,
+                    monto=monto_decimal,
+                    metodo=metodo_mixto,
+                    referencia=(referencia_mixta or referencia_pago)[:100],
+                    cuenta_financiera=cuenta_mixta,
+                    cajero=usuario,
+                )
+                registrar_asiento_pago_cliente(pago)
+                pagos_creados.append(pago)
+        else:
+            pago = PagoFactura.objects.create(
+                factura=factura,
+                fecha=fecha_venta,
+                monto=factura.total_documento_ajustado,
+                metodo=metodo,
+                referencia=referencia_pago,
+                cuenta_financiera=cuenta_financiera,
+                cajero=usuario,
+            )
+            registrar_asiento_pago_cliente(pago)
+            pagos_creados.append(pago)
+
+    return factura, pagos_creados, cambio
+
+
 @login_required
 def punto_venta(request, empresa_slug):
     empresa = get_object_or_404(Empresa, slug=empresa_slug)
@@ -559,203 +762,13 @@ def punto_venta(request, empresa_slug):
         except json.JSONDecodeError:
             payload = {}
 
-        items = payload.get("items") or []
-        metodo = (payload.get("metodo") or "efectivo").strip()
-        cuenta_id = payload.get("cuenta_financiera")
-        referencia = (payload.get("referencia") or "").strip()
-        monto_recibido_raw = payload.get("monto_recibido")
-        pagos_mixtos_payload = payload.get("pagos_mixtos") or []
-        usa_pago_mixto_pos = bool(payload.get("usa_pago_mixto") and pagos_mixtos_payload)
-        cliente_id = payload.get("cliente_id")
-        fecha_venta_raw = (payload.get("fecha") or "").strip()
-        fecha_venta = _parsear_fecha_latam(fecha_venta_raw) if fecha_venta_raw else timezone.localdate()
-
         try:
-            if modo_catalogo_rumi and not cuentas_financieras.exists():
-                raise ValidationError(
-                    "Configure una caja o cuenta financiera de RUMI enlazada a su catálogo antes de cobrar esta venta."
-                )
-            if fecha_venta_raw and not fecha_venta:
-                raise ValidationError("Selecciona una fecha de factura valida.")
-            if not usa_pago_mixto_pos and metodo not in dict(PagoFactura.METODOS):
-                raise ValidationError("Selecciona un metodo de pago valido.")
-            if not impuesto_default and any(not p.impuesto_predeterminado_id for p in productos_qs):
-                raise ValidationError("Configura al menos un impuesto activo antes de usar el punto de venta.")
-            if not items:
-                raise ValidationError("Agrega al menos un producto al carrito.")
-            if cliente_obligatorio and not cliente_id:
-                raise ValidationError("Selecciona o crea el cliente antes de cobrar esta venta.")
-
-            pagos_mixtos_validos = []
-            total_pago_mixto = Decimal("0.00")
-            cuenta_financiera = None
-            if usa_pago_mixto_pos:
-                pagos_mixtos_validos, total_pago_mixto = _pagos_mixtos_desde_payload(pagos_mixtos_payload, cuentas_financieras)
-                if not pagos_mixtos_validos:
-                    raise ValidationError("Ingresa al menos un monto valido para el pago mixto.")
-            else:
-                cuenta_financiera = cuentas_financieras.filter(id=cuenta_id).first() or _cuenta_financiera_por_defecto(cuentas_financieras, metodo)
-                if not cuenta_financiera:
-                    raise ValidationError("Configura una caja o cuenta bancaria activa para cobrar en punto de venta.")
-
-            producto_ids = []
-            for item in items:
-                try:
-                    producto_ids.append(int(item.get("producto_id")))
-                except (TypeError, ValueError):
-                    raise ValidationError("El carrito contiene un producto invalido.")
-
-            productos = {producto.id: producto for producto in productos_qs.filter(id__in=producto_ids)}
-            lineas_preparadas = []
-            for item in items:
-                producto_id = int(item.get("producto_id"))
-                producto = productos.get(producto_id)
-                if not producto:
-                    raise ValidationError("Uno de los productos del carrito ya no esta disponible.")
-                cantidad = Decimal(str(item.get("cantidad") or "0")).quantize(Decimal("0.01"))
-                precio_unitario = Decimal(str(item.get("precio_unitario") or producto.precio)).quantize(Decimal("0.01"))
-                if cantidad <= 0:
-                    raise ValidationError(f"La cantidad de {producto.nombre} debe ser mayor que cero.")
-                if precio_unitario < 0:
-                    raise ValidationError(f"El precio de {producto.nombre} no puede ser negativo.")
-                impuesto = producto.impuesto_predeterminado or impuesto_default
-                if not impuesto:
-                    raise ValidationError(f"El producto {producto.nombre} no tiene impuesto asignado.")
-                lineas_preparadas.append({
-                    "producto": producto,
-                    "cantidad": cantidad,
-                    "precio_unitario": precio_unitario,
-                    "impuesto": impuesto,
-                    "comentario": (item.get("comentario") or "").strip(),
-                })
-            regalos_promocion, promocion_pos = _calcular_regalos_promocion_pos(
-                empresa,
-                lineas_preparadas,
-                fecha_venta,
-                payload.get("promocion_regalos") or [],
+            factura, pagos_creados, cambio = _guardar_venta_pos(
+                empresa, request.user, payload, productos_qs=productos_qs,
+                impuesto_default=impuesto_default, cuentas_financieras=cuentas_financieras,
+                modo_catalogo_rumi=modo_catalogo_rumi, cliente_obligatorio=cliente_obligatorio,
+                precios_incluyen_impuesto=precios_incluyen_impuesto,
             )
-
-            with transaction.atomic():
-                cliente = None
-                if cliente_id:
-                    cliente = Cliente.objects.filter(empresa=empresa, id=cliente_id, activo=True).first()
-                if cliente_obligatorio and not cliente:
-                    raise ValidationError("El cliente seleccionado ya no esta disponible. Vuelve a buscarlo o crealo nuevamente.")
-                if not cliente:
-                    cliente = Cliente.objects.filter(
-                        empresa=empresa,
-                        nombre__iexact="Consumidor Final",
-                    ).first()
-                    if not cliente:
-                        cliente = Cliente.objects.create(
-                            empresa=empresa,
-                            nombre="Consumidor Final",
-                            rtn="",
-                            ciudad=empresa.ciudad or "",
-                        )
-                asegurar_cuenta_contable_cliente(cliente)
-
-                factura = Factura.objects.create(
-                    empresa=empresa,
-                    cliente=cliente,
-                    vendedor=request.user,
-                    estado="emitida",
-                    fecha_emision=fecha_venta,
-                    fecha_vencimiento=fecha_venta,
-                    moneda="HNL",
-                    tipo_cambio=Decimal("1.0000"),
-                )
-
-                lineas = [
-                    LineaFactura(
-                        factura=factura,
-                        producto=linea["producto"],
-                        cantidad=linea["cantidad"],
-                        precio_unitario=linea["precio_unitario"],
-                        impuesto=linea["impuesto"],
-                        precio_incluye_impuesto=precios_incluyen_impuesto,
-                        comentario=linea["comentario"],
-                    )
-                    for linea in lineas_preparadas
-                ]
-                if promocion_pos and regalos_promocion:
-                    for producto_id, cantidad_gratis in regalos_promocion.items():
-                        if cantidad_gratis <= 0:
-                            continue
-                        producto = Producto.objects.filter(
-                            empresa=empresa,
-                            activo=True,
-                            eliminado=False,
-                            tipo_item="producto",
-                            id=producto_id,
-                        ).first()
-                        if not producto:
-                            continue
-                        impuesto = producto.impuesto_predeterminado or impuesto_default
-                        lineas.append(LineaFactura(
-                            factura=factura,
-                            producto=producto,
-                            cantidad=cantidad_gratis,
-                            precio_unitario=producto.precio,
-                            impuesto=impuesto,
-                            precio_incluye_impuesto=precios_incluyen_impuesto,
-                            descuento_porcentaje=Decimal("100.00"),
-                            comentario=f"{promocion_pos.nombre}: unidad gratis aplicada automaticamente.",
-                        ))
-                for linea in lineas:
-                    linea.save()
-
-                _validar_stock_disponible_para_lineas(lineas)
-                _actualizar_totales_factura(factura)
-                _registrar_salida_factura(factura, usuario=request.user)
-                registrar_asiento_factura_emitida(factura)
-
-                monto_recibido = None
-                cambio = Decimal("0.00")
-                if usa_pago_mixto_pos:
-                    total_pago_mixto = total_pago_mixto.quantize(Decimal("0.01"))
-                    total_factura = Decimal(factura.total_documento_ajustado or factura.total or 0).quantize(Decimal("0.01"))
-                    if total_pago_mixto != total_factura:
-                        raise ValidationError("La suma de los pagos mixtos debe ser igual al total de la venta.")
-                elif metodo == "efectivo" and monto_recibido_raw not in (None, ""):
-                    monto_recibido = Decimal(str(monto_recibido_raw)).quantize(Decimal("0.01"))
-                    if monto_recibido < factura.total_documento_ajustado:
-                        raise ValidationError("El efectivo recibido es menor que el total de la venta.")
-                    cambio = monto_recibido - factura.total_documento_ajustado
-
-                referencia_pago = referencia or f"POS {factura.numero_factura or factura.id}"
-                if monto_recibido is not None:
-                    referencia_pago = (
-                        f"{referencia_pago} | Recibido L. {monto_recibido:.2f} | Cambio L. {cambio:.2f}"
-                    )[:100]
-
-                pagos_creados = []
-                if usa_pago_mixto_pos:
-                    for metodo_mixto, monto_decimal, referencia_mixta, cuenta_mixta in pagos_mixtos_validos:
-                        pago = PagoFactura.objects.create(
-                            factura=factura,
-                            fecha=fecha_venta,
-                            monto=monto_decimal,
-                            metodo=metodo_mixto,
-                            referencia=(referencia_mixta or referencia_pago)[:100],
-                            cuenta_financiera=cuenta_mixta,
-                            cajero=request.user,
-                        )
-                        registrar_asiento_pago_cliente(pago)
-                        pagos_creados.append(pago)
-                else:
-                    pago = PagoFactura.objects.create(
-                        factura=factura,
-                        fecha=fecha_venta,
-                        monto=factura.total_documento_ajustado,
-                        metodo=metodo,
-                        referencia=referencia_pago,
-                        cuenta_financiera=cuenta_financiera,
-                        cajero=request.user,
-                    )
-                    registrar_asiento_pago_cliente(pago)
-                    pagos_creados.append(pago)
-
             recibos_numero = [
                 pago.recibo.numero_recibo
                 for pago in pagos_creados
@@ -987,6 +1000,69 @@ def pos_crear_cliente_rapido(request, empresa_slug):
     return JsonResponse({"ok": True, "cliente": _pos_cliente_payload(cliente)})
 
 
+def _guardar_producto_rapido_pos(empresa, usuario, payload):
+    """Alta rapida POS original compartida con su distribucion de inventario."""
+    nombre = (payload.get("nombre") or "").strip()
+    codigo = (payload.get("codigo") or "").strip()
+    try:
+        precio = Decimal(str(payload.get("precio") or "0")).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        raise ValidationError("El precio del producto no es valido.")
+    if not nombre:
+        raise ValidationError("Ingresa el nombre del producto.")
+    if precio < 0:
+        raise ValidationError("El precio no puede ser negativo.")
+
+    impuesto_default = TipoImpuesto.objects.filter(activo=True).order_by("nombre").first()
+    impuesto = impuesto_default
+    impuesto_id = payload.get("impuesto_id")
+    if impuesto_id:
+        impuesto = TipoImpuesto.objects.filter(id=impuesto_id, activo=True).first() or impuesto_default
+    if not impuesto:
+        raise ValidationError("Configura al menos un impuesto activo antes de crear productos desde POS.")
+
+    distribucion = payload.get("bodegas") or {}
+    lote_inicial = (payload.get("lote_inicial") or "").strip()
+    fecha_vencimiento = _parsear_fecha_latam(payload.get("vencimiento_lote"))
+
+    with transaction.atomic():
+        producto = Producto.objects.create(
+            empresa=empresa,
+            nombre=nombre,
+            codigo=codigo or None,
+            tipo_item=payload.get("tipo_item") or "producto",
+            unidad_medida=payload.get("unidad_medida") or "unidad",
+            precio=precio,
+            impuesto_predeterminado=impuesto,
+            controla_inventario=bool(payload.get("controla_inventario", True)),
+            descripcion=(payload.get("descripcion") or "").strip(),
+            activo=True,
+        )
+        if producto.controla_inventario:
+            _obtener_inventario_producto(producto)
+            for bodega_id, cantidad_raw in distribucion.items():
+                try:
+                    cantidad = Decimal(str(cantidad_raw or "0")).quantize(Decimal("0.01"))
+                except (InvalidOperation, ValueError):
+                    raise ValidationError("Una de las cantidades por bodega no es valida.")
+                if cantidad <= 0:
+                    continue
+                bodega = BodegaInventario.objects.filter(empresa=empresa, activa=True, id=bodega_id).first()
+                if not bodega:
+                    raise ValidationError("Una de las bodegas seleccionadas ya no esta disponible.")
+                _ajustar_existencia_producto_bodega(
+                    producto,
+                    bodega,
+                    cantidad,
+                    numero_lote=lote_inicial,
+                    fecha_vencimiento=fecha_vencimiento,
+                    observacion="Alta rapida de producto desde punto de venta.",
+                    usuario=usuario,
+                )
+            _sincronizar_existencia_general_producto(producto)
+    return producto, impuesto_default
+
+
 @login_required
 @require_POST
 def pos_crear_producto_rapido(request, empresa_slug):
@@ -999,65 +1075,8 @@ def pos_crear_producto_rapido(request, empresa_slug):
     except json.JSONDecodeError:
         payload = {}
 
-    nombre = (payload.get("nombre") or "").strip()
-    codigo = (payload.get("codigo") or "").strip()
     try:
-        precio = Decimal(str(payload.get("precio") or "0")).quantize(Decimal("0.01"))
-    except (InvalidOperation, ValueError):
-        return JsonResponse({"ok": False, "error": "El precio del producto no es valido."}, status=400)
-    if not nombre:
-        return JsonResponse({"ok": False, "error": "Ingresa el nombre del producto."}, status=400)
-    if precio < 0:
-        return JsonResponse({"ok": False, "error": "El precio no puede ser negativo."}, status=400)
-
-    impuesto_default = TipoImpuesto.objects.filter(activo=True).order_by("nombre").first()
-    impuesto = impuesto_default
-    impuesto_id = payload.get("impuesto_id")
-    if impuesto_id:
-        impuesto = TipoImpuesto.objects.filter(id=impuesto_id, activo=True).first() or impuesto_default
-    if not impuesto:
-        return JsonResponse({"ok": False, "error": "Configura al menos un impuesto activo antes de crear productos desde POS."}, status=400)
-
-    distribucion = payload.get("bodegas") or {}
-    lote_inicial = (payload.get("lote_inicial") or "").strip()
-    fecha_vencimiento = _parsear_fecha_latam(payload.get("vencimiento_lote"))
-
-    try:
-        with transaction.atomic():
-            producto = Producto.objects.create(
-                empresa=empresa,
-                nombre=nombre,
-                codigo=codigo or None,
-                tipo_item=payload.get("tipo_item") or "producto",
-                unidad_medida=payload.get("unidad_medida") or "unidad",
-                precio=precio,
-                impuesto_predeterminado=impuesto,
-                controla_inventario=bool(payload.get("controla_inventario", True)),
-                descripcion=(payload.get("descripcion") or "").strip(),
-                activo=True,
-            )
-            if producto.controla_inventario:
-                _obtener_inventario_producto(producto)
-                for bodega_id, cantidad_raw in distribucion.items():
-                    try:
-                        cantidad = Decimal(str(cantidad_raw or "0")).quantize(Decimal("0.01"))
-                    except (InvalidOperation, ValueError):
-                        raise ValidationError("Una de las cantidades por bodega no es valida.")
-                    if cantidad <= 0:
-                        continue
-                    bodega = BodegaInventario.objects.filter(empresa=empresa, activa=True, id=bodega_id).first()
-                    if not bodega:
-                        raise ValidationError("Una de las bodegas seleccionadas ya no esta disponible.")
-                    _ajustar_existencia_producto_bodega(
-                        producto,
-                        bodega,
-                        cantidad,
-                        numero_lote=lote_inicial,
-                        fecha_vencimiento=fecha_vencimiento,
-                        observacion="Alta rapida de producto desde punto de venta.",
-                        usuario=request.user,
-                    )
-                _sincronizar_existencia_general_producto(producto)
+        producto, impuesto_default = _guardar_producto_rapido_pos(empresa, request.user, payload)
     except ValidationError as exc:
         return JsonResponse({"ok": False, "error": "; ".join(exc.messages)}, status=400)
     except IntegrityError:

@@ -342,12 +342,33 @@ JPG/PNG/WebP se validan sin reescribir bytes; cámara, HEIC y otros formatos no
 adquieren soporte por esta adaptación. Los archivos históricos de otro formato
 se conservan y se advierten en la galería.
 
-Facturación nativa **sigue pendiente**: el acceso `Facturar` todavía abre la
-pantalla pendiente, no una operación conectada. Se pidió autorización específica
-para adaptar su interfaz sin alterar la web o lógica fiscal. Publicar estos
-bloques no completa ni instala toda la app. Facturación y cobros no se amplían. Los
-flags de activación siguen apagados y no se certifica un teléfono físico ni una
-publicación de iOS por añadir estas pantallas.
+### Facturación rápida: conservar la app anterior
+
+El cliente conectado incorpora los tres pasos originales: paciente/cliente,
+productos o servicios y pago. Conserva fecha, método, caja/banco, referencia y
+notas por concepto, con confirmación explícita antes de emitir. Crear un producto
+desde la factura conserva el borrador. Cambiar de pestaña también lo conserva en
+RAM, sin cargar ese formulario antes de abrirlo y sin persistir datos clínicos.
+Los cambios de empresa, cierre de sesión y suspensión mantienen la privacidad.
+
+El servidor reutiliza los guardados POS y de producto rápido originales mediante
+una extracción compartida, sin duplicar CAI, correlativos, impuestos, inventario,
+cobros o contabilidad. Buscar no crea clientes ni configura cuentas: seleccionar
+un paciente sincroniza su cliente mediante la función original sólo dentro del
+guardado confirmado. Una configuración incompleta o incoherente no se repara
+desde la app. Revisión y comprobante transaccional impiden reenvíos automáticos;
+un resultado desconocido queda bloqueado para revisión.
+
+`Ver Facturas` muestra número resumido, cliente, monto, fecha y estado, búsqueda
+por cliente, detalle y PDF original con sus permisos independientes. La
+compartición es una acción explícita del sistema operativo, no un envío Cloud
+API por WhatsApp. El comprobante HTML de impresión, edición/corrección fiscal,
+anulación, eliminación y operaciones de pagos aún no tienen adaptador nativo.
+Siguen disponibles donde ya existían en la app anterior; no se declara paridad
+completa de facturación ni de toda la aplicación.
+
+Los flags siguen apagados. Publicar este código no reemplaza la app instalada,
+no despliega producción ni compila/firma iOS o certifica un teléfono físico.
 
 ## Despliegue
 

@@ -17,6 +17,7 @@ import 'clinical_registration_models.dart';
 import 'clinical_product_models.dart';
 import 'clinical_workspace_models.dart';
 import 'clinical_photo_models.dart';
+import 'clinical_invoice_models.dart';
 
 part 'clinical_documents_api.dart';
 part 'clinical_workflows_api.dart';
@@ -26,6 +27,7 @@ part 'clinical_registration_api.dart';
 part 'clinical_products_api.dart';
 part 'clinical_workspace_api.dart';
 part 'clinical_photos_api.dart';
+part 'clinical_invoices_api.dart';
 
 /// No embedded production URL. The preview cannot create an HTTP client.
 class ClinicalApiConfig {

@@ -23,6 +23,7 @@ import 'screens/clinical_product_history_screen.dart';
 import 'clinical_workspace_models.dart';
 import 'clinical_photo_models.dart';
 import 'screens/clinical_photos_screen.dart';
+import 'screens/clinical_invoices_screen.dart';
 import 'clinical_record_state.dart';
 import 'screens/clinical_workspace_screen.dart';
 import 'clinical_administrative_review.dart';
@@ -175,6 +176,7 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
   bool _openingLinkedControl = false;
   bool _openingAppointmentAction = false;
   bool _openingRegistrationLink = false;
+  bool _invoiceOpened = false;
   ClinicalSessionController get _session => widget.session;
   bool get _canProducts =>
       _session.bootstrap != null &&
@@ -199,12 +201,17 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
     if ((_section == ClinicSection.patients &&
             !capabilities.patientsList &&
             !capabilities.allows('patient_registration_link')) ||
-        (_section == ClinicSection.agenda && !capabilities.agendaRead)) {
+        (_section == ClinicSection.agenda && !capabilities.agendaRead) ||
+        (_section == ClinicSection.quickInvoice &&
+            !capabilities.allows('invoice_create')) ||
+        (_section == ClinicSection.invoices &&
+            !capabilities.allows('invoices_read'))) {
       _section = ClinicSection.home;
     }
     if (_section == ClinicSection.inventory && !_canProducts) {
       _section = ClinicSection.home;
     }
+    _invoiceOpened = _section == ClinicSection.quickInvoice;
     _patients = ClinicalReadController(
       _session,
       (query, date, period, page) =>
@@ -248,6 +255,15 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
 
   void _open(ClinicSection section) {
     if (!mounted || !_session.ready) return;
+    final caps = _session.bootstrap?.capabilities;
+    if ((section == ClinicSection.quickInvoice &&
+            caps?.allows('invoice_create') != true) ||
+        (section == ClinicSection.invoices &&
+            caps?.allows('invoices_read') != true)) {
+      return;
+    }
+    if (section != _section) FocusScope.of(context).unfocus();
+    if (section == ClinicSection.quickInvoice) _invoiceOpened = true;
     _session.selectedSection = section;
     setState(() => _section = section);
   }
@@ -855,6 +871,8 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
             'patient_registration_link',
           ),
           showAgenda: capabilities.agendaRead,
+          showQuickInvoice: capabilities.allows('invoice_create'),
+          showInvoices: capabilities.allows('invoices_read'),
           showProducts: _canProducts,
           productsDescription: capabilities.allows('inventory_read')
               ? 'Consultar existencias, bodegas, lotes y próximos vencimientos.'
@@ -871,6 +889,13 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
           session: _session,
           onBack: () => _open(ClinicSection.home),
         ),
+        ClinicSection.quickInvoice when capabilities.allows('invoice_create') =>
+          const SizedBox.shrink(),
+        ClinicSection.invoices when capabilities.allows('invoices_read') =>
+          ClinicalInvoicesScreen(
+            session: _session,
+            onBack: () => _open(ClinicSection.home),
+          ),
         ClinicSection.patients when capabilities.patientsList => PatientsScreen(
           snapshot: snapshot,
           onBack: () => _open(ClinicSection.home),
@@ -1206,9 +1231,39 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                       : null,
                 ),
               Expanded(
-                child: KeyedSubtree(
-                  key: ValueKey('${bootstrap.company.slug}-${_section.name}'),
-                  child: screen,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Like the trained app, tab changes keep an opened invoice
+                    // draft in RAM. Never mount/fetch before its first opening.
+                    // Session privacy still clears it on suspension or logout.
+                    if (_invoiceOpened && capabilities.allows('invoice_create'))
+                      Offstage(
+                        key: ValueKey(
+                          '${bootstrap.company.slug}-invoice-draft',
+                        ),
+                        offstage: _section != ClinicSection.quickInvoice,
+                        child: TickerMode(
+                          enabled: _section == ClinicSection.quickInvoice,
+                          child: ClinicalQuickInvoiceScreen(
+                            session: _session,
+                            active: _section == ClinicSection.quickInvoice,
+                            onBack: () => _open(ClinicSection.home),
+                            onInvoices: capabilities.allows('invoices_read')
+                                ? () => _open(ClinicSection.invoices)
+                                : null,
+                          ),
+                        ),
+                      ),
+                    if (_section != ClinicSection.quickInvoice ||
+                        !capabilities.allows('invoice_create'))
+                      KeyedSubtree(
+                        key: ValueKey(
+                          '${bootstrap.company.slug}-${_section.name}',
+                        ),
+                        child: screen,
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -1254,7 +1309,10 @@ class _ClinicalReadShellState extends State<ClinicalReadShell> {
                   ),
                 if (capabilities.agendaRead)
                   _nav(ClinicSection.agenda, 'Citas'),
-                _nav(ClinicSection.quickInvoice, 'Facturar'),
+                if (capabilities.allows('invoice_create'))
+                  _nav(ClinicSection.quickInvoice, 'Facturar')
+                else if (capabilities.allows('invoices_read'))
+                  _nav(ClinicSection.invoices, 'Facturas'),
               ],
             ),
           ),

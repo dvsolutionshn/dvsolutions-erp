@@ -2,7 +2,14 @@ import 'clinical_record_models.dart';
 import 'clinical_form_models.dart';
 
 const clinicalWorkspaceFeatures = {
-  'operations': {'suppliers', 'purchases', 'receipts', 'product_photos'},
+  'operations': {
+    'suppliers',
+    'purchases',
+    'receipts',
+    'product_photos',
+    'invoices',
+    'invoice_products',
+  },
   'administration': {
     'clinical',
     'professionals',

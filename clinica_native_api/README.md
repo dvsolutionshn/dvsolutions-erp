@@ -349,6 +349,27 @@ dos rutas de lectura de imagen aceptan los prefijos originales de perfil/cirugí
 no cambia ningún prefijo de escritura ni se permiten archivos de otra ficha.
 No hay nuevas migraciones ni privilegios.
 
+## Facturación rápida nativa sobre el POS original
+
+`operations/invoices` permite consulta por cliente, detalle, PDF y creación rápida;
+`operations/invoice_products` es un alta auxiliar independiente, sólo `create`.
+Ambos usan el contexto exacto de empresa, formularios nativos acotados y los
+comprobantes de sesión existentes. Los permisos de consulta, POS, producto e
+impresión siguen separados; no se concede ningún privilegio nuevo.
+
+La extracción compartida de `_guardar_venta_pos` y
+`_guardar_producto_rapido_pos` mantiene el guardado original para web y nativo.
+CAI, numeración, inventario, asientos, pago y recibo se procesan por las mismas
+funciones originales dentro de la transacción con el comprobante nativo.
+Los `GET` no inicializan configuración, clientes, bodegas ni cuentas. El vínculo
+paciente/cliente sólo se sincroniza al confirmar el `POST`, dentro de esa misma
+transacción. La configuración fiscal debe existir y ser coherente; no se repara.
+
+El adaptador no expone edición fiscal, anulación, eliminación ni modificaciones
+de pagos. El comprobante HTML y el envío Cloud API por WhatsApp no se presentan
+como funciones nativas terminadas. El PDF original admite visualización y
+compartición explícita mediante el puente privado ya existente.
+
 ## Revisión de activación
 
 Este commit no despliega el servicio. Deben revisarse el release realmente activo,

@@ -49,6 +49,7 @@ preconsultations = SimpleLazyObject(lambda: import_module("clinica_native_api.pr
 native_agenda_extras = SimpleLazyObject(lambda: import_module("clinica_native_api.native_agenda_extras"))
 administration_documents = SimpleLazyObject(lambda: import_module("clinica_native_api.administration_documents"))
 native_photos = SimpleLazyObject(lambda: import_module("clinica_native_api.native_photos"))
+invoices = SimpleLazyObject(lambda: import_module("clinica_native_api.invoices"))
 _PHOTO_FEATURES = {"product_photos", "patient_photos", "appointment_photos"}
 
 
@@ -488,6 +489,8 @@ def _workspace_module(family, feature=None):
         raise ValueError("Invalid workspace function")
     if feature in _PHOTO_FEATURES:
         return native_photos
+    if family == "operations" and feature in {"invoices", "invoice_products"}:
+        return invoices
     if family == "clinical" and feature == "preconsultations":
         return preconsultations
     if family == "clinical" and feature == "series":
@@ -498,7 +501,7 @@ def _workspace_module(family, feature=None):
 
 
 def _workspace_modules():
-    return (operations, administration, clinical_workspace, preconsultations, native_agenda_extras, administration_documents)
+    return (operations, administration, clinical_workspace, preconsultations, native_agenda_extras, administration_documents, invoices)
 
 
 def _workspace_permissions(request):
@@ -618,13 +621,20 @@ def workspace_options(request, family, feature):
 
 @endpoint(("GET", "HEAD"), binary=True)
 def workspace_document(request, family, feature, record_id):
-    patient_id = _workspace_query(request, {"patient_id"})
+    invoice_document = family == "operations" and feature == "invoices"
+    patient_id = _workspace_query(request, {"patient_id", "kind"} if invoice_document else {"patient_id"})
     if family != "clinical" and patient_id is not None:
         raise ValueError("Unexpected patient context")
     module = _workspace_module(family, feature)
     if not hasattr(module, "document"):
         raise Http404("No document")
-    response = module.document(request, feature, record_id, patient_id=patient_id)
+    if invoice_document:
+        kind = request.GET.get("kind", "pdf")
+        if kind not in {"pdf", "ticket"}:
+            raise ValueError("Invalid invoice document kind")
+        response = module.document(request, feature, record_id, patient_id=patient_id, kind=kind)
+    else:
+        response = module.document(request, feature, record_id, patient_id=patient_id)
     # Original views may deny/redirect; never transport HTML or a web login as PDF.
     if (not isinstance(response, HttpResponseBase) or response.status_code != 200
             or response.get("Content-Type", "").split(";", 1)[0].lower() != "application/pdf"):

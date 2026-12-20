@@ -14,6 +14,8 @@ class HomeScreen extends StatelessWidget {
     this.showAgenda = true,
     this.showRegistrationEntry = false,
     this.showProducts = true,
+    this.showQuickInvoice = true,
+    this.showInvoices = true,
     this.productsDescription,
     this.productsBadge,
   });
@@ -25,6 +27,7 @@ class HomeScreen extends StatelessWidget {
   final bool showAgenda;
   final bool showRegistrationEntry;
   final bool showProducts;
+  final bool showQuickInvoice, showInvoices;
   final String? productsDescription, productsBadge;
 
   @override
@@ -94,26 +97,30 @@ class HomeScreen extends StatelessWidget {
                         onOpen: onOpen,
                       ),
                     const SizedBox(height: 12),
-                    _HomeAction(
-                      section: ClinicSection.quickInvoice,
-                      description: 'Revisar el flujo de factura y PDF, sin emitir documentos.',
-                      badge: snapshot.isPreview
-                          ? 'Vista previa · PDF'
-                          : 'Adaptación nativa pendiente',
-                      colors: const [ClinicColors.pink, Color(0xFF9858EA)],
-                      onOpen: onOpen,
-                    ),
+                    if (showQuickInvoice)
+                      _HomeAction(
+                        section: ClinicSection.quickInvoice,
+                        description: snapshot.isPreview
+                            ? 'Revisar el flujo de factura y PDF, sin emitir documentos.'
+                            : 'Seleccionar paciente, agregar productos o servicios y generar la factura.',
+                        badge: snapshot.isPreview
+                            ? 'Vista previa · PDF'
+                            : 'Facturación rápida',
+                        colors: const [ClinicColors.pink, Color(0xFF9858EA)],
+                        onOpen: onOpen,
+                      ),
                     const SizedBox(height: 12),
-                    _HomeAction(
-                      section: ClinicSection.invoices,
-                      description:
-                          'Consultar las facturas de la empresa activa.',
-                      badge: snapshot.isPreview
-                          ? '${snapshot.invoiceTotal} facturas · vista previa'
-                          : 'Adaptación nativa pendiente',
-                      colors: const [Color(0xFF168B65), ClinicColors.navy2],
-                      onOpen: onOpen,
-                    ),
+                    if (showInvoices)
+                      _HomeAction(
+                        section: ClinicSection.invoices,
+                        description:
+                            'Consultar las facturas de la empresa activa.',
+                        badge: snapshot.isPreview
+                            ? '${snapshot.invoiceTotal} facturas · vista previa'
+                            : 'Ver facturas',
+                        colors: const [Color(0xFF168B65), ClinicColors.navy2],
+                        onOpen: onOpen,
+                      ),
                     const SizedBox(height: 12),
                     if (showProducts)
                       _HomeAction(
@@ -149,7 +156,7 @@ class HomeScreen extends StatelessWidget {
                       description: 'Clínica, operación y configuración, organizadas como en la app.',
                       badge: snapshot.isPreview
                           ? 'Accesos de demostración'
-                          : 'Cliente nativo · sólo consulta',
+                          : 'Funciones autorizadas de tu empresa',
                       colors: const [ClinicColors.navy2, ClinicColors.teal],
                       onOpen: onOpen,
                     ),
