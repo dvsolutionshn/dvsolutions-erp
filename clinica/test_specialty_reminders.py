@@ -282,9 +282,12 @@ class SpecialtyReminderTests(TestCase):
         self.assertEqual(self.direct().status_code, 403)
         self.sync.assert_not_called()
 
-    def test_anonymous_and_nursing_cannot_open_or_program(self):
-        self.assertEqual(self.client.get(self.url(tipo="enfermeria")).status_code, 403)
-        self.assertEqual(self.client.post(self.url(tipo="enfermeria"), self.payload()).status_code, 403)
+    def test_anonymous_and_nursing_without_reminder_permission_cannot_open_or_program(self):
+        self.client.force_login(self.denied)
+        self.assertIn(self.client.get(self.url(tipo="enfermeria")).status_code, (302, 403))
+        self.assertIn(self.client.post(self.url(tipo="enfermeria"), self.payload()).status_code, (302, 403))
+        self.assertEqual(self.direct(actor=self.denied, tipo="enfermeria").status_code, 403)
+        self.assertEqual(self.direct(actor=self.denied, tipo="enfermeria", method="post", data=self.payload()).status_code, 403)
         self.client.logout()
         for app in (False, True):
             response = self.client.get(self.url(app=app))
@@ -681,7 +684,7 @@ class SpecialtyReminderTests(TestCase):
                 self.assertEqual(openers[0].get("data-reminders-url"), self.url(empresa=empresa, paciente=paciente, tipo=tipo, app=True))
                 self.assertFalse(nodes.forms)
                 self.assertFalse(any(tag in {"input", "textarea", "select"} for tag, _attrs, _form in nodes.events))
-        for actor, tipo in ((self.denied, "capilar"), (self.owner, "enfermeria")):
+        for actor, tipo in ((self.denied, "capilar"), (self.denied, "enfermeria")):
             request.user = actor
             rendered = template.render(RequestContext(request, {"empresa": self.empresa, "paciente": self.paciente, "tipo": tipo}))
             self.assertNotIn("data-specialty-reminders-open", rendered)
@@ -721,4 +724,4 @@ class SpecialtyReminderTests(TestCase):
                     self.assertFalse({"tratamiento", "fecha", "hora", "periodo", "nota"}.intersection(markup.forms[form]["fields"]))
         nursing = self.client.get(reverse("clinica_crear_historia_especialidad", args=[self.empresa.slug, self.paciente.pk, "enfermeria"]))
         self.assertEqual(nursing.status_code, 200)
-        self.assertNotContains(nursing, "data-specialty-reminders-open")
+        self.assertContains(nursing, "data-specialty-reminders-open")

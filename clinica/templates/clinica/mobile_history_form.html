@@ -1,5 +1,5 @@
 {% extends "clinica/mobile_patient_base.html" %}
-{% load static clinical_workflow %}
+{% load static clinical_workflow specialty_reminders %}
 {% block mobile_title %}{% if bloqueada %}Nota de solo lectura{% elif historia %}Editar historia{% else %}Nueva historia{% endif %}{% endblock %}
 {% block mobile_back_url %}{{ app_history_back_url }}{% endblock %}
 {% block mobile_kicker %}{{ tipo_nombre }}{% endblock %}
@@ -19,7 +19,7 @@
   {% if not bloqueada %}<div class="mi-card">{% include "clinica/includes/profesional_autenticado.html" %}</div>{% endif %}
   {% include "clinica/includes/specialty_baseline.html" with specialty_form=form %}
   {% for section in mobile_history_form_sections %}<details class="mi-card mh-section" data-history-section="{{ section.key }}"{% if section.key == 'registro' or section.key == 'historia_actual' or section.key == 'alopecia' or section.key == 'contenido' or section.key == 'estado' or form.errors %} open{% endif %}><summary><span><strong>{{ section.titulo }}</strong><small data-history-section-state></small></span><b aria-hidden="true">⌄</b></summary><div class="mh-fields">{% for field in section.campos %}{% include "clinica/mobile_history_field.html" with field=field %}{% endfor %}</div></details>{% endfor %}
-  {% if tipo == 'enfermeria' and not bloqueada %}<div class="mi-warning danger" data-history-final-lock hidden><strong>La nota quedará bloqueada</strong><p>Si la guardas como Finalizada, la bitácora de enfermería quedará permanentemente en solo lectura.</p></div>{% endif %}
+  {% if tipo == 'enfermeria' and not bloqueada %}{% specialty_reminder_button empresa paciente tipo as nursing_reminder_button %}{% if nursing_reminder_button %}<section class="mi-card"><h2>Recordatorios de tratamiento</h2>{{ nursing_reminder_button }}</section>{% endif %}<div class="mi-warning danger" data-history-final-lock hidden><strong>La nota quedará bloqueada</strong><p>Si la guardas como Finalizada, la bitácora de enfermería quedará permanentemente en solo lectura.</p></div>{% endif %}
   <a class="mh-cancel" href="{{ app_history_safe_cancel_url }}">{% if bloqueada %}Volver{% else %}Cancelar{% endif %}</a>{% if not bloqueada %}<div class="mi-save-bar"><button class="mi-button" type="submit">Guardar historia</button></div>{% endif %}
 </form>
 {% if can_view_history %}

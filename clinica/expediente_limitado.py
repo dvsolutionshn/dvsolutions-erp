@@ -76,6 +76,8 @@ def expediente(request, empresa_slug, paciente_id):
             agregar(titulo, "clinica_paciente_expediente_seccion", tipo)
         if request.user.tiene_permiso_erp(permiso_escritura, empresa):
             agregar(f"Registrar · {titulo}", "clinica_crear_historia_especialidad", tipo)
+        if tipo == "enfermeria" and request.user.tiene_permiso_erp("puede_crear_recordatorios_paciente", empresa):
+            agregar("Recordatorios de tratamiento", "clinica_recordatorios_paciente")
 
     return _respuesta(request, empresa, "clinica/paciente_expediente.html", "clinica/mobile_patient_expediente.html", {
         "empresa": empresa,

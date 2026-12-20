@@ -487,7 +487,7 @@ class ReminderTypeTests(TestCase):
         for actor, tipo, empresa, paciente in (
             (self.denied, "capilar", self.empresa, self.paciente),
             (self.staff, "medicina_estetica", self.empresa, self.paciente),
-            (self.owner, "enfermeria", self.empresa, self.paciente),
+            (self.denied, "enfermeria", self.empresa, self.paciente),
             (self.staff, "capilar", self.empresas[1], self.pacientes[1]),
         ):
             self.client.force_login(actor)

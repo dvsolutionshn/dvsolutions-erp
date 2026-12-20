@@ -3,7 +3,8 @@
 Debajo del campo editable «Diagnóstico» aparece «Abrir recordatorios». El botón
 abre una ventana compacta para consultar y programar recordatorios de calendario del paciente
 actual. Funciona en web y app para las ocho especialidades con seguimiento
-médico; Enfermería mantiene su formulario actual.
+médico. Enfermería dispone del mismo programador cuando su rol tiene habilitada
+la casilla de recordatorios.
 
 La ventana usa un formulario independiente. Programar o cerrar un recordatorio
 no envía la atención clínica, no navega a otra página y conserva los textos de
@@ -47,9 +48,28 @@ historial clínico permanecen intactos.
 
 ## Acceso y errores
 
-Se requieren los permisos actuales de recordatorios y de escritura de la
-especialidad, dentro de la empresa actual. Los perfiles de solo lectura o con
-expediente limitado no reciben este acceso. GET y HEAD no crean datos.
+En las especialidades médicas se requieren los permisos actuales de recordatorios
+y de escritura de la especialidad, dentro de la empresa actual. Los perfiles de
+solo lectura no pueden programar. GET y HEAD no crean datos.
+
+### Enfermería y personal con acceso limitado
+
+En **Configuración → Roles y Permisos → Pacientes**, la casilla
+**Agendar recordatorios de tratamiento** permite abrir el programador. Se aplica
+al rol de cada empresa; no se comprueba el nombre de la cuenta ni del rol.
+
+Desde **Pacientes → Abrir expediente**, **Recordatorios de tratamiento** aparece
+debajo de Enfermería. También está disponible dentro de los formularios editables
+de Enfermería. El acceso recibe solamente nombre y foto del paciente, con una
+fecha de atención para calcular las recomendaciones del catálogo de esa empresa.
+Un mes y medio conserva el cálculo de un mes de calendario más 15 días.
+
+El personal limitado puede programar y consultar los próximos recordatorios.
+Sus rutas de edición o eliminación de seguimientos quedan bloqueadas; el acceso
+antiguo de consulta conduce a la pantalla segura. La casilla no concede gestión
+de citas, datos generales ni historia médica. La administración de tipos
+compartidos conserva la autorización previa de las especialidades médicas;
+la casilla de agendar no concede por sí sola esa administración.
 
 La programación usa CSRF y valida paciente, empresa y opciones también en el
 servidor. El servidor resuelve el tipo autorizado y calcula la fecha, rechazando

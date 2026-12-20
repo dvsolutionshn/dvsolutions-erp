@@ -1965,9 +1965,17 @@ def _fecha_hora_recordatorio_desde_post(fecha_texto, hora_texto, periodo):
 @login_required
 def seguimientos_paciente(request, empresa_slug, paciente_id):
     from .mobile_followups import autorizar_seguimientos_app, es_seguimientos_app, render_seguimientos_app
+    from .specialty_reminders import puede_programar_recordatorios_enfermeria
 
     empresa = _empresa_desde_slug(empresa_slug)
     modo_app = es_seguimientos_app(request, empresa)
+    if datos_paciente_limitados(request.user, empresa):
+        if not puede_programar_recordatorios_enfermeria(request.user, empresa):
+            raise PermissionDenied("No tiene permiso para programar recordatorios de esta empresa.")
+        if request.method not in {"GET", "HEAD"}:
+            raise PermissionDenied("Use el formulario autorizado para programar recordatorios.")
+        destino = reverse("clinica_recordatorios_paciente", args=[empresa.slug, paciente_id])
+        return redirect(destino + ("?app=1" if modo_app else ""))
     if modo_app:
         autorizar_seguimientos_app(request, empresa, paciente_id)
     paciente = get_object_or_404(Paciente, id=paciente_id, empresa=empresa)
@@ -2047,6 +2055,8 @@ def crear_recordatorios_tratamiento(request, empresa_slug, paciente_id):
     from .treatment_reminders import programar_recordatorios_tratamiento
 
     empresa = _empresa_desde_slug(empresa_slug)
+    if datos_paciente_limitados(request.user, empresa):
+        raise PermissionDenied("Use el formulario autorizado para programar recordatorios.")
     paciente = get_object_or_404(Paciente, id=paciente_id, empresa=empresa)
     from .restricciones_citas import validar_paciente_para_cita
     try:

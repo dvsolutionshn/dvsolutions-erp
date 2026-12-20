@@ -36,7 +36,7 @@ DESCRIPCIONES_PERMISOS = {
     "puede_generar_enlace_paciente_nuevo": "Generar un enlace de registro para que el paciente complete su formulario.",
     "puede_editar_pacientes": "Modificar los datos generales de pacientes mediante el formulario existente; no concede edición de historias por sí solo.",
     "puede_eliminar_pacientes": "Es el permiso de la acción de eliminar pacientes. La vista además exige administración de empresa; esta selección por sí sola no basta.",
-    "puede_crear_recordatorios_paciente": "Consultar y programar seguimientos o recordatorios del paciente mediante los flujos existentes. No sustituye los permisos propios del calendario.",
+    "puede_crear_recordatorios_paciente": "Consultar y programar recordatorios de tratamiento desde el expediente. En el acceso limitado permite agendar el próximo tratamiento sin abrir datos generales ni modificar citas existentes. La administración del calendario conserva sus permisos propios.",
     "puede_restringir_citas_paciente": "Marcar pacientes como NO AGENDAR indicando un motivo y confirmando el cambio. Conserva el expediente y las citas existentes; no permite retirar la restricción por sí solo.",
     "puede_habilitar_citas_paciente": "Retirar la restricción NO AGENDAR con motivo y confirmación para permitir nuevas citas. Los cambios anteriores permanecen en el historial.",
     "puede_ver_motivo_restriccion_paciente": "Consultar el motivo y la observación de la restricción actual y sus cambios históricos. No concede permiso para aplicar o retirar restricciones.",

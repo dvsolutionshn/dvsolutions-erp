@@ -1,0 +1,7 @@
+{% extends "clinica/mobile_patient_base.html" %}
+{% block mobile_title %}Recordatorios de tratamiento{% endblock %}
+{% block mobile_kicker %}Seguimiento del tratamiento{% endblock %}
+{% block mobile_page_title %}Recordatorios{% endblock %}
+{% block mobile_header_description %}<p>{{ paciente.nombre }}</p>{% endblock %}
+{% block mobile_back_url %}{{ recordatorios_back_url }}{% endblock %}
+{% block mobile_content %}{% include "clinica/includes/nursing_reminder_panel.html" with reminder_card_class="mi-card" %}{% endblock %}

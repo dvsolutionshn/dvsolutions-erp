@@ -229,6 +229,7 @@
             {% endif %}
         {% endfor %}
         </div>
+        {% if tipo == "enfermeria" and not bloqueada %}{% specialty_reminder_button empresa paciente tipo as nursing_reminder_button %}{% if nursing_reminder_button %}<section class="clinical-field"><h3>Recordatorios de tratamiento</h3>{{ nursing_reminder_button }}</section>{% endif %}{% endif %}
         {% if form.non_field_errors %}<div class="clinical-error">{{ form.non_field_errors }}</div>{% endif %}
         <div class="clinical-actions">
             <span class="erp-card-muted">Guarda como borrador mientras completas la evaluacion o marca Finalizada al concluir.</span>

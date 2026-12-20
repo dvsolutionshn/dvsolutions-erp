@@ -28,7 +28,7 @@ from .treatment_reminders import ResultadoRecordatorios, programar_recordatorios
 
 TIPOS_RECORDATORIOS_ESPECIALIDAD = frozenset({
     "capilar", "cirugia_plastica", "medicina_estetica", "terapias",
-    "evaluacion_integral", "tricopigmentacion", "camara_hiperbarica", "terapias_postquirurgicas",
+    "evaluacion_integral", "tricopigmentacion", "camara_hiperbarica", "terapias_postquirurgicas", "enfermeria",
 })
 ROW_FIELDS = ("tratamiento", "fecha", "hora", "periodo", "profesional", "nota")
 TYPED_ROW_FIELDS = ("tipo_recordatorio", "hora", "periodo", "profesional", "nota")
@@ -53,10 +53,26 @@ HORA_CHOICES = [("", "Seleccione la hora")] + [
 ]
 
 
+def puede_programar_recordatorios_enfermeria(usuario, empresa):
+    """Programar recordatorios no requiere escribir ni leer notas de Enfermería."""
+    return bool(
+        empresa and empresa.slug in EMPRESAS_CLINICAS_CON_ROLES
+        and empresa.activa and interfaz_clinica_activa(empresa)
+        and getattr(usuario, "is_authenticated", False) and getattr(usuario, "is_active", False)
+        and usuario.puede_acceder_empresa(empresa)
+        and (usuario.is_superuser or empresa.licencia_operativa)
+        and empresa.tiene_modulo_activo("clinica_medica")
+        and not rol_solo_lectura(usuario, empresa, "clinica")
+        and usuario.tiene_permiso_erp("puede_crear_recordatorios_paciente", empresa)
+    )
+
+
 def puede_usar_recordatorios_especialidad(usuario, empresa, tipo):
     """No confundir permiso para escribir una historia con permiso para agendar."""
     from .views import _puede_historia_tipo
 
+    if tipo == "enfermeria":
+        return puede_programar_recordatorios_enfermeria(usuario, empresa)
     if not (
         tipo in TIPOS_RECORDATORIOS_ESPECIALIDAD
         and empresa and empresa.slug in EMPRESAS_CLINICAS_CON_ROLES
@@ -75,6 +91,14 @@ def puede_usar_recordatorios_especialidad(usuario, empresa, tipo):
         and (_puede_historia_tipo(usuario, empresa, tipo, crear=True)
              or _puede_historia_tipo(usuario, empresa, tipo, editar=True))
     )
+
+
+def puede_crear_tipos_recordatorio(usuario, empresa, tipo):
+    """Conservar la autoridad de catálogo previa al acceso de Enfermería."""
+    anteriores = TIPOS_RECORDATORIOS_ESPECIALIDAD - {"enfermeria"}
+    if tipo in anteriores:
+        return puede_usar_recordatorios_especialidad(usuario, empresa, tipo)
+    return any(puede_usar_recordatorios_especialidad(usuario, empresa, codigo) for codigo in anteriores)
 
 
 class RecordatorioEspecialidadForm(forms.Form):
@@ -220,6 +244,7 @@ def _fragment(request, empresa, paciente, tipo, rows, *, saved=False, message=""
         warnings=(), blocked=False, blocked_message="", fecha_atencion=None, attention_value="",
         catalogo=None, type_form=None, type_saved=False, type_message="", type_errors=()):
     items = _items(empresa, paciente)
+    can_create_type = puede_crear_tipos_recordatorio(request.user, empresa, tipo)
     if paciente.no_agendar:
         blocked = True
         blocked_message = blocked_message or mensaje_restriccion(paciente, request.user)
@@ -249,7 +274,8 @@ def _fragment(request, empresa, paciente, tipo, rows, *, saved=False, message=""
         "reminder_saved": saved, "reminder_message": message,
         "reminder_errors": list(errors), "reminder_warnings": list(warnings),
         "reminder_blocked": blocked, "reminder_blocked_message": blocked_message or (message if blocked and not saved else ""),
-        "type_form": type_form if type_form is not None else CrearTipoRecordatorioForm(auto_id="reminder-type-%s"),
+        "reminder_can_create_type": can_create_type,
+        "type_form": (type_form if type_form is not None else CrearTipoRecordatorioForm(auto_id="reminder-type-%s")) if can_create_type else False,
         "reminder_type_saved": type_saved, "reminder_type_message": type_message,
         "reminder_type_errors": list(type_errors),
     }, request=request)
@@ -311,6 +337,8 @@ def recordatorios_especialidad(request, empresa_slug, paciente_id, tipo):
     if not puede_usar_recordatorios_especialidad(request.user, empresa, tipo):
         return _json(status=403)
     crear_tipo = request.method == "POST" and request.POST.get("accion") == "crear_tipo"
+    if crear_tipo and not puede_crear_tipos_recordatorio(request.user, empresa, tipo):
+        return _json(status=403)
     typed = request.method == "POST" and "tipo_recordatorio[]" in request.POST
     allowed = TYPE_POST_FIELDS if crear_tipo else TYPED_POST_FIELDS if typed else POST_FIELDS
     if (

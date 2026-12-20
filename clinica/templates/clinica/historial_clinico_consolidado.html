@@ -512,6 +512,7 @@
                             {% endif %}
                             {% endfor %}
                         </div>
+                        {% if tipo.codigo == "enfermeria" %}{% specialty_reminder_button empresa paciente tipo.codigo as nursing_reminder_button %}{% if nursing_reminder_button %}<section class="inline-field"><h4>Recordatorios de tratamiento</h4>{{ nursing_reminder_button }}</section>{% endif %}{% endif %}
                         <div class="form-actions">
                             <button class="save-clinical-btn" type="submit">{% if seccion_activa == "diagnostico" %}Guardar diagnóstico{% elif seccion_activa == "plan_tratamiento" %}Guardar plan y tratamiento{% else %}Guardar historia clínica de {{ tipo.nombre }}{% endif %}</button>
                         </div>

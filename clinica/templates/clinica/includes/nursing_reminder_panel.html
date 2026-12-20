@@ -1,0 +1,16 @@
+{% load specialty_reminders %}
+<section class="{{ reminder_card_class }}" data-nursing-reminder-page>
+  <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px">
+    {% if paciente.foto_perfil %}<img src="{{ paciente.foto_perfil.url }}" width="64" height="64" alt="" style="object-fit:cover;border-radius:12px">{% endif %}
+    <h2>{{ paciente.nombre }}</h2>
+  </div>
+  <p>Programá el próximo tratamiento, limpieza o control indicado para este paciente.</p>
+  <form method="get" onsubmit="return false;" data-reminder-context-form>
+    <div class="mi-field" style="margin:18px 0">
+      <label for="reminderAttentionDate" style="display:block;margin-bottom:8px">Fecha de atención</label>
+      <input id="reminderAttentionDate" name="fecha_atencion" type="datetime-local" value="{{ reminder_attention_default }}" required style="width:100%;max-width:360px;min-height:44px;border:1px solid #bfd2e5;border-radius:12px;padding:8px 12px;font:inherit">
+    </div>
+    <p class="erp-card-muted mi-muted">Elegí el tipo de recordatorio y su plazo para calcular la fecha del próximo tratamiento.</p>
+    {% specialty_reminder_button empresa paciente "enfermeria" %}
+  </form>
+</section>

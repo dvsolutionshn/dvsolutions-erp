@@ -59,7 +59,7 @@ class MobileFollowupsIntegrationTests(TestCase):
                     cls.recordatorios[(slug, number)] = CitaClinica.objects.create(empresa=empresa, paciente=cls.pacientes[slug], profesional=cls.profesionales[slug] if number != 1 else None, servicio=cls.servicios[slug] if number == 0 else None, fecha_hora=cls.DATE + timedelta(days=number), estado=state, canal="recepcion", motivo=f"Recordatorio: Seguimiento sintético {slug} {number}", es_recordatorio_tratamiento=True, tratamiento_recordatorio=f"Seguimiento sintético {slug} {number}", observaciones=f"Nota completa {slug} {number}\nSegunda línea conservada.")
             cls.empresa = cls.empresas["hospital_mia"]
             cls.paciente = cls.pacientes[cls.empresa.slug]
-            cls.rol = RolSistema.objects.create(nombre="Consulta seguimientos QA", codigo="followup-qa-granular", activo=True, es_rol_clinico=True, usa_permisos_clinicos_granulares=True, puede_crear_recordatorios_paciente=True)
+            cls.rol = RolSistema.objects.create(nombre="Consulta seguimientos QA", codigo="followup-qa-granular", activo=True, es_rol_clinico=True, usa_permisos_clinicos_granulares=True, puede_crear_recordatorios_paciente=True, puede_ver_datos_generales_paciente=True)
             cls.legado = RolSistema.objects.create(nombre="Seguimientos legado QA", codigo="followup-qa-legacy", activo=True, puede_pacientes=True)
             cls.usuario = Usuario.objects.create_user(username="followup-qa", password="test-only", empresa=cls.empresa, rol_sistema=cls.rol)
             cls.usuario.empresas_acceso.add(*cls.empresas.values())
@@ -100,6 +100,10 @@ class MobileFollowupsIntegrationTests(TestCase):
 
     def role(self, granular=True, **flags):
         permissions = {"puede_crear_recordatorios_paciente": True} if not flags and granular else ({"puede_pacientes": True} if not flags else flags)
+        # Esta suite conserva la consulta histórica de perfiles completos. Los
+        # perfiles sin datos generales usan el puente seguro de Enfermería.
+        if granular:
+            permissions.setdefault("puede_ver_datos_generales_paciente", True)
         role = RolSistema.objects.create(nombre="Rol followup aislado", codigo=f"fup-role-{RolSistema.objects.count()}", activo=True, es_rol_clinico=granular, usa_permisos_clinicos_granulares=granular, **permissions)
         Usuario.objects.filter(pk=self.usuario.pk).update(rol_sistema=role, is_superuser=False, es_administrador_empresa=False)
         UsuarioEmpresaPermiso.objects.filter(usuario=self.usuario).delete()
@@ -192,6 +196,7 @@ class MobileFollowupsIntegrationTests(TestCase):
             self.assertEqual(seed.call_count, 4)
 
     def test_other_company_app_flag_keeps_original_web_instead_of_adapting(self):
+        self.role(granular=False)
         with patch.object(views, "asegurar_profesionales_agenda_base", wraps=models.asegurar_profesionales_agenda_base) as seed:
             response = self.client.get(self.url(self.externa))
             self.assertEqual(response.status_code, 200)
@@ -200,12 +205,15 @@ class MobileFollowupsIntegrationTests(TestCase):
             seed.assert_called_once_with(self.externa)
 
     def test_recordatorio_permission_does_not_require_or_grant_other_read_operations(self):
-        response = self.read(); self.items(response)
-        self.assertNotContains(response, 'rel="manifest"')
-        self.assertFalse(response.context["app_home_disponible"])
+        self.role(puede_crear_recordatorios_paciente=True, puede_ver_datos_generales_paciente=False)
+        response = self.read()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], reverse("clinica_recordatorios_paciente", args=[self.empresa.slug, self.paciente.pk])+"?app=1")
+        self.assertNotContains(response, 'rel="manifest"', status_code=302)
+        self.assertFalse(self.usuario.tiene_permiso_erp("puede_ver_datos_generales_paciente", self.empresa))
         for route, args in (("clinica_pacientes", [self.empresa.slug]), ("clinica_paciente_detalle", [self.empresa.slug, self.paciente.pk]), ("clinica_historias_especialidad", [self.empresa.slug, self.paciente.pk]), ("agenda_mobile", [self.empresa.slug])):
             url = reverse(route, args=args)
-            self.assertNotContains(response, f'href="{url}?app=1"')
+            self.assertNotContains(response, f'href="{url}?app=1"', status_code=302)
             self.assertIn(self.client.get(url + "?app=1").status_code, (302, 403))
 
     def test_unrelated_permissions_and_granular_legacy_fields_do_not_grant_followups(self):
@@ -498,7 +506,7 @@ class MobileFollowupsIntegrationTests(TestCase):
             self.assertEqual(result.status_code, 405)
         self.assertEqual(self.snapshot(), before)
 
-    def test_offered_functions_url_roundtrip_is_authorized_without_calendar_or_patient_grants(self):
+    def test_offered_functions_url_roundtrip_is_authorized_without_calendar_or_directory_grants(self):
         for granular in (True, False):
             self.role(granular=granular)
             response = self.read()
@@ -509,7 +517,7 @@ class MobileFollowupsIntegrationTests(TestCase):
             self.assertFalse(response.context["app_home_disponible"])
             self.assertNotContains(response, 'rel="manifest"')
             if granular:
-                self.assertFalse(response.context["can_view_patient"])
+                self.assertTrue(response.context["can_view_patient"])
                 self.assertFalse(response.context["can_view_patients"])
                 patient_url = reverse("clinica_paciente_detalle", args=[self.empresa.slug, self.paciente.pk])+"?app=1"
-                self.assertIn(self.client.get(patient_url).status_code, (302, 403))
+                self.assertEqual(self.client.get(patient_url).status_code, 200)

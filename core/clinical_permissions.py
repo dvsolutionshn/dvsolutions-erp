@@ -46,7 +46,7 @@ PERMISOS_CLINICOS = (
         ("puede_generar_enlace_paciente_nuevo", "Compartir enlace para paciente nuevo"),
         ("puede_editar_pacientes", "Editar datos generales"),
         ("puede_eliminar_pacientes", "Eliminar pacientes"),
-        ("puede_crear_recordatorios_paciente", "Agendar recordatorios"),
+        ("puede_crear_recordatorios_paciente", "Agendar recordatorios de tratamiento"),
         ("puede_restringir_citas_paciente", "Puede marcar paciente como No Agendar"),
         ("puede_habilitar_citas_paciente", "Puede quitar restricción"),
         ("puede_ver_motivo_restriccion_paciente", "Puede ver motivo de restricción"),
@@ -406,6 +406,7 @@ LECTURAS_EXPEDIENTE_LIMITADO = {
 
 PERMISOS_EXPEDIENTE_LIMITADO = (
     "puede_enviar_enlace_historia_clinica",
+    "puede_crear_recordatorios_paciente",
     "puede_ver_planes_tratamiento",
     "puede_ver_anexos_clinicos",
     "puede_subir_anexos_clinicos",
@@ -699,6 +700,8 @@ def permiso_clinica_granular(path_suffix, method="GET", *, v2=False, v3=False, h
         return "puede_editar_pacientes"
     if action[0] == "eliminar":
         return "puede_eliminar_pacientes"
+    if action == ["recordatorios"]:
+        return "puede_crear_recordatorios_paciente" if method in {"GET", "HEAD"} else "__denegar__"
     if action[0] in {"seguimientos", "recordatorios-tratamiento"}:
         return "puede_crear_recordatorios_paciente"
     if action[0] == "evolucion":
