@@ -59,7 +59,10 @@ class MobileNoAgendarDirectoryTests(TestCase):
         self.client.force_login(usuario)
         response = self.client.get(reverse("agenda_mobile", args=[(empresa or self.empresa).slug]))
         self.assertEqual(response.status_code, 200)
-        return response, {fila["id"]: fila for fila in response.context["pacientes_app_payload"]}
+        self.assertEqual(response.context["pacientes_app_payload"], [])
+        panel = self.client.get(reverse("agenda_mobile", args=[(empresa or self.empresa).slug]), {"pwa_panel": "patients"})
+        self.assertEqual(panel.status_code, 200)
+        return response, {fila["id"]: fila for fila in panel.json()["data"]["patients"]}
 
     def test_dueno_y_admin_ven_acciones_y_motivo_en_directorio_real_pwa(self):
         for usuario in (self.dueno, self.admin):

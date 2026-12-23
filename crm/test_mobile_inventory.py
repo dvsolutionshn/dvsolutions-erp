@@ -1,7 +1,9 @@
 """La consulta móvil comparte inventario, sin escribir ni alterar el flujo actual."""
 from datetime import timedelta
 from decimal import Decimal
+import json
 
+from django.core.serializers.json import DjangoJSONEncoder
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -62,7 +64,13 @@ class MobileInventoryTests(TestCase):
         vacio = Producto.objects.create(empresa=empresa, nombre="Producto vacío", controla_inventario=True, precio=Decimal("1"))
         response = self.client.get(reverse("agenda_mobile_inventory", args=[empresa.slug]))
         old = self.client.get(reverse("agenda_mobile", args=[empresa.slug]))
-        self.assertEqual(response.context["productos"], old.context["inventario_productos_app_payload"])
+        self.assertEqual(old.context["inventario_productos_app_payload"], [])
+        panel = self.client.get(reverse("agenda_mobile", args=[empresa.slug]), {"pwa_panel": "inventory"})
+        self.assertEqual(panel.status_code, 200)
+        # Both the original json_script and the deferred JsonResponse use
+        # DjangoJSONEncoder, including Decimal lot quantities as strings.
+        expected = json.loads(json.dumps(response.context["productos"], cls=DjangoJSONEncoder))
+        self.assertEqual(expected, panel.json()["data"]["inventory_products"])
         item = next(p for p in response.context["productos"] if p["id"] == producto.pk)
         self.assertEqual([l["numero"] for l in item["lotes"]], ["PROXIMO", "TARDIO"])
         self.assertEqual(item["bodegas"], [{"nombre": "Principal", "cantidad": 8.0}])

@@ -103,11 +103,13 @@ class MobileInvoiceSearchTests(TestCase):
             with self.subTest(company=company.slug):
                 page = self.home(company)
                 self.assertTemplateUsed(page, "crm/mobile_invoice_search.html")
-                self.assertEqual(
-                    {row["id"] for row in page.context["facturas_app"]},
-                    {invoice.pk for invoice in self.invoices[company.slug]},
-                )
-                markup = _InvoicePanelMarkup(page.content.decode())
+                self.assertEqual(page.context["facturas_app"], [])
+                before = self.fiscal_snapshot()
+                panel = self.client.get(reverse("agenda_mobile", args=[company.slug]), {"pwa_panel": "invoices"})
+                self.assertEqual(panel.status_code, 200)
+                self.assertEqual(self.fiscal_snapshot(), before)
+                self.assertEqual(panel.json()["data"]["total"], len(self.invoices[company.slug]))
+                markup = _InvoicePanelMarkup('<section id="facturas-app">' + panel.json()["data"]["html"] + '</section>')
                 links = [attrs["href"] for tag, attrs in markup.nodes if tag == "a"]
                 for invoice in self.invoices[company.slug]:
                     self.assertIn(reverse("descargar_factura_pdf", args=[company.slug, invoice.pk]), links)

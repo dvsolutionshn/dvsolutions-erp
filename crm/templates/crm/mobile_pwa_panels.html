@@ -1,0 +1,278 @@
+{% if pwa_lazy_panels %}
+<script id="mobilePwaLazyPanels">
+(() => {
+  "use strict";
+  const company = "{{ empresa.slug|escapejs }}";
+  if (!["hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"].includes(company)) return;
+  if (window.clinicalPwaLazyPanels) return;
+  const bridge = window.clinicalPwaPanels;
+  if (!bridge || typeof bridge.hydrate !== "function") return;
+  const endpoint = new URL("{{ pwa_panel_url|escapejs }}", window.location.origin);
+  if (endpoint.origin !== window.location.origin || endpoint.username || endpoint.password) return;
+  endpoint.search = "";
+  endpoint.hash = "";
+  const allowed = new Set(["contacts", "patients", "products", "inventory", "invoices"]);
+  const mapping = {"pacientes-app": "patients", "factura-app": "products", "productos-app": "inventory", "editor": "contacts"};
+  const states = new Map();
+  let active = true, generation = 0;
+  const current = () => active && window.location.origin === endpoint.origin && window.location.pathname === endpoint.pathname;
+  const integer = value => Number.isSafeInteger(value) && value >= 0;
+  const object = value => value && typeof value === "object" && !Array.isArray(value);
+  const exact = (value, names) => object(value) && Object.keys(value).length === names.length && Object.keys(value).every(key => names.includes(key));
+  const requestHeaders = {"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"};
+  function state(panel) {
+    if (!states.has(panel)) states.set(panel, {loaded: false, pending: false, failed: false, ticket: 0, controller: null});
+    return states.get(panel);
+  }
+  function request(panel, parameters, owner) {
+    const url = new URL(endpoint.href);
+    url.searchParams.set("pwa_panel", panel);
+    const headers = {...requestHeaders};
+    Object.entries(parameters).forEach(([key, value]) => {
+      if (panel === "invoices" && key === "q") headers["X-Clinica-Panel-Query"] = encodeURIComponent(String(value));
+      else url.searchParams.set(key, String(value));
+    });
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    owner.controller = controller;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (error, data) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        if (error) reject(error); else resolve(data);
+      };
+      const timer = window.setTimeout(() => {
+        finish(new Error("panel_timeout"));
+        if (controller) controller.abort();
+      }, 15000);
+      const options = {method: "GET", credentials: "same-origin", cache: "no-store", headers};
+      if (controller) options.signal = controller.signal;
+      Promise.resolve().then(() => fetch(url.href, options)).then(response => {
+        if (!response.ok || !(response.headers.get("content-type") || "").toLowerCase().includes("application/json")) throw new Error("panel_unavailable");
+        if (response.url && new URL(response.url).origin !== endpoint.origin) throw new Error("panel_unavailable");
+        return response.json();
+      }).then(envelope => {
+        if (!exact(envelope, ["ok", "company", "panel", "data"]) || envelope.ok !== true || envelope.company !== company || envelope.panel !== panel || !object(envelope.data)) throw new Error("panel_unavailable");
+        finish(null, envelope.data);
+      }).catch(error => finish(error));
+    });
+  }
+  function host(panel) {
+    const selectors = {patients: "appPatientList", products: "quickProductResults", inventory: "inventoryProductList", contacts: "mobilePatientPicker"};
+    return document.getElementById(selectors[panel] || "");
+  }
+  function notice(panel, text, retry) {
+    const target = host(panel);
+    if (!target) return;
+    let region = document.getElementById("pwa-lazy-status-" + panel);
+    if (!region) {
+      region = document.createElement("div");
+      region.id = "pwa-lazy-status-" + panel;
+      region.className = panel === "inventory" ? "mobile-product-empty" : "app-empty";
+      region.setAttribute("role", "status");
+      region.setAttribute("aria-live", "polite");
+      if (panel === "contacts") target.appendChild(region);
+      else target.parentNode.insertBefore(region, target);
+    }
+    region.textContent = text;
+    region.hidden = !text;
+    if (retry) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "app-panel-close";
+      button.textContent = "Volver a intentar";
+      button.addEventListener("click", () => { state(panel).failed = false; ensure(panel); });
+      region.appendChild(button);
+    }
+  }
+  function validPanelData(panel, data) {
+    const rows = value => Array.isArray(value) && value.every(item => object(item) && /^[1-9][0-9]*$/.test(String(item.id)));
+    if (panel === "patients") return exact(data, ["patients"]) && rows(data.patients) && data.patients.length <= 320;
+    if (panel === "products") return exact(data, ["products"]) && rows(data.products) && data.products.length <= 180;
+    if (panel === "contacts") return exact(data, ["contacts"]) && rows(data.contacts);
+    return panel === "inventory" && exact(data, ["inventory_products", "inventory_edit_urls"]) && rows(data.inventory_products) && object(data.inventory_edit_urls);
+  }
+  async function ensure(panel) {
+    if (!allowed.has(panel) || panel === "invoices" || !current() || !host(panel)) return;
+    const owner = state(panel);
+    if (owner.loaded || owner.pending || owner.failed) return;
+    const ticket = ++owner.ticket, scope = generation;
+    owner.pending = true;
+    notice(panel, "Cargando información…", false);
+    try {
+      const data = await request(panel, {}, owner);
+      if (!current() || generation !== scope || owner.ticket !== ticket) return;
+      if (!validPanelData(panel, data)) throw new Error("panel_unavailable");
+      bridge.hydrate(panel, data);
+      owner.loaded = true;
+      notice(panel, "", false);
+    } catch (error) {
+      if (!current() || generation !== scope || owner.ticket !== ticket) return;
+      owner.failed = true;
+      notice(panel, "No se pudo cargar esta sección. Los datos que llevabas escritos se conservan.", true);
+    } finally {
+      if (owner.ticket === ticket) { owner.pending = false; owner.controller = null; }
+    }
+  }
+
+  const invoicePanel = document.getElementById("facturas-app");
+  const invoiceSearch = invoicePanel && invoicePanel.querySelector("[data-mobile-invoice-search]");
+  const invoiceInput = invoiceSearch && invoiceSearch.querySelector("#mobileInvoiceSearch");
+  const invoiceCount = invoiceSearch && invoiceSearch.querySelector("#mobileInvoiceSearchCount");
+  const invoiceEmpty = invoiceSearch && invoiceSearch.querySelector("[data-invoice-search-empty]");
+  const invoiceList = invoicePanel && invoicePanel.querySelector(".mobile-invoices-list");
+  const invoiceReady = Boolean(invoiceInput && invoiceCount && invoiceEmpty && invoiceList);
+  const invoice = {query: "", next: null, page: 0, total: 0, totalAll: 0, loaded: 0, pending: false, failed: false, ticket: 0, controller: null, timer: null};
+  let sentinel = null, invoiceNotice = null, moreButton = null, observer = null;
+  const invoiceVisible = () => current() && invoicePanel && invoicePanel.classList.contains("active");
+  function invoiceMessage(text, retry) {
+    if (!invoiceNotice) return;
+    invoiceNotice.textContent = text;
+    invoiceNotice.hidden = !text;
+    if (retry) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "app-panel-close";
+      button.textContent = "Volver a intentar";
+      button.addEventListener("click", () => { invoice.failed = false; loadInvoices(invoice.page + 1); });
+      invoiceNotice.appendChild(button);
+    }
+  }
+  function validInvoices(data, page) {
+    return exact(data, ["html", "total", "total_all", "page", "page_size", "has_more", "next_page"])
+      && typeof data.html === "string" && data.html.length <= 512000
+      && integer(data.total) && integer(data.total_all) && data.total_all >= data.total
+      && data.page === page && data.page_size === 25 && typeof data.has_more === "boolean"
+      && data.has_more === (page * 25 < data.total)
+      && data.next_page === (data.has_more ? page + 1 : null);
+  }
+  function updateInvoiceSummary() {
+    if (!invoiceCount) return;
+    invoiceCount.textContent = invoice.query
+      ? `${invoice.total} de ${invoice.totalAll} factura${invoice.totalAll === 1 ? "" : "s"}`
+      : `${invoice.totalAll} factura${invoice.totalAll === 1 ? "" : "s"} en esta empresa`;
+    invoiceEmpty.hidden = !invoice.query || invoice.total > 0 || invoice.totalAll === 0;
+    if (moreButton) moreButton.hidden = Boolean(observer) || !invoice.next || invoice.pending || invoice.failed;
+  }
+  async function loadInvoices(page) {
+    if (!invoiceReady || !invoiceVisible() || invoice.pending || invoice.failed) return;
+    const query = invoiceInput.value.trim();
+    if (query.length > 200) { invoiceCount.textContent = "Revisá el texto de búsqueda."; invoiceMessage("El texto de búsqueda es demasiado largo.", false); return; }
+    const ticket = ++invoice.ticket, scope = generation;
+    invoice.pending = true;
+    invoiceMessage(page === 1 ? "Cargando facturas…" : "Cargando más facturas…", false);
+    try {
+      const data = await request("invoices", {q: query, page, page_size: 25}, invoice);
+      if (!current() || generation !== scope || invoice.ticket !== ticket || invoiceInput.value.trim() !== query) return;
+      if (!validInvoices(data, page)) throw new Error("panel_unavailable");
+      if (page === 1) invoiceList.innerHTML = data.html;
+      else invoiceList.insertAdjacentHTML("beforeend", data.html);
+      invoice.query = query;
+      invoice.page = page;
+      invoice.next = data.next_page;
+      invoice.total = data.total;
+      invoice.totalAll = data.total_all;
+      invoice.loaded = Math.min(page * 25, data.total);
+      invoiceMessage("", false);
+      updateInvoiceSummary();
+    } catch (error) {
+      if (!current() || generation !== scope || invoice.ticket !== ticket) return;
+      invoice.failed = true;
+      if (!invoice.page) invoiceCount.textContent = "No se pudieron consultar las facturas.";
+      invoiceMessage("No se pudieron cargar las facturas. No se modificó ningún documento.", true);
+    } finally {
+      if (invoice.ticket === ticket) {
+        invoice.pending = false;
+        invoice.controller = null;
+        if (invoice.page) updateInvoiceSummary();
+        if (!invoice.failed && invoice.next && current()) window.requestAnimationFrame(nearEnd);
+      }
+    }
+  }
+  function resetInvoices() {
+    if (!invoiceInput || !invoiceList) return;
+    window.clearTimeout(invoice.timer);
+    invoice.ticket += 1;
+    if (invoice.controller) invoice.controller.abort();
+    invoice.controller = null;
+    invoice.pending = false;
+    invoice.failed = false;
+    invoice.next = null;
+    invoice.page = 0;
+    invoice.loaded = 0;
+    invoiceList.innerHTML = "";
+    invoiceEmpty.hidden = true;
+    invoiceCount.textContent = "Buscando facturas…";
+    invoiceMessage("", false);
+    invoice.timer = window.setTimeout(() => loadInvoices(1), 220);
+  }
+  function nearEnd() {
+    if (!invoiceVisible() || !sentinel || !invoice.next || invoice.pending || invoice.failed) return;
+    if (sentinel.getBoundingClientRect().top <= window.innerHeight + 240) loadInvoices(invoice.next);
+  }
+  if (invoiceReady) {
+    invoiceNotice = document.createElement("div");
+    invoiceNotice.className = "app-empty";
+    invoiceNotice.setAttribute("role", "status");
+    invoiceNotice.hidden = true;
+    invoiceList.parentNode.appendChild(invoiceNotice);
+    sentinel = document.createElement("div");
+    sentinel.style.minHeight = "1px";
+    sentinel.setAttribute("aria-hidden", "true");
+    invoiceList.parentNode.appendChild(sentinel);
+    moreButton = document.createElement("button");
+    moreButton.type = "button";
+    moreButton.className = "app-panel-close";
+    moreButton.textContent = "Ver más facturas";
+    moreButton.hidden = true;
+    moreButton.addEventListener("click", () => { if (invoice.next) loadInvoices(invoice.next); });
+    invoiceList.parentNode.appendChild(moreButton);
+    if (typeof IntersectionObserver === "function") {
+      observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) nearEnd(); }, {rootMargin: "240px"});
+      observer.observe(sentinel);
+    } else window.addEventListener("scroll", nearEnd, {passive: true});
+    invoiceInput.addEventListener("input", resetInvoices);
+    invoiceInput.addEventListener("search", resetInvoices);
+    // The original deferred static filter must not snapshot this partial list.
+    invoiceSearch.dataset.invoiceSearchReady = "1";
+    invoiceSearch.hidden = false;
+  }
+  function opened(id) {
+    if (id === "facturas-app") {
+      if (invoice.page === 0 && !invoice.pending && !invoice.failed) loadInvoices(1);
+      else nearEnd();
+    } else if (mapping[id]) ensure(mapping[id]);
+  }
+  window.addEventListener("clinical-pwa-panel-open", event => {
+    if (event && event.detail && typeof event.detail.id === "string") opened(event.detail.id);
+  });
+  function resume() {
+    active = true;
+    if (!current()) return;
+    const visible = document.querySelector(".mobile-app-screen.active");
+    if (visible) opened(visible.id);
+    const editor = document.getElementById("editor");
+    if (editor && editor.classList.contains("open")) ensure("contacts");
+  }
+  window.addEventListener("pagehide", () => {
+    active = false;
+    generation += 1;
+    states.forEach(owner => {
+      owner.ticket += 1;
+      owner.pending = false;
+      if (owner.controller) owner.controller.abort();
+      owner.controller = null;
+    });
+    invoice.ticket += 1;
+    invoice.pending = false;
+    window.clearTimeout(invoice.timer);
+    if (invoice.controller) invoice.controller.abort();
+    invoice.controller = null;
+  });
+  window.addEventListener("pageshow", resume);
+  window.clinicalPwaLazyPanels = Object.freeze({ensure, opened});
+  resume();
+})();
+</script>
+{% endif %}

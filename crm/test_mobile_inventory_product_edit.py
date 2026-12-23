@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, reset_queries
 from django.http import Http404
 from django.test import RequestFactory, TestCase, override_settings
@@ -111,6 +112,16 @@ class MobileInventoryProductEditTests(TestCase):
         self.assertEqual(self.snapshot(), before)
         return response
 
+    def panel(self, name, company=None):
+        company = company or self.empresa
+        before = self.snapshot()
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse("agenda_mobile", args=[company.slug]), {"pwa_panel": name})
+        self.no_writes(queries)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(response.status_code, 200)
+        return response.json()["data"]
+
     def direct(self, url):
         request = RequestFactory().get(url)
         request.user = Usuario.objects.get(pk=self.usuario.pk)
@@ -135,19 +146,23 @@ class MobileInventoryProductEditTests(TestCase):
                 self.assertEqual(cards[0]["href"], "#productos-app")
                 self.assertEqual(cards[0]["data-app-open"], "productos-app")
                 self.assertTrue(response.context["puede_ver_productos_app"])
-                self.assertEqual(response.context["inventario_productos_app_payload"], productos_inventario_app(company))
+                self.assertEqual(response.context["inventario_productos_app_payload"], [])
+                self.assertEqual(self.panel("inventory", company)["inventory_products"], json.loads(json.dumps(productos_inventario_app(company), cls=DjangoJSONEncoder)))
                 self.assertContains(response, 'id="productos-app"')
 
     def test_hospital_edit_map_is_separate_exact_own_dto_ids_and_trusted_app_urls(self):
         self.set_role(puede_inventario=True, puede_editar_productos=True)
         response = self.home()
-        original = productos_inventario_app(self.empresa)
-        self.assertEqual(response.context["inventario_productos_app_payload"], original)
+        original = json.loads(json.dumps(productos_inventario_app(self.empresa), cls=DjangoJSONEncoder))
+        self.assertEqual(response.context["inventario_productos_app_payload"], [])
+        panel = self.panel("inventory")
+        self.assertEqual(panel["inventory_products"], original)
         expected = {str(item["id"]): reverse("editar_producto_facturacion", args=[self.empresa.slug, item["id"]])+"?app=1" for item in original}
-        self.assertEqual(response.context["inventario_productos_app_editar_urls"], expected)
+        self.assertEqual(response.context["inventario_productos_app_editar_urls"], {})
+        self.assertEqual(panel["inventory_edit_urls"], expected)
         self.assertTrue(response.context["puede_editar_productos_app"])
         markup = _InventoryEditMarkup(response.content)
-        self.assertEqual(json.loads(markup.scripts["mobileInventoryProductEditUrls"]), expected)
+        self.assertEqual(json.loads(markup.scripts["mobileInventoryProductEditUrls"]), {})
         button = next(attrs for tag, attrs in markup.nodes if attrs.get("id") == "inventoryProductEdit")
         self.assertIn("hidden", button)
         self.assertNotIn("href", button)
@@ -213,7 +228,8 @@ class MobileInventoryProductEditTests(TestCase):
     def test_bridge_cannot_select_foreign_product_or_relax_existing_closed_editor_query(self):
         self.set_role(puede_inventario=True, puede_editar_productos=True)
         response = self.home()
-        urls = response.context["inventario_productos_app_editar_urls"]
+        self.assertEqual(response.context["inventario_productos_app_editar_urls"], {})
+        urls = self.panel("inventory")["inventory_edit_urls"]
         self.assertNotIn(str(self.productos["medical_spa"].pk), urls)
         before = self.snapshot()
         with self.assertRaises(Http404): self.direct(self.url("edit", product=self.productos["medical_spa"]))
@@ -225,7 +241,8 @@ class MobileInventoryProductEditTests(TestCase):
     def test_invalid_post_from_hospital_bridge_preserves_native_draft_and_trusted_identity(self):
         self.set_role(puede_inventario=True, puede_editar_productos=True)
         home = self.home()
-        url = home.context["inventario_productos_app_editar_urls"][str(self.producto.pk)]
+        self.assertEqual(home.context["inventario_productos_app_editar_urls"], {})
+        url = self.panel("inventory")["inventory_edit_urls"][str(self.producto.pk)]
         original_name = self.producto.nombre
         body = self.data(product=self.producto, nombre="", precio="not-a-price", descripcion="<script>draft-only</script>")
         with patch.object(ProductoForm, "save", side_effect=AssertionError("Invalid form must not save")) as save:
@@ -259,7 +276,8 @@ class MobileInventoryProductEditTests(TestCase):
 
     def test_dynamic_stock_omission_remains_rejected_before_original_saver(self):
         self.set_role(puede_inventario=True, puede_editar_productos=True)
-        url = self.home().context["inventario_productos_app_editar_urls"][str(self.producto.pk)]
+        self.home()
+        url = self.panel("inventory")["inventory_edit_urls"][str(self.producto.pk)]
         body = self.data(product=self.producto, codigo=self.producto.codigo)
         name = next(key for key in body if key.startswith("stock_bodega_"))
         body.pop(name)
@@ -278,12 +296,14 @@ class MobileInventoryProductEditTests(TestCase):
             hospital = company.slug == "hospital_mia"
             self.assertEqual(home.context["puede_alimentar_productos_app"], hospital)
             self.assertTrue(home.context["puede_ver_productos_app"])
-            self.assertEqual(home.context["inventario_productos_app_payload"], productos_inventario_app(company))
-            self.assertEqual(set(home.context["inventario_productos_app_editar_urls"]), {str(item["id"]) for item in home.context["inventario_productos_app_payload"]})
+            self.assertEqual(home.context["inventario_productos_app_payload"], [])
+            panel = self.panel("inventory", company)
+            self.assertEqual(panel["inventory_products"], json.loads(json.dumps(productos_inventario_app(company), cls=DjangoJSONEncoder)))
+            self.assertEqual(set(panel["inventory_edit_urls"]), {str(item["id"]) for item in panel["inventory_products"]})
             if hospital:
                 self.assertContains(home, 'id="inventoryQuickEntryOpen"')
-                self.assertEqual(home.context["inventario_productos_app_payload"], productos_inventario_app(company))
-                self.assertTrue(all("edit_url" not in item for item in home.context["inventario_productos_app_payload"]))
+                self.assertEqual(panel["inventory_products"], json.loads(json.dumps(productos_inventario_app(company), cls=DjangoJSONEncoder)))
+                self.assertTrue(all("edit_url" not in item for item in panel["inventory_products"]))
             else:
                 self.assertNotContains(home, 'id="inventoryQuickEntryOpen"')
             self.assertEqual(self.financial_snapshot(), finance)

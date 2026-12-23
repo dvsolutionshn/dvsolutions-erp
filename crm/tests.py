@@ -218,7 +218,10 @@ class CRMTests(TestCase):
         self.assertContains(response, "Próximos a vencer")
         self.assertFalse(response.context["puede_alimentar_productos_app"])
         self.assertNotContains(response, 'id="inventoryQuickEntryOpen"')
-        payload = response.context["inventario_productos_app_payload"]
+        self.assertEqual(response.context["inventario_productos_app_payload"], [])
+        panel = self.client.get(reverse("agenda_mobile", args=[self.empresa.slug]), {"pwa_panel": "inventory"})
+        self.assertEqual(panel.status_code, 200)
+        payload = panel.json()["data"]["inventory_products"]
         self.assertEqual(len(payload), 1)
         self.assertEqual(payload[0]["nombre"], "Gomitas Capilares")
         self.assertEqual(payload[0]["existencia"], 8.0)
@@ -379,7 +382,10 @@ class CRMTests(TestCase):
         self.assertEqual(app_response.status_code, 200)
         self.assertFalse(luque.tiene_modulo_activo("agenda_citas"))
         self.assertContains(app_response, "Las citas se programan directamente en Hospital Mia")
-        self.assertEqual(app_response.context["pacientes_app_payload"][0]["agenda_paciente_id"], paciente.id)
+        self.assertEqual(app_response.context["pacientes_app_payload"], [])
+        patient_panel = self.client.get(reverse("agenda_mobile", args=[luque.slug]), {"pwa_panel": "patients"})
+        self.assertEqual(patient_panel.status_code, 200)
+        self.assertEqual(patient_panel.json()["data"]["patients"][0]["agenda_paciente_id"], paciente.id)
 
         search_response = self.client.get(
             reverse("agenda_buscar_pacientes", args=[luque.slug]),
@@ -1511,15 +1517,19 @@ class CRMTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'data-app-open="facturas-app"')
         self.assertContains(response, 'id="facturas-app"')
-        self.assertContains(response, "#0001")
-        self.assertContains(response, cliente.nombre)
-        self.assertContains(response, "432.10")
-        self.assertContains(
-            response,
+        self.assertEqual(response.context["facturas_app"], [])
+        panel = self.client.get(reverse("agenda_mobile", args=[self.empresa.slug]), {"pwa_panel": "invoices"})
+        self.assertEqual(panel.status_code, 200)
+        html = panel.json()["data"]["html"]
+        self.assertIn("#0001", html)
+        self.assertIn(cliente.nombre, html)
+        self.assertIn("432.10", html)
+        self.assertIn(
             reverse("descargar_factura_pdf", args=[self.empresa.slug, factura.id]),
+            html,
         )
-        self.assertNotContains(response, cliente_externo.nombre)
-        self.assertEqual(len(response.context["facturas_app"]), 1)
+        self.assertNotIn(cliente_externo.nombre, html)
+        self.assertEqual(panel.json()["data"]["total"], 1)
 
     def test_app_movil_y_archivos_de_instalacion_exigen_sesion_y_permiso(self):
         app_url = reverse("agenda_mobile", args=[self.empresa.slug])

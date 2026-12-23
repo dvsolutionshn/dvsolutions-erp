@@ -513,6 +513,7 @@ def _contexto_calendario(
     modo_agenda=False,
     vista_predeterminada="mes",
     empresa_agenda=None,
+    diferir_contactos_app=False,
 ):
     from core.clinical_permissions import pacientes_solo_tarjetas
 
@@ -724,6 +725,14 @@ def _contexto_calendario(
             campo_paciente.label_from_instance = lambda paciente: paciente.nombre
         if not puede_listar_pacientes:
             campo_paciente.queryset = campo_paciente.queryset.filter(pk=form.instance.paciente_id)
+        # modo_agenda is also used by PC. Only the explicit mobile caller may
+        # defer editor choices, after any POST validation has already finished.
+        if diferir_contactos_app and modo_agenda and request.method == "GET" and not agenda_solo_consulta:
+            from .mobile_pwa_panels import enabled as paneles_pwa_habilitados
+
+            if paneles_pwa_habilitados(empresa):
+                campo_paciente.queryset = (campo_paciente.queryset.filter(pk=paciente_id_inicial)
+                    if paciente_id_inicial else campo_paciente.queryset.none())
         pacientes_busqueda = [
             {"id": paciente.id, "nombre": paciente.nombre} if agenda_solo_consulta
             else _contacto_paciente_cita(paciente, request.user, datos_limitados=datos_limitados)
@@ -2232,176 +2241,11 @@ def guardar_terapia_postquirurgica(request, empresa_slug, cita_id):
     return render_control_cita_app(request, empresa, "terapias_postquirurgicas", "crm/terapias_postquirurgicas.html", contexto, borrador_guardado)
 
 
-def agenda_mobile(request, empresa_slug):
-    from core.clinical_permissions import pacientes_solo_tarjetas
-
-    empresa = _empresa_desde_slug(empresa_slug)
-    acceso_denegado = _proteger_agenda_mobile(request, empresa)
-    if acceso_denegado:
-        return acceso_denegado
-    empresa_agenda = empresa if pacientes_solo_tarjetas(request.user, empresa) else _empresa_origen_agenda_mobile(empresa)
-    if not _agenda_solo_consulta(request.user, empresa):
-        _asegurar_pacientes_empresas_clinicas(empresa)
-        if empresa_agenda.id != empresa.id:
-            _asegurar_pacientes_empresas_clinicas(empresa_agenda)
-    form, objeto = _formulario_agenda(request, empresa, empresa_agenda)
-    if request.method == "POST" and form.is_valid():
-        try:
-            cita, creadas = _guardar_cita_formulario(request, empresa_agenda, form, objeto)
-        except ValidationError as exc:
-            form.add_error(None, exc)
-        else:
-            messages.success(request, "Cita actualizada correctamente." if objeto else f"{len(creadas)} cita(s) creada(s) correctamente.")
-            fecha = timezone.localtime(cita.fecha_hora).date().isoformat()
-            vista_regreso = request.GET.get("vista") or request.POST.get("vista") or "dia"
-            if vista_regreso not in {"dia", "semana", "mes", "anio", "agenda", "proximas"}:
-                vista_regreso = "dia"
-            return redirect(f"{reverse('agenda_mobile', args=[empresa.slug])}?vista={vista_regreso}&fecha={fecha}")
-
-    contexto = _contexto_calendario(
-        empresa,
-        request,
-        form,
-        modo_agenda=True,
-        vista_predeterminada="dia",
-        empresa_agenda=empresa_agenda,
-    )
-    from .mobile_availability import disponibilidad_disponible_app
-    from core.clinical_permissions import EMPRESAS_CLINICAS_CON_ROLES
-
-    if empresa.slug in EMPRESAS_CLINICAS_CON_ROLES and interfaz_clinica_activa(empresa):
-        contexto["puede_gestionar_bloqueos"] = bool(
-            contexto.get("puede_gestionar_bloqueos")
-            and disponibilidad_disponible_app(request, empresa, empresa_agenda)
-        )
-    contexto["empresas_app_switch"] = [
-        {
-            "id": empresa_disponible.id,
-            "nombre": empresa_disponible.nombre,
-            "slug": empresa_disponible.slug,
-            "actual": empresa_disponible.id == empresa.id,
-            "url": reverse("agenda_mobile", args=[empresa_disponible.slug]),
-            "puede_facturar": request.user.tiene_alguna_permision_facturacion_empresa(empresa_disponible),
-        }
-        for empresa_disponible in request.user.empresas_operativas()
-    ]
-    seleccionada = contexto["fecha_seleccionada"]
-    dias_semana = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
-    dias_semana_largos = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
-    meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
-    for dia_contexto in contexto.get("dias", []):
-        fecha_dia = dia_contexto["fecha"]
-        dia_contexto["dia_corto"] = dias_semana[fecha_dia.weekday()]
-        dia_contexto["titulo_mobile"] = (
-            f"{dias_semana_largos[fecha_dia.weekday()]} "
-            f"{fecha_dia.day} de {meses[fecha_dia.month - 1]}"
-        )
-    contexto["titulo_fecha_mobile"] = (
-        f"{dias_semana_largos[seleccionada.weekday()]}, "
-        f"{seleccionada.day} de {meses[seleccionada.month - 1]}"
-    )
-    inicio_tira = seleccionada - timedelta(days=3)
-    fin_tira = seleccionada + timedelta(days=3)
-    empresa_agenda = contexto["agenda_empresa"]
-    agenda_espejo = contexto["agenda_espejo"]
-    citas_tira = CitaCliente.objects.filter(
-        empresa=empresa_agenda,
-        fecha_hora__date__gte=inicio_tira,
-        fecha_hora__date__lte=fin_tira,
-    ).select_related("profesional_salud")
-    if agenda_espejo and empresa.slug == "serviciosmedicos":
-        citas_tira = citas_tira.filter(Q(profesional_salud__nombre__icontains="Luis") | Q(responsable__icontains="Luis"))
-    if contexto.get("filtro_servicio"):
-        citas_tira = citas_tira.filter(servicio_clinico_id=contexto["filtro_servicio"])
-    if contexto.get("filtro_profesional"):
-        citas_tira = citas_tira.filter(profesional_salud_id=contexto["filtro_profesional"])
-    if agenda_espejo:
-        conteos = {}
-        for cita in citas_tira:
-            if not _cita_pertenece_agenda_espejo(cita, empresa):
-                continue
-            clave = timezone.localtime(cita.fecha_hora).date()
-            conteos[clave] = conteos.get(clave, 0) + 1
-    else:
-        conteos = {
-            fila["fecha_hora__date"]: fila["total"]
-            for fila in citas_tira.values("fecha_hora__date").annotate(total=Count("id"))
-        }
-    bloqueos_tira = BloqueoDisponibilidadMedica.objects.filter(
-        empresa=empresa_agenda,
-        fecha__lte=fin_tira,
-        fecha_fin__gte=inicio_tira,
-    )
-    if agenda_espejo and empresa.slug == "serviciosmedicos":
-        bloqueos_tira = bloqueos_tira.filter(profesional__nombre__icontains="Luis")
-    if contexto.get("filtro_profesional"):
-        bloqueos_tira = bloqueos_tira.filter(profesional_id=contexto["filtro_profesional"])
-    dias_bloqueados_tira = set()
-    for bloqueo in bloqueos_tira:
-        dia_bloqueado = max(bloqueo.fecha, inicio_tira)
-        ultimo_dia = min(bloqueo.fecha_fin, fin_tira)
-        while dia_bloqueado <= ultimo_dia:
-            dias_bloqueados_tira.add(dia_bloqueado)
-            dia_bloqueado += timedelta(days=1)
-    contexto["dias_moviles"] = [
-        {
-            "fecha": inicio_tira + timedelta(days=indice),
-            "dia_corto": dias_semana[(inicio_tira + timedelta(days=indice)).weekday()],
-            "total": conteos.get(inicio_tira + timedelta(days=indice), 0),
-            "bloqueado": inicio_tira + timedelta(days=indice) in dias_bloqueados_tira,
-        }
-        for indice in range(7)
-    ]
-    ahora = timezone.now()
-    proximas_qs = (
-        CitaCliente.objects.filter(
-            empresa=empresa_agenda,
-            fecha_hora__gte=ahora,
-            fecha_hora__lte=ahora + timedelta(hours=24),
-        )
-        .select_related("paciente", "cliente", "servicio_clinico", "producto", "profesional_salud")
-        .order_by("fecha_hora")
-    )
-    if agenda_espejo and empresa.slug == "serviciosmedicos":
-        proximas_qs = proximas_qs.filter(Q(profesional_salud__nombre__icontains="Luis") | Q(responsable__icontains="Luis"))
-    proximas = [
-        cita for cita in proximas_qs[:50]
-        if _cita_pertenece_agenda_espejo(cita, empresa)
-    ][:20]
-    contexto["proximas_app"] = [
-        {
-            "id": cita.id,
-            "title": f"Cita: {cita.display_cliente}",
-            "body": f"{cita.display_servicio} · {timezone.localtime(cita.fecha_hora).strftime('%I:%M %p')}",
-            "at": int(cita.fecha_hora.timestamp() * 1000),
-            "url": f"{reverse('agenda_mobile', args=[empresa.slug])}?fecha={timezone.localtime(cita.fecha_hora).date().isoformat()}",
-        }
-        for cita in proximas
-    ]
-    citas_hoy_qs = CitaCliente.objects.filter(
-        empresa=empresa_agenda,
-        fecha_hora__date=timezone.localdate(),
-    ).select_related("profesional_salud")
-    if agenda_espejo and empresa.slug == "serviciosmedicos":
-        citas_hoy_qs = citas_hoy_qs.filter(Q(profesional_salud__nombre__icontains="Luis") | Q(responsable__icontains="Luis"))
-    citas_hoy = [
-        cita for cita in citas_hoy_qs
-        if _cita_pertenece_agenda_espejo(cita, empresa)
-    ]
-    contexto["citas_hoy_total"] = len(citas_hoy)
-    contexto["pendientes_hoy"] = sum(1 for cita in citas_hoy if cita.estado in ["pendiente", "confirmada"])
-    contexto["hospital_mia_app_premium"] = interfaz_clinica_activa(empresa)
-    datos_limitados = contexto["datos_paciente_limitados"]
-    directorio_externo = datos_limitados or contexto["solo_tarjetas_pacientes"]
-    contexto["pacientes_app_premium"] = contexto["hospital_mia_app_premium"] and not directorio_externo
-    pacientes_activos_qs = Paciente.objects.filter(empresa=empresa, activo=True)
-    puede_listar_pacientes = not directorio_externo or (
-        empresa.tiene_modulo_activo("clinica_medica") and request.user.tiene_permiso_erp("puede_ver_pacientes", empresa)
-    )
-    if directorio_externo and puede_listar_pacientes:
-        contexto["pacientes_app_limitados_url"] = f"{reverse('clinica_pacientes', args=[empresa.slug])}?app=1"
-    contexto["pacientes_app_total"] = pacientes_activos_qs.count() if puede_listar_pacientes else 0
-    contexto["pacientes_recientes_app"] = [] if directorio_externo else pacientes_activos_qs.order_by("-fecha_actualizacion", "-id")[:4]
+def _mobile_pwa_patients_payload(request, empresa, empresa_agenda, contexto, ahora, pacientes_activos_qs=None):
+    """Original mobile patient-card projection, loaded only when its panel opens."""
+    if pacientes_activos_qs is None:
+        pacientes_activos_qs = Paciente.objects.filter(empresa=empresa, activo=True)
+    directorio_externo = contexto["datos_paciente_limitados"] or contexto["solo_tarjetas_pacientes"]
     limite_pacientes_app = 320 if contexto["pacientes_app_premium"] else 120
     pacientes_app_qs = list(
         pacientes_activos_qs.select_related("cliente", "empresa")
@@ -2589,25 +2433,192 @@ def agenda_mobile(request, empresa_slug):
         _payload_paciente_app(paciente)
         for paciente in pacientes_app_qs
     ]
+    return contexto["pacientes_app_payload"]
+
+
+def agenda_mobile(request, empresa_slug):
+    from core.clinical_permissions import pacientes_solo_tarjetas
+    from . import mobile_pwa_panels
+
+    empresa = _empresa_desde_slug(empresa_slug)
+    acceso_denegado = _proteger_agenda_mobile(request, empresa)
+    if acceso_denegado:
+        return acceso_denegado
+    empresa_agenda = empresa if pacientes_solo_tarjetas(request.user, empresa) else _empresa_origen_agenda_mobile(empresa)
+    if "pwa_panel" in request.GET:
+        return mobile_pwa_panels.panel_response(request, empresa, empresa_agenda)
+    pwa_lazy = mobile_pwa_panels.lazy_request(request, empresa)
+    if not _agenda_solo_consulta(request.user, empresa):
+        _asegurar_pacientes_empresas_clinicas(empresa)
+        if empresa_agenda.id != empresa.id:
+            _asegurar_pacientes_empresas_clinicas(empresa_agenda)
+    form, objeto = _formulario_agenda(request, empresa, empresa_agenda)
+    if request.method == "POST" and form.is_valid():
+        try:
+            cita, creadas = _guardar_cita_formulario(request, empresa_agenda, form, objeto)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            messages.success(request, "Cita actualizada correctamente." if objeto else f"{len(creadas)} cita(s) creada(s) correctamente.")
+            fecha = timezone.localtime(cita.fecha_hora).date().isoformat()
+            vista_regreso = request.GET.get("vista") or request.POST.get("vista") or "dia"
+            if vista_regreso not in {"dia", "semana", "mes", "anio", "agenda", "proximas"}:
+                vista_regreso = "dia"
+            return redirect(f"{reverse('agenda_mobile', args=[empresa.slug])}?vista={vista_regreso}&fecha={fecha}")
+
+    contexto = _contexto_calendario(
+        empresa,
+        request,
+        form,
+        modo_agenda=True,
+        vista_predeterminada="dia",
+        empresa_agenda=empresa_agenda,
+        diferir_contactos_app=pwa_lazy,
+    )
+    contexto["pwa_lazy_panels"] = pwa_lazy
+    contexto["pwa_panel_url"] = reverse("agenda_mobile", args=[empresa.slug])
+    from .mobile_availability import disponibilidad_disponible_app
+    from core.clinical_permissions import EMPRESAS_CLINICAS_CON_ROLES
+
+    if empresa.slug in EMPRESAS_CLINICAS_CON_ROLES and interfaz_clinica_activa(empresa):
+        contexto["puede_gestionar_bloqueos"] = bool(
+            contexto.get("puede_gestionar_bloqueos")
+            and disponibilidad_disponible_app(request, empresa, empresa_agenda)
+        )
+    contexto["empresas_app_switch"] = [
+        {
+            "id": empresa_disponible.id,
+            "nombre": empresa_disponible.nombre,
+            "slug": empresa_disponible.slug,
+            "actual": empresa_disponible.id == empresa.id,
+            "url": reverse("agenda_mobile", args=[empresa_disponible.slug]),
+            "puede_facturar": request.user.tiene_alguna_permision_facturacion_empresa(empresa_disponible),
+        }
+        for empresa_disponible in request.user.empresas_operativas()
+    ]
+    seleccionada = contexto["fecha_seleccionada"]
+    dias_semana = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+    dias_semana_largos = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+    meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+    for dia_contexto in contexto.get("dias", []):
+        fecha_dia = dia_contexto["fecha"]
+        dia_contexto["dia_corto"] = dias_semana[fecha_dia.weekday()]
+        dia_contexto["titulo_mobile"] = (
+            f"{dias_semana_largos[fecha_dia.weekday()]} "
+            f"{fecha_dia.day} de {meses[fecha_dia.month - 1]}"
+        )
+    contexto["titulo_fecha_mobile"] = (
+        f"{dias_semana_largos[seleccionada.weekday()]}, "
+        f"{seleccionada.day} de {meses[seleccionada.month - 1]}"
+    )
+    inicio_tira = seleccionada - timedelta(days=3)
+    fin_tira = seleccionada + timedelta(days=3)
+    empresa_agenda = contexto["agenda_empresa"]
+    agenda_espejo = contexto["agenda_espejo"]
+    citas_tira = CitaCliente.objects.filter(
+        empresa=empresa_agenda,
+        fecha_hora__date__gte=inicio_tira,
+        fecha_hora__date__lte=fin_tira,
+    ).select_related("profesional_salud")
+    if agenda_espejo and empresa.slug == "serviciosmedicos":
+        citas_tira = citas_tira.filter(Q(profesional_salud__nombre__icontains="Luis") | Q(responsable__icontains="Luis"))
+    if contexto.get("filtro_servicio"):
+        citas_tira = citas_tira.filter(servicio_clinico_id=contexto["filtro_servicio"])
+    if contexto.get("filtro_profesional"):
+        citas_tira = citas_tira.filter(profesional_salud_id=contexto["filtro_profesional"])
+    if agenda_espejo:
+        conteos = {}
+        for cita in citas_tira:
+            if not _cita_pertenece_agenda_espejo(cita, empresa):
+                continue
+            clave = timezone.localtime(cita.fecha_hora).date()
+            conteos[clave] = conteos.get(clave, 0) + 1
+    else:
+        conteos = {
+            fila["fecha_hora__date"]: fila["total"]
+            for fila in citas_tira.values("fecha_hora__date").annotate(total=Count("id"))
+        }
+    bloqueos_tira = BloqueoDisponibilidadMedica.objects.filter(
+        empresa=empresa_agenda,
+        fecha__lte=fin_tira,
+        fecha_fin__gte=inicio_tira,
+    )
+    if agenda_espejo and empresa.slug == "serviciosmedicos":
+        bloqueos_tira = bloqueos_tira.filter(profesional__nombre__icontains="Luis")
+    if contexto.get("filtro_profesional"):
+        bloqueos_tira = bloqueos_tira.filter(profesional_id=contexto["filtro_profesional"])
+    dias_bloqueados_tira = set()
+    for bloqueo in bloqueos_tira:
+        dia_bloqueado = max(bloqueo.fecha, inicio_tira)
+        ultimo_dia = min(bloqueo.fecha_fin, fin_tira)
+        while dia_bloqueado <= ultimo_dia:
+            dias_bloqueados_tira.add(dia_bloqueado)
+            dia_bloqueado += timedelta(days=1)
+    contexto["dias_moviles"] = [
+        {
+            "fecha": inicio_tira + timedelta(days=indice),
+            "dia_corto": dias_semana[(inicio_tira + timedelta(days=indice)).weekday()],
+            "total": conteos.get(inicio_tira + timedelta(days=indice), 0),
+            "bloqueado": inicio_tira + timedelta(days=indice) in dias_bloqueados_tira,
+        }
+        for indice in range(7)
+    ]
+    ahora = timezone.now()
+    proximas_qs = (
+        CitaCliente.objects.filter(
+            empresa=empresa_agenda,
+            fecha_hora__gte=ahora,
+            fecha_hora__lte=ahora + timedelta(hours=24),
+        )
+        .select_related("paciente", "cliente", "servicio_clinico", "producto", "profesional_salud")
+        .order_by("fecha_hora")
+    )
+    if agenda_espejo and empresa.slug == "serviciosmedicos":
+        proximas_qs = proximas_qs.filter(Q(profesional_salud__nombre__icontains="Luis") | Q(responsable__icontains="Luis"))
+    proximas = [
+        cita for cita in proximas_qs[:50]
+        if _cita_pertenece_agenda_espejo(cita, empresa)
+    ][:20]
+    contexto["proximas_app"] = [
+        {
+            "id": cita.id,
+            "title": f"Cita: {cita.display_cliente}",
+            "body": f"{cita.display_servicio} · {timezone.localtime(cita.fecha_hora).strftime('%I:%M %p')}",
+            "at": int(cita.fecha_hora.timestamp() * 1000),
+            "url": f"{reverse('agenda_mobile', args=[empresa.slug])}?fecha={timezone.localtime(cita.fecha_hora).date().isoformat()}",
+        }
+        for cita in proximas
+    ]
+    citas_hoy_qs = CitaCliente.objects.filter(
+        empresa=empresa_agenda,
+        fecha_hora__date=timezone.localdate(),
+    ).select_related("profesional_salud")
+    if agenda_espejo and empresa.slug == "serviciosmedicos":
+        citas_hoy_qs = citas_hoy_qs.filter(Q(profesional_salud__nombre__icontains="Luis") | Q(responsable__icontains="Luis"))
+    citas_hoy = [
+        cita for cita in citas_hoy_qs
+        if _cita_pertenece_agenda_espejo(cita, empresa)
+    ]
+    contexto["citas_hoy_total"] = len(citas_hoy)
+    contexto["pendientes_hoy"] = sum(1 for cita in citas_hoy if cita.estado in ["pendiente", "confirmada"])
+    contexto["hospital_mia_app_premium"] = interfaz_clinica_activa(empresa)
+    datos_limitados = contexto["datos_paciente_limitados"]
+    directorio_externo = datos_limitados or contexto["solo_tarjetas_pacientes"]
+    contexto["pacientes_app_premium"] = contexto["hospital_mia_app_premium"] and not directorio_externo
+    pacientes_activos_qs = Paciente.objects.filter(empresa=empresa, activo=True)
+    puede_listar_pacientes = not directorio_externo or (
+        empresa.tiene_modulo_activo("clinica_medica") and request.user.tiene_permiso_erp("puede_ver_pacientes", empresa)
+    )
+    if directorio_externo and puede_listar_pacientes:
+        contexto["pacientes_app_limitados_url"] = f"{reverse('clinica_pacientes', args=[empresa.slug])}?app=1"
+    contexto["pacientes_app_total"] = pacientes_activos_qs.count() if puede_listar_pacientes else 0
+    contexto["pacientes_recientes_app"] = [] if directorio_externo else pacientes_activos_qs.order_by("-fecha_actualizacion", "-id")[:4]
+    contexto["pacientes_app_payload"] = ([] if pwa_lazy else
+        _mobile_pwa_patients_payload(request, empresa, empresa_agenda, contexto, ahora, pacientes_activos_qs))
     impuestos_qs = TipoImpuesto.objects.filter(activo=True).order_by("nombre")
     impuesto_default = impuestos_qs.first()
-    productos_app_qs = (
-        Producto.objects.filter(empresa=empresa, activo=True, eliminado=False)
-        .select_related("impuesto_predeterminado")
-        .order_by("nombre")[:180]
-    )
-    contexto["productos_app_payload"] = [
-        {
-            "id": producto.id,
-            "nombre": producto.nombre,
-            "codigo": producto.codigo or "",
-            "precio": float(producto.precio or 0),
-            "impuesto": float((producto.impuesto_predeterminado or impuesto_default).porcentaje if (producto.impuesto_predeterminado or impuesto_default) else 0),
-            "tipo_item": producto.tipo_item,
-            "stock": float(producto.stock_actual),
-        }
-        for producto in productos_app_qs
-    ]
+    contexto["productos_app_payload"] = ([] if pwa_lazy else
+        mobile_pwa_panels.quick_products_payload(empresa, impuesto_default))
     puede_ver_productos_app = bool(
         empresa.slug in EMPRESAS_CLINICAS_CON_ROLES
         and interfaz_clinica_activa(empresa)
@@ -2621,8 +2632,11 @@ def agenda_mobile(request, empresa_slug):
         and request.user.tiene_permiso_erp("puede_ajustar_inventario", empresa)
     )
     contexto["inventario_productos_app_payload"] = []
-    if puede_ver_productos_app:
+    if puede_ver_productos_app and not pwa_lazy:
         contexto["inventario_productos_app_payload"] = productos_inventario_app(empresa)
+    contexto["pwa_inventory_total"] = (Producto.objects.filter(
+        empresa=empresa, activo=True, eliminado=False, controla_inventario=True, tipo_item="producto",
+    ).count() if pwa_lazy and puede_ver_productos_app else 0)
     from facturacion.mobile_kardex import kardex_disponible_app
     from facturacion.mobile_product_management import gestion_productos_disponible_app, url_gestion_producto_app
 
@@ -2641,7 +2655,8 @@ def agenda_mobile(request, empresa_slug):
             str(producto["id"]): url_gestion_producto_app("editar_producto_facturacion", empresa, {"id": producto["id"]})
             for producto in contexto["inventario_productos_app_payload"]
         }
-    contexto["puede_editar_productos_app"] = bool(contexto["inventario_productos_app_editar_urls"])
+    contexto["puede_editar_productos_app"] = (bool(contexto["pwa_inventory_total"] and gestion_productos_app["editar"])
+        if pwa_lazy else bool(contexto["inventario_productos_app_editar_urls"]))
     contexto["impuestos_app_payload"] = [
         {
             "id": impuesto.id,
@@ -2676,24 +2691,9 @@ def agenda_mobile(request, empresa_slug):
         if puede_ver_facturas_app
         else Factura.objects.none()
     )
-    contexto["facturas_app"] = [
-        {
-            "id": factura.id,
-            "numero_resumido": (
-                "".join(caracter for caracter in (factura.numero_factura or "") if caracter.isdigit())[-4:]
-                or "S/N"
-            ),
-            "cliente": factura.cliente.nombre,
-            "total": factura.total,
-            "moneda": factura.moneda,
-            "fecha": factura.fecha_emision,
-            "estado": factura.estado,
-            "estado_label": factura.get_estado_display(),
-            "detalle_url": f"{reverse('ver_factura', args=[empresa.slug, factura.id])}?app=1",
-            "pdf_url": reverse("descargar_factura_pdf", args=[empresa.slug, factura.id]),
-        }
-        for factura in facturas_app_qs
-    ]
+    contexto["pwa_invoice_total"] = facturas_app_qs.count() if pwa_lazy else 0
+    contexto["facturas_app"] = ([] if pwa_lazy else
+        mobile_pwa_panels.invoice_rows(empresa, facturas_app_qs))
     contexto["precios_incluyen_impuesto_app"] = bool(empresa.slug in {"hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"})
     contexto["app_scope_url"] = reverse("dashboard", args=[empresa.slug])
     contexto.update(construir_contexto_modulos_app(request, empresa))

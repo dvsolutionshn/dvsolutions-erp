@@ -1,0 +1,9 @@
+{% for factura in facturas_app %}
+<article class="mobile-invoice-row">
+  <div class="mobile-invoice-number">#{{ factura.numero_resumido }}</div>
+  <div class="mobile-invoice-main"><strong>{{ factura.cliente }}</strong><span>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ factura.total|floatformat:2 }}</span><small>{{ factura.fecha|date:"d/m/Y" }} · <em class="mobile-invoice-state {{ factura.estado }}">{{ factura.estado_label|upper }}</em></small></div>
+  <div class="mobile-invoice-actions"><a class="mobile-invoice-pdf" href="{{ factura.pdf_url }}" target="_blank" rel="noopener">Ver PDF</a><a class="mobile-invoice-detail" href="{{ factura.detalle_url }}">Detalle · ⋮</a></div>
+</article>
+{% empty %}
+{% if not pwa_invoice_query %}<div class="app-empty">Todavía no hay facturas registradas para esta empresa.</div>{% endif %}
+{% endfor %}

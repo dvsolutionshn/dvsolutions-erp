@@ -188,7 +188,7 @@
           <div class="mobile-home-copy">
             <strong>Ver Facturas</strong>
             <span>Consulta rápidamente las facturas generadas por esta empresa.</span>
-            <em>{{ facturas_app|length }} factura{{ facturas_app|length|pluralize:"s" }}</em>
+            <em>{% if pwa_lazy_panels %}{{ pwa_invoice_total }} factura{{ pwa_invoice_total|pluralize:"s" }}{% else %}{{ facturas_app|length }} factura{{ facturas_app|length|pluralize:"s" }}{% endif %}</em>
           </div>
           <div class="mobile-home-go">›</div>
         </a>
@@ -199,7 +199,7 @@
           <div class="mobile-home-copy">
             <strong>Productos</strong>
             <span>Consultar existencias, bodegas, lotes y próximos vencimientos.</span>
-            <em>{% if puede_ver_productos_app %}{{ inventario_productos_app_payload|length }} producto{{ inventario_productos_app_payload|length|pluralize:"s" }}{% else %}Ver productos{% endif %}</em>
+            <em>{% if puede_ver_productos_app %}{% if pwa_lazy_panels %}{{ pwa_inventory_total }} producto{{ pwa_inventory_total|pluralize:"s" }}{% else %}{{ inventario_productos_app_payload|length }} producto{{ inventario_productos_app_payload|length|pluralize:"s" }}{% endif %}{% else %}Ver productos{% endif %}</em>
           </div>
           <div class="mobile-home-go">›</div>
         </a>
@@ -458,7 +458,7 @@
         </header>
         {% if busqueda_facturas_app %}{% include "crm/mobile_invoice_search.html" %}{% endif %}
         <div class="mobile-invoices-list">
-          {% for factura in facturas_app %}
+          {% if not pwa_lazy_panels %}{% for factura in facturas_app %}
           <article class="mobile-invoice-row">
             <div class="mobile-invoice-number">#{{ factura.numero_resumido }}</div>
             <div class="mobile-invoice-main"><strong>{{ factura.cliente }}</strong><span>{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ factura.total|floatformat:2 }}</span><small>{{ factura.fecha|date:"d/m/Y" }} · <em class="mobile-invoice-state {{ factura.estado }}">{{ factura.estado_label|upper }}</em></small></div>
@@ -466,7 +466,7 @@
           </article>
           {% empty %}
           <div class="app-empty">Todavía no hay facturas registradas para esta empresa.</div>
-          {% endfor %}
+          {% endfor %}{% endif %}
         </div>
       </div>
     </section>
@@ -1021,6 +1021,8 @@
   const agendaCentralizada={{ agenda_espejo|yesno:"true,false" }};
   const appRecovery={% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}window.mobileAppRecovery&&typeof window.mobileAppRecovery.markFeaturesReady==="function"?window.mobileAppRecovery:null{% else %}null{% endif %};
   const mobileMediaOnDemand={% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}true{% else %}false{% endif %};
+  const pwaLazyPanels={{ pwa_lazy_panels|yesno:"true,false" }};
+  const pwaLoadedPanels=new Set();
   const {open:openAppPanel,openSheet,closeSheet}=window.mobileAgendaNavigation;
   const availabilityForm=document.querySelector("[data-mobile-availability-form]");
   if(availabilityForm){const full=availabilityForm.querySelector("#id_dia_completo"),times=["#id_hora_inicio","#id_hora_inicio_periodo","#id_hora_fin","#id_hora_fin_periodo"].map(selector=>availabilityForm.querySelector(selector));const toggleAvailabilityTimes=()=>{const disabled=Boolean(full?.checked);times.forEach(field=>{if(field)field.disabled=disabled})};full?.addEventListener("change",toggleAvailabilityTimes);toggleAvailabilityTimes()}
@@ -1291,6 +1293,7 @@
   };
   const renderInventoryProducts=()=>{
     if(!inventoryProductList)return;
+    if(pwaLazyPanels&&!pwaLoadedPanels.has("inventory"))return;
     const matches=filteredInventoryProducts();
     if(inventoryResultsSummary)inventoryResultsSummary.textContent=`${matches.length} producto${matches.length===1?"":"s"}`;
     inventoryProductList.innerHTML="";
@@ -1334,9 +1337,12 @@
       :'<div class="mobile-product-empty">Este producto no maneja lotes o todavía no tiene lotes registrados.</div>';
     openAppPanel("producto-detalle-app");
   };
-  if(document.getElementById("inventoryTotalProducts"))document.getElementById("inventoryTotalProducts").textContent=inventoryProducts.length;
-  if(document.getElementById("inventoryLowProducts"))document.getElementById("inventoryLowProducts").textContent=inventoryProducts.filter(product=>product.stock_bajo||product.sin_stock).length;
-  if(document.getElementById("inventoryExpiringProducts"))document.getElementById("inventoryExpiringProducts").textContent=inventoryProducts.filter(product=>product.proximo_vencer||product.vencido).length;
+  const updateInventorySummary=()=>{
+    if(document.getElementById("inventoryTotalProducts"))document.getElementById("inventoryTotalProducts").textContent=inventoryProducts.length;
+    if(document.getElementById("inventoryLowProducts"))document.getElementById("inventoryLowProducts").textContent=inventoryProducts.filter(product=>product.stock_bajo||product.sin_stock).length;
+    if(document.getElementById("inventoryExpiringProducts"))document.getElementById("inventoryExpiringProducts").textContent=inventoryProducts.filter(product=>product.proximo_vencer||product.vencido).length;
+  };
+  if(!pwaLazyPanels)updateInventorySummary();
   inventoryProductSearch?.addEventListener("input",renderInventoryProducts);
   inventoryProductFilters.forEach(button=>button.addEventListener("click",()=>{inventoryFilter=button.dataset.inventoryFilter||"todos";inventoryProductFilters.forEach(item=>item.classList.toggle("active",item===button));renderInventoryProducts()}));
   inventoryProductList?.addEventListener("click",event=>{const button=event.target.closest("[data-inventory-product]");if(button)openInventoryProductDetail(inventoryProducts.find(product=>String(product.id)===String(button.dataset.inventoryProduct)))});
@@ -1590,6 +1596,7 @@
   };
   const renderAppPatients=()=>{
     if(!appPatientList)return;
+    if(pwaLazyPanels&&!pwaLoadedPanels.has("patients"))return;
     const allMatches=filteredAppPatients();
     const matches=premiumPatientExperience?allMatches.slice(0,visiblePatients):allMatches.slice(0,24);
     appPatientList.innerHTML="";
@@ -1832,6 +1839,7 @@
   };
   const renderQuickProducts=()=>{
     if(!quickProductResults)return;
+    if(pwaLazyPanels&&!pwaLoadedPanels.has("products"))return;
     const term=normalize(quickProductSearch?.value||"");
     quickProductResults.innerHTML="";
     const recents=quickRecentIds();
@@ -2024,9 +2032,42 @@
     if(!response.ok||!data.ok){Object.entries(data.errors||{}).forEach(([name,errors])=>{const target=patientForm.querySelector(`[data-error="${name}"]`);if(target)target.textContent=errors.join(" ")});return}
     const select=document.querySelector('[name="paciente"]'),option=new Option(data.paciente.label,data.paciente.id,true,true);select.add(option);choosePatient(data.paciente);patientDialog.close();
   });
+  if(pwaLazyPanels){
+    const mergePanelRows=(target,incoming)=>{
+      const ids=new Set(incoming.map(item=>String(item.id)));
+      const local=target.filter(item=>!ids.has(String(item.id)));
+      target.length=0;
+      for(const item of local)target.push(item);
+      for(const item of incoming)target.push(item);
+    };
+    window.clinicalPwaPanels=Object.freeze({hydrate:(panel,data)=>{
+      if(panel==="patients"){
+        mergePanelRows(appPatients,data.patients);
+        recentPatientIds.clear();
+        appPatients.slice(0,20).forEach(patient=>recentPatientIds.add(String(patient.id)));
+        pwaLoadedPanels.add(panel);
+        renderAppPatients();
+      }else if(panel==="products"){
+        mergePanelRows(appProducts,data.products);
+        pwaLoadedPanels.add(panel);
+        renderQuickProducts();
+      }else if(panel==="inventory"){
+        mergePanelRows(inventoryProducts,data.inventory_products);
+        Object.keys(data.inventory_edit_urls).forEach(key=>{if(/^[1-9][0-9]*$/.test(key))inventoryEditUrls[key]=data.inventory_edit_urls[key]});
+        pwaLoadedPanels.add(panel);
+        updateInventorySummary();
+        renderInventoryProducts();
+      }else if(panel==="contacts"){
+        mergePanelRows(mobilePatients,data.contacts);
+        pwaLoadedPanels.add(panel);
+        if(patientInput&&document.activeElement===patientInput&&patientResults?.classList.contains("show"))renderPatientResults(localPatientSearch(patientInput.value));
+      }
+    }});
+  }
   if(appRecovery)appRecovery.markFeaturesReady();
 })();
 </script>
+{% include "crm/mobile_pwa_panels.html" %}
 {% if agenda_cirugia_extendida %}
 <script>
 (function(){

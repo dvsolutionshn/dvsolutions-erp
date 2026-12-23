@@ -7,6 +7,11 @@
   const bottomLinks = document.querySelectorAll(".bottom [data-app-open]");
   const companyMenu = document.querySelector(".mobile-company-switch");
   const deepLinks = ["pacientes-app", "factura-app", "facturas-app", "productos-app", "agenda-app", "mas-funciones-app"];
+  function notifyPanel(id) {
+    {% if pwa_lazy_panels %}
+    window.dispatchEvent(new CustomEvent("clinical-pwa-panel-open", {detail: {id}}));
+    {% endif %}
+  }
   function updateMedia(method, scope) {
     {% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}
     const media = window.clinicalMobileMedia;
@@ -19,6 +24,7 @@
     if (!sheet) return;
     sheet.classList.add("open");
     updateMedia("activateScope", sheet);
+    notifyPanel(sheet.id);
   };
   const closeSheet = sheet => {
     if (!sheet) return;
@@ -40,6 +46,7 @@
     screens.forEach(screen => { if (screen !== panel && screen.classList.contains("active")) updateMedia("deactivateScope", screen); });
     screens.forEach(screen => screen.classList.toggle("active", screen === panel));
     updateMedia("activateScope", panel);
+    notifyPanel(panel.id);
     bottomLinks.forEach(link => link.classList.toggle("active", link.dataset.appOpen === panel.id));
     if(appRecovery)appRecovery.scrollToElement(panel);
     else requestAnimationFrame(() => panel.scrollIntoView({behavior: "smooth", block: "start"}));

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from unittest.mock import patch
 
 from django.contrib.auth.models import AnonymousUser
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, reset_queries
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -71,6 +72,7 @@ class MobileClinicInterfaceTests(TestCase):
     stock_snapshot = _inventory_tests.MobileInventoryProductEditTests.stock_snapshot
     set_role = _inventory_tests.MobileInventoryProductEditTests.set_role
     url = _inventory_tests.MobileInventoryProductEditTests.url
+    panel = _inventory_tests.MobileInventoryProductEditTests.panel
 
     def setUp(self):
         _inventory_tests.MobileInventoryProductEditTests.setUp(self)
@@ -129,9 +131,11 @@ class MobileClinicInterfaceTests(TestCase):
         self.set_role(puede_inventario=True, puede_editar_productos=True)
         for company in self.empresas.values():
             page = self.home(company)
-            expected = productos_inventario_app(company)
-            self.assertEqual(page.context["inventario_productos_app_payload"], expected)
-            mapped = page.context["inventario_productos_app_editar_urls"]
+            expected = json.loads(json.dumps(productos_inventario_app(company), cls=DjangoJSONEncoder))
+            self.assertEqual(page.context["inventario_productos_app_payload"], [])
+            panel = self.panel("inventory", company)
+            self.assertEqual(panel["inventory_products"], expected)
+            mapped = panel["inventory_edit_urls"]
             self.assertEqual(set(mapped), {str(item["id"]) for item in expected})
             for item in expected:
                 expected_url = reverse("editar_producto_facturacion", args=[company.slug, item["id"]])+"?app=1"
@@ -153,7 +157,7 @@ class MobileClinicInterfaceTests(TestCase):
             self.assertEqual([item["slug"] for item in switch if item["actual"]], [slug])
             self.assertTrue(set(sequence) <= {item["slug"] for item in switch})
             if slug == "hospital_mia":
-                payload = page.context["inventario_productos_app_payload"]
+                payload = self.panel("inventory", self.empresas[slug])["inventory_products"]
                 if first_hospital is None: first_hospital = payload
                 else: self.assertEqual(payload, first_hospital)
             if index+1 < len(sequence):
@@ -209,7 +213,8 @@ class MobileClinicInterfaceTests(TestCase):
             page = self.home(company)
             self.assertEqual(page.context["agenda_empresa"].pk, self.empresa.pk)
             self.assertEqual(page.context["empresa"].pk, company.pk)
-            self.assertEqual({item["id"] for item in page.context["productos_app_payload"]}, {item.pk for item in self.productos.values() if item.empresa_id == company.pk} | ({self.producto_b.pk} if company.pk == self.empresa.pk else set()))
+            self.assertEqual(page.context["productos_app_payload"], [])
+            self.assertEqual({item["id"] for item in self.panel("products", company)["products"]}, {item.pk for item in self.productos.values() if item.empresa_id == company.pk} | ({self.producto_b.pk} if company.pk == self.empresa.pk else set()))
             own_warehouses = {item.pk for item in self.bodegas[company.slug]}
             self.assertTrue({item["id"] for item in page.context["bodegas_app_payload"]} <= own_warehouses)
 
@@ -398,7 +403,8 @@ class MobileClinicInterfaceTests(TestCase):
                 self.assertContains(page, 'data-open-editor aria-label="Crear cita"')
                 self.assertContains(page, 'id="mobilePatientSearch"')
                 self.assertContains(page, 'id="quickInvoiceForm"')
-                contacts = json.loads(markup.scripts["mobilePatientsData"])
+                self.assertEqual(json.loads(markup.scripts["mobilePatientsData"]), [])
+                contacts = self.panel("contacts", empresa)["contacts"]
                 appointment_contact = next(contact for contact in contacts if contact["id"] == paciente.id)
                 self.assertEqual(appointment_contact["telefono"], paciente.telefono)
                 self.assertNotIn("alergias", appointment_contact)
