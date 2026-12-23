@@ -706,6 +706,17 @@ class Usuario(AbstractUser):
         if not empresa or not self.pk:
             return self.rol_sistema
         empresa_id = getattr(empresa, "id", empresa)
+        from .permission_snapshot import role_snapshot_cache
+
+        snapshot = role_snapshot_cache(self, empresa_id)
+        if snapshot is None:
+            return self._resolver_rol_para_empresa(empresa_id)
+        cache, key = snapshot
+        if key not in cache:
+            cache[key] = self._resolver_rol_para_empresa(empresa_id)
+        return cache[key]
+
+    def _resolver_rol_para_empresa(self, empresa_id):
         permiso_empresa = (
             self.permisos_por_empresa
             .filter(empresa_id=empresa_id, activo=True)
