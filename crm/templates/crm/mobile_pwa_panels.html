@@ -1,4 +1,4 @@
-{% if pwa_lazy_panels %}
+{% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}{% if pwa_lazy_panels or hospital_mia_app_premium %}
 <script id="mobilePwaLazyPanels">
 (() => {
   "use strict";
@@ -7,6 +7,7 @@
   if (window.clinicalPwaLazyPanels) return;
   const bridge = window.clinicalPwaPanels;
   if (!bridge || typeof bridge.hydrate !== "function") return;
+  const deferred = bridge.deferred !== false;
   const endpoint = new URL("{{ pwa_panel_url|escapejs }}", window.location.origin);
   if (endpoint.origin !== window.location.origin || endpoint.username || endpoint.password) return;
   endpoint.search = "";
@@ -29,7 +30,8 @@
     url.searchParams.set("pwa_panel", panel);
     const headers = {...requestHeaders};
     Object.entries(parameters).forEach(([key, value]) => {
-      if (panel === "invoices" && key === "q") headers["X-Clinica-Panel-Query"] = encodeURIComponent(String(value));
+      if ((panel === "invoices" || panel === "patients") && key === "q") headers["X-Clinica-Panel-Query"] = encodeURIComponent(String(value));
+      else if (panel === "patients" && key === "favorites") headers["X-Clinica-Patient-Favorites"] = String(value);
       else url.searchParams.set(key, String(value));
     });
     const controller = typeof AbortController === "function" ? new AbortController() : null;
@@ -82,7 +84,7 @@
       button.type = "button";
       button.className = "app-panel-close";
       button.textContent = "Volver a intentar";
-      button.addEventListener("click", () => { state(panel).failed = false; ensure(panel); });
+      button.addEventListener("click", typeof retry === "function" ? retry : () => { state(panel).failed = false; ensure(panel); });
       region.appendChild(button);
     }
   }
@@ -94,6 +96,8 @@
     return panel === "inventory" && exact(data, ["inventory_products", "inventory_edit_urls"]) && rows(data.inventory_products) && object(data.inventory_edit_urls);
   }
   async function ensure(panel) {
+    if (panel === "patients" && directoryBridge) { ensureDirectory(); return; }
+    if (!deferred) return;
     if (!allowed.has(panel) || panel === "invoices" || !current() || !host(panel)) return;
     const owner = state(panel);
     if (owner.loaded || owner.pending || owner.failed) return;
@@ -116,13 +120,97 @@
     }
   }
 
+  const directoryBridge = bridge.directory && typeof bridge.directory.snapshot === "function" && typeof bridge.directory.hydrate === "function" ? bridge.directory : null;
+  const directory = {key: null, page: 0, next: null, pending: false, failed: false, ticket: 0, controller: null, timer: null};
+  const directoryVisible = () => current() && document.getElementById("pacientes-app")?.classList.contains("active");
+  function directorySnapshot() {
+    const value = directoryBridge.snapshot();
+    const q = String(value.q || "").trim(), filter = value.filter || "todos";
+    const favorites = filter === "favoritos" && Array.isArray(value.favorites) ? value.favorites.join(",") : "";
+    if (q.length > 200 || !["todos", "recientes", "cita", "alertas", "restringidos", "favoritos", "frecuentes"].includes(filter)
+      || favorites.length > 6000 || (favorites && (favorites.split(",").length > 1024 || !favorites.split(",").every(id => /^[1-9][0-9]*$/.test(id))))) throw new Error("directory_query_invalid");
+    return {q, filter, favorites, key: JSON.stringify([q, filter, favorites])};
+  }
+  function validDirectory(data, page) {
+    return exact(data, ["patients", "total", "total_all", "page", "page_size", "has_more", "next_page", "recent_ids"])
+      && Array.isArray(data.patients) && data.patients.length <= 40
+      && data.patients.every(row => object(row) && /^[1-9][0-9]*$/.test(String(row.id)))
+      && integer(data.total) && integer(data.total_all) && data.total <= data.total_all
+      && data.page === page && data.page_size === 40 && typeof data.has_more === "boolean"
+      && data.has_more === (page * 40 < data.total) && data.next_page === (data.has_more ? page + 1 : null)
+      && Array.isArray(data.recent_ids) && data.recent_ids.length <= 20 && data.recent_ids.every(id => /^[1-9][0-9]*$/.test(String(id)));
+  }
+  function directoryError() {
+    directory.failed = true;
+    directoryBridge.failed();
+    notice("patients", "No se pudieron consultar los pacientes. La búsqueda y los datos escritos se conservan.", () => {
+      directory.failed = false;
+      loadDirectory(directory.page + 1);
+    });
+  }
+  async function loadDirectory(page) {
+    if (!directoryBridge || !directoryVisible() || directory.pending || directory.failed) return;
+    let snapshot;
+    try { snapshot = directorySnapshot(); }
+    catch (error) { directoryError(); return; }
+    if (snapshot.key !== directory.key) { resetDirectory(false); return; }
+    const ticket = ++directory.ticket, scope = generation;
+    directory.pending = true;
+    directoryBridge.begin(page === 1);
+    notice("patients", page === 1 ? "Buscando pacientes…" : "Cargando más pacientes…", false);
+    try {
+      const parameters = {directory: 1, page, page_size: 40, patient_filter: snapshot.filter, q: snapshot.q};
+      if (snapshot.filter === "favoritos") parameters.favorites = snapshot.favorites;
+      const data = await request("patients", parameters, directory);
+      if (!current() || generation !== scope || directory.ticket !== ticket || directorySnapshot().key !== snapshot.key) return;
+      if (!validDirectory(data, page)) throw new Error("directory_unavailable");
+      directoryBridge.hydrate(data, page > 1);
+      directory.page = page;
+      directory.next = data.next_page;
+      notice("patients", "", false);
+    } catch (error) {
+      if (!current() || generation !== scope || directory.ticket !== ticket) return;
+      directoryError();
+    } finally {
+      if (directory.ticket === ticket) { directory.pending = false; directory.controller = null; }
+    }
+  }
+  function resetDirectory(debounce = true) {
+    if (!directoryBridge || !current()) return;
+    window.clearTimeout(directory.timer);
+    directory.ticket += 1;
+    if (directory.controller) { try { directory.controller.abort(); } catch (error) {} }
+    directory.controller = null;
+    directory.pending = false;
+    directory.failed = false;
+    directory.page = 0;
+    directory.next = null;
+    directoryBridge.begin(true);
+    try { directory.key = directorySnapshot().key; }
+    catch (error) { directoryError(); return; }
+    if (debounce) directory.timer = window.setTimeout(() => loadDirectory(1), 220);
+    else loadDirectory(1);
+  }
+  function ensureDirectory() {
+    if (!directoryVisible() || directory.pending || directory.failed) return;
+    try {
+      const snapshot = directorySnapshot();
+      if (snapshot.key !== directory.key || directory.page === 0) resetDirectory(false);
+    } catch (error) { directoryError(); }
+  }
+  window.addEventListener("clinical-pwa-patients-change", () => { if (directoryBridge) resetDirectory(); });
+  window.addEventListener("clinical-pwa-patients-more", () => { if (directoryBridge && directory.next) { directory.failed = false; loadDirectory(directory.next); } });
+  if (!deferred && directoryBridge) document.addEventListener("click", event => {
+    if (event.target?.closest?.('[data-app-open="pacientes-app"],[data-app-back-patients]')) window.requestAnimationFrame(ensureDirectory);
+  });
+
   const invoicePanel = document.getElementById("facturas-app");
   const invoiceSearch = invoicePanel && invoicePanel.querySelector("[data-mobile-invoice-search]");
   const invoiceInput = invoiceSearch && invoiceSearch.querySelector("#mobileInvoiceSearch");
   const invoiceCount = invoiceSearch && invoiceSearch.querySelector("#mobileInvoiceSearchCount");
   const invoiceEmpty = invoiceSearch && invoiceSearch.querySelector("[data-invoice-search-empty]");
   const invoiceList = invoicePanel && invoicePanel.querySelector(".mobile-invoices-list");
-  const invoiceReady = Boolean(invoiceInput && invoiceCount && invoiceEmpty && invoiceList);
+  const invoiceReady = deferred && Boolean(invoiceInput && invoiceCount && invoiceEmpty && invoiceList);
   const invoice = {query: "", next: null, page: 0, total: 0, totalAll: 0, loaded: 0, pending: false, failed: false, ticket: 0, controller: null, timer: null};
   let sentinel = null, invoiceNotice = null, moreButton = null, observer = null;
   const invoiceVisible = () => current() && invoicePanel && invoicePanel.classList.contains("active");
@@ -264,6 +352,11 @@
       if (owner.controller) owner.controller.abort();
       owner.controller = null;
     });
+    directory.ticket += 1;
+    directory.pending = false;
+    window.clearTimeout(directory.timer);
+    if (directory.controller) { try { directory.controller.abort(); } catch (error) {} }
+    directory.controller = null;
     invoice.ticket += 1;
     invoice.pending = false;
     window.clearTimeout(invoice.timer);
@@ -275,4 +368,4 @@
   resume();
 })();
 </script>
-{% endif %}
+{% endif %}{% endif %}

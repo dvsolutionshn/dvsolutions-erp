@@ -2241,83 +2241,40 @@ def guardar_terapia_postquirurgica(request, empresa_slug, cita_id):
     return render_control_cita_app(request, empresa, "terapias_postquirurgicas", "crm/terapias_postquirurgicas.html", contexto, borrador_guardado)
 
 
-def _mobile_pwa_patients_payload(request, empresa, empresa_agenda, contexto, ahora, pacientes_activos_qs=None):
+def _mobile_pwa_patients_payload(request, empresa, empresa_agenda, contexto, ahora, pacientes_activos_qs=None,
+                                 *, pacientes_seleccionados=None, metadatos_agenda=None):
     """Original mobile patient-card projection, loaded only when its panel opens."""
+    from .mobile_pwa_panels import patient_agenda_metadata, patient_alert
+
     if pacientes_activos_qs is None:
         pacientes_activos_qs = Paciente.objects.filter(empresa=empresa, activo=True)
     directorio_externo = contexto["datos_paciente_limitados"] or contexto["solo_tarjetas_pacientes"]
     limite_pacientes_app = 320 if contexto["pacientes_app_premium"] else 120
-    pacientes_app_qs = list(
-        pacientes_activos_qs.select_related("cliente", "empresa")
-        .order_by("-fecha_actualizacion", "nombre")[:limite_pacientes_app]
-    ) if not directorio_externo else []
-    pacientes_agenda_por_perfil = {}
-    pacientes_agenda_por_identidad = {}
-    pacientes_agenda_por_nombre = {}
-    if pacientes_app_qs and empresa_agenda.id != empresa.id:
-        for paciente_agenda in Paciente.objects.filter(
-            empresa=empresa_agenda,
-            activo=True,
-        ).select_related("cliente", "empresa"):
-            perfil_id = getattr(paciente_agenda.cliente, "perfil_compartido_id", None)
-            if perfil_id:
-                pacientes_agenda_por_perfil[str(perfil_id)] = paciente_agenda
-            if paciente_agenda.identidad:
-                pacientes_agenda_por_identidad[paciente_agenda.identidad.strip().casefold()] = paciente_agenda
-            if paciente_agenda.nombre:
-                clave_nombre = paciente_agenda.nombre.strip().casefold()
-                pacientes_agenda_por_nombre[clave_nombre] = (
-                    None if clave_nombre in pacientes_agenda_por_nombre else paciente_agenda
-                )
-
-    def _paciente_en_agenda(paciente):
-        if empresa_agenda.id == empresa.id:
-            return paciente
-        perfil_id = getattr(paciente.cliente, "perfil_compartido_id", None)
-        if perfil_id and str(perfil_id) in pacientes_agenda_por_perfil:
-            return pacientes_agenda_por_perfil[str(perfil_id)]
-        identidad = (paciente.identidad or "").strip().casefold()
-        if identidad and identidad in pacientes_agenda_por_identidad:
-            return pacientes_agenda_por_identidad[identidad]
-        return pacientes_agenda_por_nombre.get((paciente.nombre or "").strip().casefold())
-
-    paciente_agenda_por_paciente = {
-        paciente.id: _paciente_en_agenda(paciente)
-        for paciente in pacientes_app_qs
-    }
-    paciente_local_por_agenda_id = {
-        paciente_agenda.id: paciente_id
-        for paciente_id, paciente_agenda in paciente_agenda_por_paciente.items()
-        if paciente_agenda
-    }
-    pacientes_agenda_ids = list(paciente_local_por_agenda_id)
-    proximas_por_paciente = {}
-    frecuencia_por_paciente = {}
-    if contexto["pacientes_app_premium"] and pacientes_agenda_ids:
-        proximas_pacientes_qs = (
-            CitaCliente.objects.filter(
-                empresa=empresa_agenda,
-                paciente_id__in=pacientes_agenda_ids,
-                fecha_hora__gte=ahora,
-                estado__in=["pendiente", "confirmada"],
-            )
-            .select_related("servicio_clinico", "producto", "profesional_salud")
-            .order_by("fecha_hora")
+    pacientes_app_qs = [] if directorio_externo else (
+        list(pacientes_seleccionados) if pacientes_seleccionados is not None else list(
+            pacientes_activos_qs.select_related("cliente", "empresa")
+            .order_by("-fecha_actualizacion", "nombre")[:limite_pacientes_app]
         )
-        for cita in proximas_pacientes_qs:
-            paciente_local_id = paciente_local_por_agenda_id.get(cita.paciente_id)
-            if paciente_local_id:
-                proximas_por_paciente.setdefault(paciente_local_id, cita)
-        frecuencia_por_paciente = {
-            paciente_local_por_agenda_id[fila["paciente_id"]]: fila["total"]
-            for fila in CitaCliente.objects.filter(
-                empresa=empresa_agenda,
-                paciente_id__in=pacientes_agenda_ids,
-            )
-            .values("paciente_id")
-            .annotate(total=Count("id"))
-            if fila["paciente_id"] in paciente_local_por_agenda_id
-        }
+    )
+    identidades = [{"id": paciente.id, "nombre": paciente.nombre, "identidad": paciente.identidad,
+        "cliente__perfil_compartido_id": getattr(paciente.cliente, "perfil_compartido_id", None)}
+        for paciente in pacientes_app_qs]
+    metadatos = metadatos_agenda if metadatos_agenda is not None else patient_agenda_metadata(
+        empresa, empresa_agenda, identidades, ahora, include_appointments=contexto["pacientes_app_premium"])
+    if empresa_agenda.id == empresa.id:
+        paciente_agenda_por_paciente = {paciente.id: paciente for paciente in pacientes_app_qs}
+    else:
+        ids_agenda = {metadatos["agenda_ids"].get(paciente.id) for paciente in pacientes_app_qs} - {None}
+        pacientes_agenda = {paciente.id: paciente for paciente in Paciente.objects.filter(
+            empresa=empresa_agenda, activo=True, pk__in=ids_agenda).select_related("cliente", "empresa")}
+        paciente_agenda_por_paciente = {paciente.id: pacientes_agenda.get(metadatos["agenda_ids"].get(paciente.id))
+            for paciente in pacientes_app_qs}
+    ids_proximas = {metadatos["upcoming"].get(paciente.id) for paciente in pacientes_app_qs} - {None}
+    proximas = {cita.id: cita for cita in CitaCliente.objects.filter(empresa=empresa_agenda, pk__in=ids_proximas)
+        .select_related("servicio_clinico", "producto", "profesional_salud")}
+    proximas_por_paciente = {paciente.id: proximas[metadatos["upcoming"][paciente.id]]
+        for paciente in pacientes_app_qs if metadatos["upcoming"].get(paciente.id) in proximas}
+    frecuencia_por_paciente = metadatos["frequency"]
 
     def _foto_paciente_app(paciente):
         if not paciente.foto_perfil:
@@ -2341,20 +2298,7 @@ def _mobile_pwa_patients_payload(request, empresa, empresa_agenda, contexto, aho
         fecha_actualizacion = timezone.localtime(paciente.fecha_actualizacion)
         telefono = paciente.whatsapp or paciente.telefono or ""
         alergias = (paciente.alergias or "").strip()
-        alergias_sin_alerta = {
-            "no",
-            "no aplica",
-            "ninguna",
-            "ninguno",
-            "n/a",
-            "na",
-            "sin alergias",
-            "no refiere",
-        }
-        alergico_app = bool(
-            paciente.es_alergico
-            and (not alergias or alergias.casefold() not in alergias_sin_alerta)
-        )
+        alergico_app = patient_alert(paciente.es_alergico, alergias)
         payload = {
             "id": paciente.id,
             "nombre": paciente.nombre,

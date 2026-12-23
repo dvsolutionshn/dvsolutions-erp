@@ -344,7 +344,7 @@ for (const change of [data => { data.page = 2; }, data => { data.page_size = 50;
   });
 }
 test("the actual closure bridge preserves drafts, cart prices, local products and selected patient", () => {
-  const start = agenda.indexOf("  if(pwaLazyPanels){\n    const mergePanelRows");
+  const start = agenda.indexOf("  if(pwaLazyPanels||patientDirectoryEnabled){\n    const mergePanelRows");
   const end = agenda.indexOf("  if(appRecovery)appRecovery.markFeaturesReady();", start);
   assert.ok(start > 0 && end > start);
   const code = agenda.slice(start, end);
@@ -353,7 +353,7 @@ test("the actual closure bridge preserves drafts, cart prices, local products an
   const patientResults = new Element("div", {class: "show"});
   const drafts = {note: "unsaved clinical note", account: "4", invoiceDate: "2026-11-29", tax: "3", warehouse: "8"};
   const cart = new Map([[81, {cantidad: 3, precio: 27.5, descuento: 5}]]);
-  const env = {window: {}, document: {activeElement: input}, pwaLazyPanels: true,
+  const env = {window: {}, document: {activeElement: input}, pwaLazyPanels: true, patientDirectoryEnabled: false,
     appPatients: [{id: 999, nombre: "Created locally"}], appProducts: [{id: 81, nombre: "New local product", precio: 27.5}],
     inventoryProducts: [], inventoryEditUrls: {}, mobilePatients: [{id: 17, nombre: "Selected original"}, {id: 999, nombre: "Created locally"}],
     recentPatientIds: new Set(), pwaLoadedPanels: new Set(), patientInput: input, patientSelect: select,

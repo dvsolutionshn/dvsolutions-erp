@@ -282,7 +282,7 @@
         <div class="patient-booking-status patient-directory-booking-status" id="patientDirectoryBookingStatus" role="alert" tabindex="-1" hidden></div>
         <div class="premium-patient-list" id="appPatientList" aria-live="polite"></div>
         <button class="patients-load-more" id="patientsLoadMore" type="button">Mostrar más pacientes</button>
-        <a class="new-patient-fab" href="{% url 'clinica_crear_paciente' empresa.slug %}"><span>+</span> Nuevo paciente</a>
+        <a class="new-patient-fab" href="{% url 'clinica_crear_paciente' empresa.slug %}{% if empresa.slug == 'hospital_mia' or empresa.slug == 'medical_spa' or empresa.slug == 'luque_aestetic' or empresa.slug == 'serviciosmedicos' %}?app=1{% endif %}"><span>+</span> Nuevo paciente</a>
       </article>
       {% else %}
       <article class="app-panel-card">
@@ -1022,6 +1022,7 @@
   const appRecovery={% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}window.mobileAppRecovery&&typeof window.mobileAppRecovery.markFeaturesReady==="function"?window.mobileAppRecovery:null{% else %}null{% endif %};
   const mobileMediaOnDemand={% if empresa.slug == "hospital_mia" or empresa.slug == "medical_spa" or empresa.slug == "luque_aestetic" or empresa.slug == "serviciosmedicos" %}true{% else %}false{% endif %};
   const pwaLazyPanels={{ pwa_lazy_panels|yesno:"true,false" }};
+  const patientDirectoryEnabled=mobileMediaOnDemand&&{{ hospital_mia_app_premium|yesno:"true,false" }};
   const pwaLoadedPanels=new Set();
   const {open:openAppPanel,openSheet,closeSheet}=window.mobileAgendaNavigation;
   const availabilityForm=document.querySelector("[data-mobile-availability-form]");
@@ -1154,6 +1155,17 @@
   let mobilePatients=[];
   try{mobilePatients=JSON.parse(patientsDataNode?.textContent||"[]")}catch(error){mobilePatients=[]}
   const normalize=value=>(value||"").toString().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+  let patientSearchTicket=0,patientSearchController=null,patientSearchActive=true,patientSelectionPending=false,patientSelectionRelease=null;
+  const invalidatePatientSearch=()=>{
+    if(!mobileMediaOnDemand)return;
+    patientSearchTicket+=1;
+    clearTimeout(patientSearchTimer);
+    clearTimeout(patientSelectionRelease);
+    patientSelectionPending=false;
+    if(patientSearchController){try{patientSearchController.abort()}catch(error){}}
+    patientSearchController=null;
+  };
+  const currentPatientSearch=(ticket,term)=>!mobileMediaOnDemand||(patientSearchActive&&patientSearchTicket===ticket&&patientInput?.value===term&&editor?.classList.contains("open"));
   const patientLabel=patient=>[patient.expediente,patient.documento,patient.telefono,patient.correo].filter(Boolean).join(" · ");
   const ensurePatientOption=patient=>{
     if(!patientSelect||!patient)return;
@@ -1193,12 +1205,14 @@
     hidePatientResults();
   };
   const hidePatientResults=()=>{
+    invalidatePatientSearch();
     if(!patientResults)return;
     patientResults.classList.remove("show");
     patientResults.innerHTML="";
   };
   const renderPatientResults=patients=>{
     if(!patientResults)return;
+    if(mobileMediaOnDemand&&patientSelectionPending)return;
     patientResults.innerHTML="";
     if(!patients.length){
       patientResults.innerHTML='<div class="mobile-patient-empty">No encontramos pacientes con esos datos.</div>';
@@ -1223,24 +1237,52 @@
   let patientSearchTimer=null;
   const searchPatients=()=>{
     const term=patientInput?.value||"";
+    invalidatePatientSearch();
+    const ticket=patientSearchTicket;
+    if(!currentPatientSearch(ticket,term))return;
     renderPatientResults(localPatientSearch(term));
     clearTimeout(patientSearchTimer);
     if(normalize(term).length<2||!patientPicker?.dataset.searchUrl)return;
     patientSearchTimer=setTimeout(async()=>{
+      if(!currentPatientSearch(ticket,term))return;
+      let controller=null;
       try{
         const url=new URL(patientPicker.dataset.searchUrl,window.location.origin);
         url.searchParams.set("q",term);
-        const response=await fetch(url,{headers:{"Accept":"application/json","X-Requested-With":"XMLHttpRequest"}});
+        if(mobileMediaOnDemand&&typeof AbortController==="function"){try{controller=new AbortController();patientSearchController=controller}catch(error){}}
+        const options={headers:{"Accept":"application/json","X-Requested-With":"XMLHttpRequest"}};
+        if(controller)options.signal=controller.signal;
+        const response=await fetch(url,options);
         if(!response.ok)return;
         const data=await response.json();
+        if(!currentPatientSearch(ticket,term))return;
         const remotePatients=data.results||[];
         remotePatients.forEach(patient=>{
           if(!mobilePatients.some(item=>String(item.id)===String(patient.id)))mobilePatients.push(patient);
         });
         renderPatientResults(remotePatients.length?remotePatients:localPatientSearch(term));
       }catch(error){}
+      finally{if(patientSearchController===controller)patientSearchController=null}
     },220);
   };
+  if(mobileMediaOnDemand){
+    const protectPatientChoice=event=>{
+      if(!event.target?.closest?.(".mobile-patient-result"))return;
+      invalidatePatientSearch();
+      patientSelectionPending=true;
+    };
+    patientResults?.addEventListener("pointerdown",protectPatientChoice,true);
+    patientResults?.addEventListener("touchstart",protectPatientChoice,{capture:true,passive:true});
+    patientResults?.addEventListener("mousedown",protectPatientChoice,true);
+    const releasePatientChoice=()=>{clearTimeout(patientSelectionRelease);patientSelectionRelease=setTimeout(()=>{patientSelectionPending=false},350)};
+    document.addEventListener("pointerup",releasePatientChoice,true);
+    document.addEventListener("touchend",releasePatientChoice,{capture:true,passive:true});
+    document.addEventListener("pointercancel",()=>{invalidatePatientSearch()},true);
+    window.addEventListener("pagehide",()=>{patientSearchActive=false;hidePatientResults()});
+    window.addEventListener("pageshow",()=>{patientSearchActive=true});
+    window.addEventListener("clinical-pwa-panel-open",()=>hidePatientResults());
+    if(editor&&typeof MutationObserver==="function")new MutationObserver(records=>{if(!editor.classList.contains("open")||records.some(record=>(record.oldValue||"").split(/\s+/).includes("open")))hidePatientResults()}).observe(editor,{attributes:true,attributeFilter:["class"],attributeOldValue:true});
+  }
   function escapeHtml(value){
     return (value||"").toString().replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#039;"}[char]));
   }
@@ -1400,6 +1442,12 @@
   const appCompanySlug="{{ empresa.slug|escapejs }}";
   const patientFavoriteKey=`${appCompanySlug}_patient_favorites`;
   let patientFilter="todos",patientView="grid",visiblePatients=16,activeProfilePatient=null;
+  const patientDirectoryState={enabled:false,ids:[],total:0,hasMore:false,pending:false,ready:false,failed:false};
+  const signalPatientDirectory=(more=false)=>{
+    if(!patientDirectoryEnabled||!patientDirectoryState.enabled)return false;
+    window.dispatchEvent(new CustomEvent(more?"clinical-pwa-patients-more":"clinical-pwa-patients-change"));
+    return true;
+  };
   let patientFavorites=new Set();
   try{
     const savedFavorites=JSON.parse((appRecovery?appRecovery.readPreference(patientFavoriteKey,"[]"):localStorage.getItem(patientFavoriteKey))||"[]");
@@ -1493,6 +1541,7 @@
   const persistPatientFavorites=()=>{
     const value=JSON.stringify(Array.from(patientFavorites));
     if(appRecovery)appRecovery.writePreference(patientFavoriteKey,value);else localStorage.setItem(patientFavoriteKey,value);
+    if(patientFilter==="favoritos")signalPatientDirectory();
   };
   const patientAppointmentMarkup=patient=>{
     if(!patient.proxima_cita)return '<div class="premium-patient-badge">Sin cita próxima</div>';
@@ -1597,12 +1646,16 @@
   const renderAppPatients=()=>{
     if(!appPatientList)return;
     if(pwaLazyPanels&&!pwaLoadedPanels.has("patients"))return;
-    const allMatches=filteredAppPatients();
+    const paged=patientDirectoryState.enabled;
+    const byId=paged?new Map(appPatients.map(patient=>[String(patient.id),patient])):null;
+    const allMatches=paged?patientDirectoryState.ids.map(id=>byId.get(id)).filter(Boolean):filteredAppPatients();
     const matches=premiumPatientExperience?allMatches.slice(0,visiblePatients):allMatches.slice(0,24);
     appPatientList.innerHTML="";
     appPatientList.classList.toggle("is-list",premiumPatientExperience&&patientView==="list");
-    if(patientResultsSummary)patientResultsSummary.textContent=`${allMatches.length} paciente${allMatches.length===1?"":"s"}`;
-    if(patientsLoadMore)patientsLoadMore.classList.toggle("show",premiumPatientExperience&&allMatches.length>matches.length);
+    const total=paged?patientDirectoryState.total:allMatches.length;
+    if(patientResultsSummary)patientResultsSummary.textContent=paged&&!patientDirectoryState.ready?(patientDirectoryState.failed?"No se pudieron consultar los pacientes.":"Buscando pacientes…"):`${total} paciente${total===1?"":"s"}`;
+    if(patientsLoadMore){patientsLoadMore.classList.toggle("show",premiumPatientExperience&&(allMatches.length>matches.length||(paged&&patientDirectoryState.hasMore)));patientsLoadMore.disabled=paged&&patientDirectoryState.pending}
+    if(paged&&!matches.length&&(patientDirectoryState.pending||patientDirectoryState.failed))return;
     if(!matches.length){
       appPatientList.innerHTML='<div class="app-empty">No encontramos pacientes en esta selección. Prueba otro nombre o filtro.</div>';
       return;
@@ -1619,16 +1672,16 @@
     });
     if(mobileMediaOnDemand&&window.clinicalMobileMedia&&typeof window.clinicalMobileMedia.activateScope==="function")window.clinicalMobileMedia.activateScope(appPatientList.closest(".mobile-app-screen"));
   };
-  appPatientSearch?.addEventListener("input",()=>{visiblePatients=16;renderAppPatients()});
+  appPatientSearch?.addEventListener("input",()=>{visiblePatients=16;if(!signalPatientDirectory())renderAppPatients()});
   patientFilters.forEach(button=>button.addEventListener("click",()=>{
     patientFilter=button.dataset.patientFilter||"todos";visiblePatients=16;
-    patientFilters.forEach(item=>item.classList.toggle("active",item===button));renderAppPatients();
+    patientFilters.forEach(item=>item.classList.toggle("active",item===button));if(!signalPatientDirectory())renderAppPatients();
   }));
   patientViewButtons.forEach(button=>button.addEventListener("click",()=>{
     patientView=button.dataset.patientView||"grid";
     patientViewButtons.forEach(item=>item.classList.toggle("active",item===button));renderAppPatients();
   }));
-  patientsLoadMore?.addEventListener("click",()=>{visiblePatients+=16;renderAppPatients()});
+  patientsLoadMore?.addEventListener("click",()=>{visiblePatients+=16;renderAppPatients();if(patientDirectoryState.enabled&&visiblePatients>patientDirectoryState.ids.length&&patientDirectoryState.hasMore)signalPatientDirectory(true)});
   appPatientList?.addEventListener("click",event=>{
     const favoriteButton=event.target.closest("[data-patient-favorite]");
     if(favoriteButton){
@@ -2032,7 +2085,7 @@
     if(!response.ok||!data.ok){Object.entries(data.errors||{}).forEach(([name,errors])=>{const target=patientForm.querySelector(`[data-error="${name}"]`);if(target)target.textContent=errors.join(" ")});return}
     const select=document.querySelector('[name="paciente"]'),option=new Option(data.paciente.label,data.paciente.id,true,true);select.add(option);choosePatient(data.paciente);patientDialog.close();
   });
-  if(pwaLazyPanels){
+  if(pwaLazyPanels||patientDirectoryEnabled){
     const mergePanelRows=(target,incoming)=>{
       const ids=new Set(incoming.map(item=>String(item.id)));
       const local=target.filter(item=>!ids.has(String(item.id)));
@@ -2040,7 +2093,23 @@
       for(const item of local)target.push(item);
       for(const item of incoming)target.push(item);
     };
-    window.clinicalPwaPanels=Object.freeze({hydrate:(panel,data)=>{
+    window.clinicalPwaPanels=Object.freeze({deferred:pwaLazyPanels,directory:Object.freeze({
+      snapshot:()=>({q:appPatientSearch?.value||"",filter:patientFilter,favorites:patientFilter==="favoritos"?Array.from(patientFavorites).filter(id=>/^[1-9][0-9]*$/.test(id)).sort((a,b)=>Number(a)-Number(b)):[]}),
+      begin:reset=>{
+        patientDirectoryState.enabled=true;patientDirectoryState.pending=true;patientDirectoryState.failed=false;
+        if(reset){patientDirectoryState.ids=[];patientDirectoryState.total=0;patientDirectoryState.hasMore=false;patientDirectoryState.ready=false;visiblePatients=16}
+        pwaLoadedPanels.add("patients");renderAppPatients();
+      },
+      hydrate:(data,append)=>{
+        mergePanelRows(appPatients,data.patients);
+        const ids=data.patients.map(patient=>String(patient.id));
+        patientDirectoryState.ids=Array.from(new Set(append?[...patientDirectoryState.ids,...ids]:ids));
+        patientDirectoryState.total=data.total;patientDirectoryState.hasMore=data.has_more;patientDirectoryState.pending=false;patientDirectoryState.ready=true;patientDirectoryState.failed=false;
+        recentPatientIds.clear();data.recent_ids.forEach(id=>recentPatientIds.add(String(id)));
+        renderAppPatients();
+      },
+      failed:()=>{patientDirectoryState.pending=false;patientDirectoryState.failed=true;renderAppPatients()}
+    }),hydrate:(panel,data)=>{
       if(panel==="patients"){
         mergePanelRows(appPatients,data.patients);
         recentPatientIds.clear();

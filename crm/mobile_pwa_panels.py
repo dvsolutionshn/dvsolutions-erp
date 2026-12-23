@@ -10,6 +10,7 @@ import unicodedata
 from urllib.parse import quote, unquote_to_bytes
 
 from django.core.exceptions import PermissionDenied
+from django.db.models import Count
 from django.http import Http404, JsonResponse
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -20,6 +21,7 @@ from core.access import interfaz_clinica_activa
 from core.clinical_permissions import datos_paciente_limitados, pacientes_solo_tarjetas
 from clinica.models import Paciente
 from facturacion.models import Factura, Producto, TipoImpuesto
+from .models import CitaCliente
 
 
 COMPANIES = frozenset({"hospital_mia", "medical_spa", "luque_aestetic", "serviciosmedicos"})
@@ -98,6 +100,12 @@ def panel_response(request, company, source_company):
         response["Allow"] = "GET"
         return response
     try:
+        if request.GET.get("pwa_panel") == "patients" and "directory" in request.GET:
+            options = _patient_directory_parameters(request)
+            data = patient_directory_payload(request, company, source_company, **options)
+            response = _json({"ok": True, "company": company.slug, "panel": "patients", "data": data})
+            patch_vary_headers(response, ("X-Clinica-Patient-Favorites",))
+            return response
         panel, q, page, page_size = _parameters(request)
         if panel == "contacts":
             data = {"contacts": contacts_payload(request, company, source_company)}
@@ -151,6 +159,173 @@ def patients_payload(request, company, source_company):
         # directory instead of embedding full contact/clinical cards.
         return []
     return original._mobile_pwa_patients_payload(request, company, source_company, context, timezone.now())
+
+
+PATIENT_FILTERS = frozenset({"todos", "recientes", "cita", "alertas", "restringidos", "favoritos", "frecuentes"})
+_NO_ALLERGY_ALERT = frozenset({"no", "no aplica", "ninguna", "ninguno", "n/a", "na", "sin alergias", "no refiere"})
+
+
+def patient_alert(es_alergico, alergias):
+    """The original app-card alert rule, shared by filtering and projection."""
+    text = (alergias or "").strip()
+    return bool(es_alergico and (not text or text.casefold() not in _NO_ALLERGY_ALERT))
+
+
+def _patient_directory_parameters(request):
+    """Opt-in only; the original closed five-panel protocol stays unchanged."""
+    allowed = {"pwa_panel", "directory", "page", "page_size", "patient_filter"}
+    if request.method != "GET" or set(request.GET) - allowed or any(len(request.GET.getlist(key)) != 1 for key in request.GET):
+        raise ValueError("Invalid directory request")
+    if request.GET.get("directory") != "1":
+        raise ValueError("Invalid directory mode")
+    selected_filter = request.GET.get("patient_filter", "todos")
+    if selected_filter not in PATIENT_FILTERS:
+        raise ValueError("Invalid patient filter")
+    encoded = request.META.get("HTTP_X_CLINICA_PANEL_QUERY", "")
+    if not isinstance(encoded, str) or not encoded.isascii() or len(encoded) > 3072 or re.search(r"%(?![A-Fa-f0-9]{2})", encoded):
+        raise ValueError("Invalid search header")
+    try:
+        decoded = unquote_to_bytes(encoded).decode("utf-8", errors="strict")
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError("Invalid search header") from None
+    if (quote(decoded, safe="~!*'()-._") != encoded or len(decoded) > 200
+            or any(ord(character) < 32 or ord(character) == 127 for character in decoded)):
+        raise ValueError("Invalid search header")
+    paging = {}
+    for name, default, maximum in (("page", 1, 1000000), ("page_size", 40, MAX_PAGE_SIZE)):
+        raw = request.GET.get(name, str(default))
+        if not raw.isascii() or not raw.isdecimal() or len(raw) > 7 or str(int(raw)) != raw or not 1 <= int(raw) <= maximum:
+            raise ValueError("Invalid directory page")
+        paging[name] = int(raw)
+    favorites = request.META.get("HTTP_X_CLINICA_PATIENT_FAVORITES", "")
+    if not isinstance(favorites, str) or not favorites.isascii() or len(favorites) > 6000 or (selected_filter != "favoritos" and favorites):
+        raise ValueError("Invalid favorites header")
+    values = favorites.split(",") if favorites else []
+    if len(values) > 1024 or any(not re.fullmatch(r"[1-9][0-9]{0,18}", value) or int(value) > 9223372036854775807 for value in values):
+        raise ValueError("Invalid favorites header")
+    favorite_ids = [int(value) for value in values]
+    if favorite_ids != sorted(set(favorite_ids)):
+        raise ValueError("Noncanonical favorites header")
+    return {"q": decoded.strip(), "selected_filter": selected_filter,
+            "favorite_ids": favorite_ids, **paging}
+
+
+def patient_agenda_metadata(company, source_company, identities, now, *, include_appointments=True):
+    """Original mirror precedence and calendar counts over technical scalars.
+
+    The canonical mapping still prefers shared client profile, then stripped
+    casefolded identity, then an unambiguous stripped casefolded name. Source
+    patients are indexed as scalar rows, not whole clinical records. Rich source
+    records and the first upcoming appointment are loaded only for the DTO page.
+    """
+    if not identities:
+        return {"agenda_ids": {}, "frequency": {}, "upcoming": {}}
+    if company.pk == source_company.pk:
+        agenda_ids = {row["id"]: row["id"] for row in identities}
+    else:
+        profiles, documents, names = {}, {}, {}
+        for row in Paciente.objects.filter(empresa=source_company, activo=True).values(
+                "id", "cliente__perfil_compartido_id", "identidad", "nombre").iterator(chunk_size=500):
+            profile = row["cliente__perfil_compartido_id"]
+            if profile:
+                profiles[str(profile)] = row["id"]
+            if row["identidad"]:
+                documents[row["identidad"].strip().casefold()] = row["id"]
+            if row["nombre"]:
+                name = row["nombre"].strip().casefold()
+                names[name] = None if name in names else row["id"]
+        agenda_ids = {}
+        for row in identities:
+            profile = row.get("cliente__perfil_compartido_id")
+            document = (row.get("identidad") or "").strip().casefold()
+            if profile and str(profile) in profiles:
+                agenda_ids[row["id"]] = profiles[str(profile)]
+            elif document and document in documents:
+                agenda_ids[row["id"]] = documents[document]
+            else:
+                agenda_ids[row["id"]] = names.get((row.get("nombre") or "").strip().casefold())
+    local_by_agenda = {agenda_id: local_id for local_id, agenda_id in agenda_ids.items() if agenda_id}
+    frequency, upcoming = {}, {}
+    if include_appointments and local_by_agenda:
+        for row in CitaCliente.objects.filter(empresa=source_company, paciente_id__in=local_by_agenda).values("paciente_id").annotate(total=Count("id")):
+            frequency[local_by_agenda[row["paciente_id"]]] = row["total"]
+        for appointment_id, agenda_id in CitaCliente.objects.filter(
+                empresa=source_company, paciente_id__in=local_by_agenda, fecha_hora__gte=now,
+                estado__in=["pendiente", "confirmada"]).order_by("fecha_hora").values_list("pk", "paciente_id").iterator(chunk_size=500):
+            upcoming.setdefault(local_by_agenda[agenda_id], appointment_id)
+    return {"agenda_ids": agenda_ids, "frequency": frequency, "upcoming": upcoming}
+
+
+def patient_directory_payload(request, company, source_company, *, q="", page=1, page_size=40,
+                              selected_filter="todos", favorite_ids=()):
+    from . import views as original
+
+    limited = datos_paciente_limitados(request.user, company)
+    cards_only = pacientes_solo_tarjetas(request.user, company)
+    empty = {"patients": [], "total": 0, "total_all": 0, "page": page, "page_size": page_size,
+             "has_more": False, "next_page": None, "recent_ids": []}
+    if limited or cards_only:
+        return empty  # Same protected-directory branch as the original panel.
+    now = timezone.now()
+    context = {"hospital_mia_app_premium": True, "pacientes_app_premium": True,
+               "datos_paciente_limitados": limited, "solo_tarjetas_pacientes": cards_only}
+    base = Paciente.objects.filter(empresa=company, activo=True).order_by("-fecha_actualizacion", "nombre", "pk")
+    # Apply the original mirror's last-wins ownership over one complete scalar
+    # index, independent of query/filter/page. Otherwise duplicate local profiles
+    # could show an upcoming badge on one page but disappear from the cita chip.
+    identities = list(base.values("id", "nombre", "identidad", "cliente__perfil_compartido_id"))
+    snapshot_ids = [row["id"] for row in identities]
+    total_all = len(snapshot_ids)
+    recent_ids = snapshot_ids[:20]
+    metadata = patient_agenda_metadata(company, source_company, identities, now)
+    # A concurrent create/reactivation belongs to the next request, not a larger
+    # filtered total than this authorized identity snapshot's total_all.
+    candidates = base.filter(pk__in=snapshot_ids)
+    if selected_filter == "recientes":
+        candidates = candidates.filter(pk__in=recent_ids)
+    elif selected_filter == "restringidos":
+        candidates = candidates.filter(no_agendar=True)
+    elif selected_filter == "favoritos":
+        candidates = candidates.filter(pk__in=favorite_ids)
+    elif selected_filter == "alertas":
+        candidates = candidates.filter(es_alergico=True)
+    # App search deliberately differs from the clinic's all-name-words helper:
+    # retain the trained NFD concatenated-substring match across its exact five
+    # displayed fields. Only scalar search columns are scanned, never all DTOs.
+    term = _normalize_customer(q)
+    if term or selected_filter == "alertas":
+        selected_ids = []
+        search_fields = ["id", "nombre", "identidad", "expediente_codigo", "telefono", "whatsapp", "correo"]
+        if selected_filter == "alertas":
+            search_fields += ["es_alergico", "alergias"]
+        for row in candidates.values(*search_fields).iterator(chunk_size=500):
+            haystack = " ".join((row["nombre"] or "", row["identidad"] or "", row["expediente_codigo"] or "",
+                                 row["whatsapp"] or row["telefono"] or "", row["correo"] or ""))
+            if term and term not in _normalize_customer(haystack):
+                continue
+            if selected_filter == "alertas" and not patient_alert(row["es_alergico"], row["alergias"]):
+                continue
+            selected_ids.append(row["id"])
+    else:
+        selected_ids = list(candidates.values_list("pk", flat=True))
+    if selected_filter in {"cita", "frecuentes"} and selected_ids:
+        if selected_filter == "cita":
+            selected_ids = [patient_id for patient_id in selected_ids if patient_id in metadata["upcoming"]]
+        else:
+            selected_ids = [patient_id for patient_id in selected_ids if metadata["frequency"].get(patient_id, 0) >= 2]
+            selected_ids.sort(key=lambda patient_id: metadata["frequency"][patient_id], reverse=True)
+    total = len(selected_ids)
+    start = (page - 1) * page_size
+    page_ids = selected_ids[start:start + page_size]
+    patients_by_id = {patient.pk: patient for patient in base.filter(pk__in=page_ids).select_related("cliente", "empresa")}
+    # Deletion/deactivation between scalar selection and rich projection must
+    # not turn this read into a KeyError/503. Never repair or resurrect a row.
+    patients = [patients_by_id[patient_id] for patient_id in page_ids if patient_id in patients_by_id]
+    payload = original._mobile_pwa_patients_payload(request, company, source_company, context, now,
+        pacientes_seleccionados=patients, metadatos_agenda=metadata)
+    more = start + page_size < total
+    return {"patients": payload, "total": total, "total_all": total_all, "page": page, "page_size": page_size,
+            "has_more": more, "next_page": page + 1 if more else None, "recent_ids": recent_ids}
 
 
 def quick_products_payload(company, default_tax=_UNSET):
