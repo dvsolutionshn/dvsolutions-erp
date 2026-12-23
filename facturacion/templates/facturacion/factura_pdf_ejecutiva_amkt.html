@@ -413,33 +413,59 @@ body {
     <table class="financial-layout">
         <tr>
             <td class="financial-left">
+                {% if factura.orden_compra_exenta or factura.registro_exonerado or factura.registro_sag %}
                 <div class="fiscal-panel">
-                    <div class="label">Resumen fiscal del documento</div>
+                    <div class="label">Referencias de exoneración</div>
                     <table class="fiscal-table">
-                        <tr><td>Orden compra exenta</td><td class="right">{{ factura.orden_compra_exenta|default:"-" }}</td></tr>
-                        <tr><td>Registro exonerado</td><td class="right">{{ factura.registro_exonerado|default:"-" }}</td></tr>
-                        <tr><td>Registro SAG</td><td class="right">{{ factura.registro_sag|default:"-" }}</td></tr>
-                        <tr><td>Base 15%</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_15|floatformat:2|intcomma }}</td></tr>
-                        <tr><td>Base 18%</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_18|floatformat:2|intcomma }}</td></tr>
-                        <tr><td>Exento</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_exento|floatformat:2|intcomma }}</td></tr>
-                        <tr><td>Exonerado</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.base_exonerado|floatformat:2|intcomma }}</td></tr>
+                        {% if factura.orden_compra_exenta %}
+                        <tr><td>Orden de compra exenta</td><td class="right">{{ factura.orden_compra_exenta }}</td></tr>
+                        {% endif %}
+                        {% if factura.registro_exonerado %}
+                        <tr><td>Registro de exonerados</td><td class="right">{{ factura.registro_exonerado }}</td></tr>
+                        {% endif %}
+                        {% if factura.registro_sag %}
+                        <tr><td>Registro SAG</td><td class="right">{{ factura.registro_sag }}</td></tr>
+                        {% endif %}
                     </table>
                 </div>
+                {% endif %}
             </td>
             <td class="financial-right">
                 <div class="total-panel">
+                    {% with r=resumen_detallado %}
                     <table class="totals-table">
-                        <tr><td>Sub Total</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.subtotal_bruto|floatformat:2|intcomma }}</td></tr>
-                        {% if configuracion_facturacion.mostrar_descuentos %}<tr><td>Descuento</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.descuento_total|floatformat:2|intcomma }}</td></tr>{% endif %}
-                        <tr><td>Sub total antes de impuesto</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.subtotal_antes_impuesto|floatformat:2|intcomma }}</td></tr>
-                        <tr><td>ISV 15%</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.isv_15|floatformat:2|intcomma }}</td></tr>
-                        <tr><td>ISV 18%</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ resumen_detallado.isv_18|floatformat:2|intcomma }}</td></tr>
+                        {% if r.descuento_total %}
+                        <tr><td>Importe antes de descuento</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ r.subtotal_bruto|floatformat:2|intcomma }}</td></tr>
+                        <tr><td>Descuento</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ r.descuento_total|floatformat:2|intcomma }}</td></tr>
+                        {% endif %}
+                        {% if r.base_15 or r.isv_15 or 15 in categorias_isv %}
+                        <tr><td>Base gravada 15%</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ r.base_15|floatformat:2|intcomma }}</td></tr>
+                        {% endif %}
+                        {% if r.base_18 or r.isv_18 or 18 in categorias_isv %}
+                        <tr><td>Base gravada 18%</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ r.base_18|floatformat:2|intcomma }}</td></tr>
+                        {% endif %}
+                        {% if r.base_exento or "exento" in categorias_isv %}
+                        <tr><td>Importe exento</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ r.base_exento|floatformat:2|intcomma }}</td></tr>
+                        {% endif %}
+                        {% if r.base_exonerado or "exonerado" in categorias_isv %}
+                        <tr><td>Importe exonerado</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ r.base_exonerado|floatformat:2|intcomma }}</td></tr>
+                        {% endif %}
+                        {% if r.subtotal_antes_impuesto != r.base_15 and r.subtotal_antes_impuesto != r.base_18 and r.subtotal_antes_impuesto != r.base_exento and r.subtotal_antes_impuesto != r.base_exonerado %}
+                        <tr><td>Subtotal antes de ISV</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ r.subtotal_antes_impuesto|floatformat:2|intcomma }}</td></tr>
+                        {% endif %}
+                        {% if r.base_15 or r.isv_15 or 15 in categorias_isv %}
+                        <tr><td>ISV 15%</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ r.isv_15|floatformat:2|intcomma }}</td></tr>
+                        {% endif %}
+                        {% if r.base_18 or r.isv_18 or 18 in categorias_isv %}
+                        <tr><td>ISV 18%</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ r.isv_18|floatformat:2|intcomma }}</td></tr>
+                        {% endif %}
                         <tr class="total-row"><td>Total a pagar</td><td class="right">{% if factura.moneda == "USD" %}$ {% else %}L. {% endif %}{{ factura.total|floatformat:2|intcomma }}</td></tr>
                         {% if factura.moneda == "USD" %}
                         <tr><td>Tasa de cambio</td><td class="right">L. {{ factura.tipo_cambio|floatformat:4|intcomma }}</td></tr>
                         <tr><td>Total en lempiras</td><td class="right">L. {{ factura.total_lempiras|floatformat:2|intcomma }}</td></tr>
                         {% endif %}
                     </table>
+                    {% endwith %}
                     <div class="letters">{{ factura.total_en_letras }}</div>
                 </div>
             </td>

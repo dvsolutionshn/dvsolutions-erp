@@ -336,6 +336,69 @@ class FacturacionTests(TestCase):
         self.assertIn("AMKT Digital", texto)
         self.assertIn("Cliente Demo", texto)
         self.assertIn("AUTORIZACION FISCAL", texto)
+        self.assertEqual(texto.count("Base gravada 15%"), 1)
+        self.assertIn("ISV 15%", texto)
+        self.assertNotIn("Subtotal antes de ISV", texto)
+        self.assertNotIn("Base gravada 18%", texto)
+        self.assertNotIn("Importe exento", texto)
+        self.assertNotIn("Referencias de exoneración", texto)
+
+    def test_factura_ejecutiva_conserva_impuestos_y_descuento_en_documento_mixto(self):
+        self.empresa.slug = "marcela_hilsaca"
+        self.empresa.save(update_fields=["slug"])
+        ConfiguracionFacturacionEmpresa.objects.update_or_create(
+            empresa=self.empresa,
+            defaults={"plantilla_factura_pdf": "ejecutiva_amkt", "mostrar_descuentos": False},
+        )
+        factura = Factura.objects.create(
+            empresa=self.empresa,
+            cliente=self.cliente,
+            fecha_emision=date.today(),
+            estado="borrador",
+            moneda="USD",
+            tipo_cambio=Decimal("27.0000"),
+            registro_exonerado="REG-TEST",
+        )
+        for nombre, tasa, precio, descuento in (
+            ("ISV 15", "15", "100", "10"),
+            ("ISV 18", "18", "50", "0"),
+            ("Exento", "0", "20", "0"),
+            ("Exonerado", "0", "30", "0"),
+        ):
+            impuesto, _ = TipoImpuesto.objects.get_or_create(nombre=nombre, porcentaje=Decimal(tasa))
+            LineaFactura.objects.create(
+                factura=factura,
+                descripcion_manual=nombre,
+                cantidad=1,
+                precio_unitario=Decimal(precio),
+                descuento_porcentaje=Decimal(descuento),
+                impuesto=impuesto,
+            )
+        factura.calcular_totales()
+        factura.save(update_fields=["subtotal", "impuesto", "total", "total_lempiras"])
+
+        response = self.client.get(reverse("descargar_factura_pdf", args=[self.empresa.slug, factura.id]))
+
+        self.assertEqual(response.status_code, 200)
+        pdf = PdfReader(BytesIO(response.content))
+        self.assertEqual(len(pdf.pages), 1)
+        texto = " ".join(pdf.pages[0].extract_text().split())
+        for fila in (
+            "Importe antes de descuento $ 200.00",
+            "Descuento $ 10.00",
+            "Base gravada 15% $ 90.00",
+            "Base gravada 18% $ 50.00",
+            "Importe exento $ 20.00",
+            "Importe exonerado $ 30.00",
+            "Subtotal antes de ISV $ 190.00",
+            "ISV 15% $ 13.50",
+            "ISV 18% $ 9.00",
+            "Total a pagar $ 212.50",
+            "Tasa de cambio L. 27.0000",
+            "Total en lempiras L. 5,737.50",
+            "Registro de exonerados REG-TEST",
+        ):
+            self.assertEqual(texto.count(fila), 1, fila)
 
     def test_plantilla_termica_solo_aparece_en_empresas_autorizadas(self):
         configuracion = ConfiguracionFacturacionEmpresa(empresa=self.empresa)
