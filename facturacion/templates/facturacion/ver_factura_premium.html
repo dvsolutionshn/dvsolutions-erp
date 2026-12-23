@@ -482,6 +482,7 @@
 {% include "facturacion/descarga_pdf_estilos.html" %}
 </style>
 <link rel="stylesheet" href="{% static 'facturacion/factura_detalle.css' %}?v=20261211">
+<link rel="stylesheet" href="{% static 'facturacion/factura_visor.css' %}?v=20261223">
 {% endblock %}
 
 {% block content %}
@@ -717,16 +718,20 @@
 </div>
 
 <div class="erp-preview-modal is-nonblocking" id="pdfPreviewModal" aria-hidden="true">
-    <div class="erp-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="pdfPreviewTitle">
+    <div class="erp-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="pdfPreviewTitle" aria-describedby="pdfPreviewDescription">
         <div class="erp-preview-toolbar">
-            <div>
-                <h4 id="pdfPreviewTitle">Vista previa del PDF</h4>
-                <p>Revisa el documento antes de descargarlo o compartirlo.</p>
+            <div class="iv-preview-heading">
+                <span class="iv-preview-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="receipt" only %}</span>
+                <div class="iv-preview-heading-copy">
+                    <span class="iv-preview-eyebrow">Vista previa <span class="iv-preview-format">PDF</span></span>
+                    <h4 id="pdfPreviewTitle">Vista previa del PDF</h4>
+                    <p id="pdfPreviewDescription">Revisa el documento antes de descargarlo o compartirlo.</p>
+                </div>
             </div>
             <div class="erp-preview-toolbar-actions">
-                <a class="erp-btn-secondary erp-preview-open" href="#" target="_blank" rel="noopener">Abrir</a>
-                <a class="erp-btn erp-preview-download" href="#" target="_blank" rel="noopener">Descargar PDF</a>
-                <button class="erp-btn erp-btn-secondary" type="button" id="closePdfPreview">Cerrar</button>
+                <a class="erp-btn-secondary erp-preview-open iv-preview-button" href="#" target="_blank" rel="noopener" title="Abrir PDF en una pestaña nueva">{% include "contabilidad/partials/dashboard_icon.html" with icon="arrow-up" only %}<span>Abrir</span></a>
+                <a class="erp-btn erp-preview-download iv-preview-button iv-preview-button--primary" href="#" target="_blank" rel="noopener"><svg class="ac-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/></svg><span>Descargar PDF</span></a>
+                <button class="erp-btn erp-btn-secondary iv-preview-button iv-preview-close" type="button" id="closePdfPreview" aria-label="Cerrar vista previa del PDF" title="Cerrar vista previa">{% include "contabilidad/partials/dashboard_icon.html" with icon="close" only %}<span>Cerrar</span></button>
             </div>
         </div>
         <div class="erp-preview-frame-shell">
