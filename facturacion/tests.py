@@ -336,12 +336,25 @@ class FacturacionTests(TestCase):
         self.assertIn("AMKT Digital", texto)
         self.assertIn("Cliente Demo", texto)
         self.assertIn("AUTORIZACION FISCAL", texto)
-        self.assertEqual(texto.count("Base gravada 15%"), 1)
-        self.assertIn("ISV 15%", texto)
-        self.assertNotIn("Subtotal antes de ISV", texto)
-        self.assertNotIn("Base gravada 18%", texto)
-        self.assertNotIn("Importe exento", texto)
-        self.assertNotIn("Referencias de exoneración", texto)
+        texto = " ".join(texto.split())
+        for fila in (
+            "RESUMEN FISCAL",
+            "DATOS FISCALES",
+            "Orden compra exenta: -",
+            "Registro exonerado: -",
+            "Registro SAG: -",
+            "Sub Total L. 100.00",
+            "Descuento L. 0.00",
+            "Sub total antes de impuesto L. 100.00",
+            "Base 15% L. 100.00",
+            "Base 18% L. 0.00",
+            "Exento L. 0.00",
+            "Exonerado L. 0.00",
+            "ISV 15% L. 15.00",
+            "ISV 18% L. 0.00",
+            "Total L. 115.00",
+        ):
+            self.assertIn(fila, texto)
 
     def test_factura_ejecutiva_conserva_impuestos_y_descuento_en_documento_mixto(self):
         self.empresa.slug = "marcela_hilsaca"
@@ -384,19 +397,19 @@ class FacturacionTests(TestCase):
         self.assertEqual(len(pdf.pages), 1)
         texto = " ".join(pdf.pages[0].extract_text().split())
         for fila in (
-            "Importe antes de descuento $ 200.00",
+            "Sub Total $ 200.00",
             "Descuento $ 10.00",
-            "Base gravada 15% $ 90.00",
-            "Base gravada 18% $ 50.00",
-            "Importe exento $ 20.00",
-            "Importe exonerado $ 30.00",
-            "Subtotal antes de ISV $ 190.00",
+            "Base 15% $ 90.00",
+            "Base 18% $ 50.00",
+            "Exento $ 20.00",
+            "Exonerado $ 30.00",
+            "Sub total antes de impuesto $ 190.00",
             "ISV 15% $ 13.50",
             "ISV 18% $ 9.00",
-            "Total a pagar $ 212.50",
-            "Tasa de cambio L. 27.0000",
-            "Total en lempiras L. 5,737.50",
-            "Registro de exonerados REG-TEST",
+            "Total $ 212.50",
+            "Tasa de Cambio L. 27.0000",
+            "Total en Lempiras L. 5,737.50",
+            "Registro exonerado: REG-TEST",
         ):
             self.assertEqual(texto.count(fila), 1, fila)
 

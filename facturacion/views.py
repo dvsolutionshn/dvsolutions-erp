@@ -1676,13 +1676,6 @@ def _contexto_documento_factura(empresa, factura):
     resumen = factura.resumen_fiscal()
     resumen_detallado = _resumen_detallado(factura.subtotal, resumen)
     lineas = list(factura.lineas.select_related("producto", "impuesto").all())
-    categorias_isv = {
-        linea.impuesto.porcentaje or (
-            "exonerado" if "exoner" in linea.impuesto.nombre.lower() else "exento"
-        )
-        for linea in lineas
-        if factura.estado != "anulada"
-    }
     bloques_comentario = sum(
         max(1, len((linea.comentario or "").strip()) // 42 + 1)
         for linea in lineas
@@ -1695,7 +1688,6 @@ def _contexto_documento_factura(empresa, factura):
         "resumen": resumen,
         "resumen_detallado": resumen_detallado,
         "lineas_factura": lineas,
-        "categorias_isv": categorias_isv,
         "alto_ticket_mm": alto_ticket_mm,
         "logo_url": _obtener_logo_url(empresa),
         "configuracion_facturacion": configuracion,
