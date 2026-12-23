@@ -1,567 +1,44 @@
 {% extends "core/erp_base.html" %}
-{% load custom_filters %}
+{% load static custom_filters %}
 
 {% block title %}{% if modo_edicion %}Editar Factura{% else %}Crear Factura{% endif %} - {{ empresa.nombre }}{% endblock %}
-{% block header_kicker %}Operacion Comercial{% endblock %}
-{% block header_title %}{% if modo_edicion %}Editar Factura{% else %}Crear Factura{% endif %}{% endblock %}
-{% block header_description %}Genera o ajusta facturas con una experiencia ejecutiva, ordenada y consistente con la nueva linea visual del ERP.{% endblock %}
+{% block body_class %}{{ block.super }} invoice-form-page{% endblock %}
+{% block header_kicker %}Gestión comercial{% endblock %}
+{% block header_title %}Facturación{% endblock %}
+{% block header_description %}Prepara tus documentos con cada cliente, producto e importe en su lugar.{% endblock %}
 {% block topbar_actions %}
-<a class="erp-action-link" href="{% url 'facturas_dashboard' empresa.slug %}">Volver a Facturas</a>
+<a class="erp-action-link if-back-link" href="{% url 'facturas_dashboard' empresa.slug %}">Volver a facturas</a>
 {% endblock %}
 
 {% block extra_head %}
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-<style>
-.erp-form-split{
-    display:grid;
-    grid-template-columns:minmax(0,1.7fr) minmax(360px,.95fr);
-    gap:20px;
-    align-items:start;
-}
-.erp-form-main{
-    display:flex;
-    flex-direction:column;
-    gap:20px;
-    min-width:0;
-}
-.erp-form-side{
-    display:flex;
-    flex-direction:column;
-    gap:20px;
-    min-width:0;
-}
-.erp-cabecera-card,
-.erp-cabecera-card .erp-form-grid,
-.erp-cabecera-card .erp-field,
-.erp-cabecera-card .erp-search-select{
-    overflow:visible;
-}
-.erp-cabecera-card .erp-field{
-    position:relative;
-}
-.erp-cabecera-card .erp-field:focus-within{
-    z-index:40;
-}
-.erp-line-tools{
-    display:flex;
-    justify-content:flex-start;
-    align-items:flex-start;
-    gap:12px;
-    flex-wrap:wrap;
-    margin-bottom:16px;
-}
-.erp-quick-links{
-    display:flex;
-    gap:12px;
-    flex-wrap:wrap;
-}
-.erp-note-toggle{
-    width:42px;
-    height:42px;
-    border-radius:10px;
-    border:1px solid var(--line);
-    background:#fff;
-    color:var(--muted);
-    font-weight:700;
-    cursor:pointer;
-}
-.erp-comment-inline{
-    margin-top:8px;
-}
-.erp-comment-inline label{
-    display:block;
-    margin-bottom:6px;
-    font-size:11px;
-    letter-spacing:.12em;
-    text-transform:uppercase;
-    color:#6b7b8f;
-}
-.erp-comment-inline textarea{
-    min-height:58px;
-    resize:vertical;
-    font-size:.88rem;
-    line-height:1.45;
-}
-.erp-delete-cell{
-    display:flex;
-    justify-content:center;
-}
-.erp-note-toggle.is-open{
-    background:var(--primary-2);
-    color:#fff;
-    border-color:var(--primary-2);
-    box-shadow:none;
-}
-.erp-summary-stack{
-    display:flex;
-    flex-direction:column;
-    gap:14px;
-}
-.erp-summary-stack p{
-    margin:0;
-    color:var(--muted);
-}
-.erp-search-select{
-    display:flex;
-    flex-direction:column;
-    gap:10px;
-    position:relative;
-    min-width:0;
-}
-.erp-search-hint{
-    margin:0;
-    font-size:12px;
-    color:var(--muted);
-}
-.erp-suggestion-list{
-    position:absolute;
-    top:calc(100% + 6px);
-    left:0;
-    right:0;
-    z-index:60;
-    background:#fff;
-    border:1px solid var(--line);
-    border-radius:10px;
-    box-shadow:0 18px 34px rgba(15,39,66,.09);
-    padding:8px;
-    display:none;
-    max-height:240px;
-    overflow:auto;
-}
-.erp-line-row .erp-suggestion-list{
-    min-width:320px;
-    max-width:420px;
-}
-.erp-suggestion-item{
-    width:100%;
-    border:none;
-    background:transparent;
-    text-align:left;
-    padding:11px 12px;
-    border-radius:8px;
-    cursor:pointer;
-    color:var(--primary);
-}
-.erp-suggestion-item:hover{
-    background:#f7f9fc;
-}
-.erp-suggestion-item.is-create{
-    margin-top:6px;
-    border:1px dashed #c8d6e8;
-    background:#f8fbff;
-    color:#173b68;
-    font-weight:700;
-}
-.erp-suggestion-item.is-create:hover{
-    background:#eef5ff;
-}
-.erp-native-select-hidden{
-    display:none;
-}
-.erp-manual-number-grid{
-    display:grid;
-    grid-template-columns:minmax(0,1fr) 108px;
-    gap:12px;
-    align-items:end;
-}
-.erp-manual-prefix{
-    display:flex;
-    align-items:center;
-    min-height:48px;
-    padding:0 16px;
-    border-radius:10px;
-    background:#f8fafc;
-    border:1px solid #e3e8f0;
-    color:#94a3b8;
-    font-weight:700;
-    letter-spacing:.04em;
-    user-select:none;
-}
-.erp-manual-suffix input{
-    text-align:center;
-    font-weight:800;
-    letter-spacing:.08em;
-    font-size:1rem;
-}
-.erp-form-card > h3{
-    margin-bottom:6px;
-}
-.erp-form-card > p{
-    max-width:760px;
-}
-.erp-summary-totals{
-    grid-template-columns:repeat(2,minmax(0,1fr));
-}
-.erp-summary-totals .erp-mini-stat{
-    padding:14px 16px;
-}
-.erp-summary-totals .erp-mini-stat .label{
-    font-size:10px;
-    letter-spacing:.12em;
-}
-.erp-summary-totals .erp-mini-stat .value{
-    font-size:1.55rem;
-}
-.erp-preview-wrap{
-    position:sticky;
-    top:18px;
-}
-.erp-preview-card{
-    overflow:hidden;
-}
-.erp-preview-stage{
-    margin-top:18px;
-    border:1px solid #d9e3ef;
-    border-radius:16px;
-    background:linear-gradient(180deg,#eef3f9 0%,#f7f9fc 100%);
-    padding:14px;
-}
-.erp-preview-sheet{
-    background:#fff;
-    border-radius:12px;
-    box-shadow:0 18px 36px rgba(15,39,66,.10);
-    overflow:hidden;
-    border:1px solid #dbe5f1;
-}
-.erp-preview-head{
-    display:grid;
-    grid-template-columns:minmax(0,1fr) 210px;
-    gap:16px;
-    padding:18px 18px 16px;
-    background:linear-gradient(135deg,#203956 0%,#334e71 55%,#506a8d 100%);
-    color:#fff;
-}
-.erp-preview-brand{
-    display:flex;
-    gap:12px;
-    align-items:flex-start;
-    min-width:0;
-}
-.erp-preview-logo{
-    width:58px;
-    height:58px;
-    border-radius:12px;
-    background:rgba(255,255,255,.12);
-    border:1px solid rgba(255,255,255,.18);
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    overflow:hidden;
-    flex-shrink:0;
-}
-.erp-preview-logo img{
-    max-width:100%;
-    max-height:100%;
-    object-fit:contain;
-}
-.erp-preview-brand h4{
-    margin:0 0 6px;
-    font-size:1.1rem;
-    line-height:1.2;
-}
-.erp-preview-brand-meta{
-    font-size:.77rem;
-    opacity:.9;
-    line-height:1.55;
-}
-.erp-preview-docbox{
-    border:1px solid rgba(255,255,255,.18);
-    border-radius:14px;
-    padding:12px 14px;
-    background:rgba(255,255,255,.10);
-}
-.erp-preview-kicker{
-    font-size:.62rem;
-    letter-spacing:.16em;
-    text-transform:uppercase;
-    opacity:.78;
-    margin-bottom:6px;
-}
-.erp-preview-docno{
-    margin:0 0 8px;
-    font-size:1.05rem;
-    line-height:1.25;
-    font-weight:800;
-}
-.erp-preview-docmeta{
-    font-size:.72rem;
-    line-height:1.55;
-    opacity:.92;
-}
-.erp-preview-body{
-    padding:14px 16px 16px;
-}
-.erp-preview-grid{
-    display:grid;
-    grid-template-columns:repeat(2,minmax(0,1fr));
-    gap:12px;
-    margin-bottom:12px;
-}
-.erp-preview-panel{
-    border:1px solid #d8e2ef;
-    border-radius:12px;
-    padding:12px 13px;
-    min-width:0;
-}
-.erp-preview-panel-title{
-    font-size:.62rem;
-    letter-spacing:.16em;
-    text-transform:uppercase;
-    color:#73839a;
-    margin-bottom:8px;
-}
-.erp-preview-panel-body{
-    font-size:.79rem;
-    color:#1f334c;
-    line-height:1.55;
-}
-.erp-preview-table{
-    width:100%;
-    border-collapse:collapse;
-    font-size:.74rem;
-    margin-bottom:12px;
-}
-.erp-preview-table th{
-    background:#eef3f8;
-    color:#4b5e77;
-    text-transform:uppercase;
-    font-size:.58rem;
-    letter-spacing:.14em;
-    padding:7px 8px;
-    text-align:left;
-}
-.erp-preview-table td{
-    padding:7px 8px;
-    border-bottom:1px solid #e7edf5;
-    vertical-align:top;
-}
-.erp-preview-table td.is-num,
-.erp-preview-table th.is-num{
-    text-align:right;
-}
-.erp-preview-product{
-    display:block;
-    font-weight:700;
-    color:#0f2742;
-}
-.erp-preview-comment{
-    display:block;
-    margin-top:4px;
-    color:#5e728d;
-    font-size:.67rem;
-    line-height:1.45;
-    white-space:pre-wrap;
-}
-.erp-preview-bottom{
-    display:block;
-}
-.erp-preview-summary{
-    border:1px solid #d8e2ef;
-    border-radius:12px;
-    padding:12px 13px;
-}
-.erp-preview-summary table{
-    width:100%;
-    border-collapse:collapse;
-    font-size:.74rem;
-}
-.erp-preview-summary td{
-    padding:5px 0;
-    border-bottom:1px solid #edf2f8;
-}
-.erp-preview-summary td:last-child{
-    text-align:right;
-    font-weight:700;
-    color:#173b68;
-}
-.erp-preview-summary tr.is-total td{
-    padding-top:8px;
-    border-top:2px solid #2f4a6c;
-    border-bottom:none;
-    font-weight:800;
-    color:#0f2742;
-}
-.erp-preview-footer{
-    margin-top:12px;
-    padding-top:10px;
-    border-top:1px solid #e6edf6;
-    color:#71839b;
-    font-size:.64rem;
-    line-height:1.5;
-}
-.erp-preview-empty{
-    color:#9aa8ba;
-    font-style:italic;
-}
-.erp-line-layout{
-    gap:12px;
-    overflow:visible;
-}
-#lineas-container{
-    overflow:visible;
-}
-.erp-line-row .erp-search-select{
-    gap:8px;
-}
-.erp-line-row{
-    overflow:visible;
-}
-.erp-line-row:focus-within{
-    z-index:35;
-}
-.erp-line-row .erp-select-search{
-    min-height:44px;
-    background-image:linear-gradient(180deg,#ffffff 0%, #fbfcfe 100%);
-}
-.erp-line-row .erp-select-search:focus,
-.erp-line-row select:focus,
-.erp-line-row textarea:focus,
-.erp-line-row input:focus{
-    outline:none;
-    border-color:#8ca8c7;
-    box-shadow:0 0 0 3px rgba(22,56,95,.08);
-    background:#fff;
-}
-.erp-line-row .erp-comment-pop{
-    top:54px;
-    width:340px;
-    max-width:min(340px, 76vw);
-    padding:14px;
-    border-radius:14px;
-    box-shadow:0 18px 34px rgba(15,39,66,.10);
-}
-.erp-line-row .erp-comment-pop::before{
-    top:-7px;
-    left:16px;
-    width:12px;
-    height:12px;
-}
-.erp-line-row .erp-comment-pop textarea{
-    min-height:110px;
-    border-radius:10px;
-}
-.erp-line-row .erp-comment-pop .erp-comment-title{
-    margin-bottom:8px;
-    color:#6b7b8f;
-}
-.erp-lines-card{
-    overflow:visible;
-}
-.erp-lines-footer{
-    display:flex;
-    justify-content:space-between;
-    gap:16px;
-    align-items:center;
-    flex-wrap:wrap;
-    margin-top:18px;
-    padding-top:16px;
-    border-top:1px solid var(--line);
-}
-.erp-lines-footer .erp-btn{
-    min-width:180px;
-}
-.erp-inline-modal{
-    position:fixed;
-    inset:0;
-    z-index:250;
-    display:none;
-    align-items:center;
-    justify-content:center;
-    padding:24px;
-    background:rgba(10,20,35,.48);
-}
-.erp-inline-modal.is-open{
-    display:flex;
-}
-.erp-inline-modal-dialog{
-    width:min(860px, 100%);
-    max-height:calc(100vh - 48px);
-    border-radius:20px;
-    overflow:hidden;
-    background:#fff;
-    box-shadow:0 28px 64px rgba(15,39,66,.25);
-    display:flex;
-    flex-direction:column;
-}
-.erp-inline-modal-head{
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:16px;
-    padding:18px 22px;
-    border-bottom:1px solid var(--line);
-    background:#f8fbff;
-}
-.erp-inline-modal-head h3{
-    margin:0;
-    font-size:1.1rem;
-    color:#102338;
-}
-.erp-inline-modal-head p{
-    margin:4px 0 0;
-    color:var(--muted);
-    font-size:.92rem;
-}
-.erp-inline-modal-frame{
-    width:100%;
-    height:min(74vh, 720px);
-    border:0;
-    background:#f5f8fc;
-}
-@media (max-width: 1100px){
-    .erp-form-split{
-        grid-template-columns:1fr;
-    }
-    .erp-preview-wrap{
-        position:static;
-    }
-}
-@media (max-width: 760px){
-    .erp-summary-totals{
-        grid-template-columns:1fr;
-    }
-    .erp-manual-number-grid{
-        grid-template-columns:1fr;
-    }
-    .erp-lines-footer{
-        flex-direction:column;
-        align-items:stretch;
-    }
-    .erp-preview-head,
-    .erp-preview-grid{
-        grid-template-columns:1fr;
-    }
-    .erp-inline-modal{
-        padding:12px;
-    }
-    .erp-inline-modal-frame{
-        height:78vh;
-    }
-}
-</style>
+<link rel="stylesheet" href="{% static 'facturacion/factura_formulario.css' %}?v=20261223">
 {% endblock %}
 
 {% block content %}
+{% include "contabilidad/partials/dashboard_icons.html" %}
 {% include "facturacion/includes/gasto_adicional_origen.html" %}
-<form method="post" class="erp-form-shell">
+<form method="post" class="erp-form-shell invoice-form">
     {% csrf_token %}
 
-    <section class="erp-form-card">
-        <div class="erp-form-actions">
+    <header class="if-intro">
+        <div class="if-intro-main">
+            <span class="if-intro-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="receipt" only %}</span>
             <div>
-                <h3 style="margin:0 0 8px;">Cabecera de la factura</h3>
-                <p>Define cliente, fechas, moneda y condiciones generales del documento.</p>
-            </div>
-            <div class="erp-quick-links">
-                <a id="nuevo-cliente-link" class="erp-btn-secondary" href="{% url 'crear_cliente_facturacion' empresa.slug %}">Nuevo Cliente</a>
-                <a id="nuevo-producto-link" class="erp-btn-secondary" href="{% url 'crear_producto_facturacion' empresa.slug %}">Nuevo Producto</a>
+                <p class="if-eyebrow">Documentos comerciales</p>
+                <h1>{% if modo_edicion %}Editar factura{% else %}Crear factura{% endif %}</h1>
+                <p>{% if modo_edicion %}Revisa el documento y registra el motivo de tus cambios.{% else %}Completa los datos, agrega tus productos y revisa el total.{% endif %}</p>
             </div>
         </div>
-    </section>
+        <div class="erp-quick-links">
+            <a id="nuevo-cliente-link" class="erp-btn-secondary" href="{% url 'crear_cliente_facturacion' empresa.slug %}">{% include "contabilidad/partials/dashboard_icon.html" with icon="plus" only %} Nuevo cliente</a>
+            <a id="nuevo-producto-link" class="erp-btn-secondary" href="{% url 'crear_producto_facturacion' empresa.slug %}">{% include "contabilidad/partials/dashboard_icon.html" with icon="plus" only %} Nuevo producto</a>
+        </div>
+    </header>
 
     {% if form.non_field_errors %}
-    <section class="erp-form-card" style="border-color:#fecaca;background:#fff7f7;">
+    <section class="erp-form-card if-errors" role="alert">
         <ul class="erp-field-errors" style="margin:0;">
             {% for error in form.non_field_errors %}
             <li>{{ error }}</li>
@@ -573,10 +50,10 @@
     <div class="erp-form-split">
         <div class="erp-form-main">
             <section class="erp-form-card erp-cabecera-card">
-                <h3>Informacion general</h3>
-                <div class="erp-form-grid three" style="margin-top:18px;">
-                    <div class="erp-field">
-                        {{ form.cliente.label_tag }}
+                <div class="if-section-head"><span class="if-section-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="entry" only %}</span><div><h3>Datos de la factura</h3><p>Selecciona el cliente y las condiciones del documento.</p></div><span class="if-step">01</span></div>
+                <div class="erp-form-grid three if-general-grid">
+                    <div class="erp-field if-client-field">
+                        <label for="cliente-search">Cliente</label>
                         <div class="erp-search-select">
                             <input
                                 type="text"
@@ -587,7 +64,7 @@
                             >
                             <div id="clientes-sugerencias" class="erp-suggestion-list"></div>
                             {{ form.cliente|add_class:"erp-filter-select erp-native-select-hidden" }}
-                            <p class="erp-search-hint">Escribe y el ERP te sugerira clientes mientras vas afinando el nombre.</p>
+                            <p class="erp-search-hint">Busca y selecciona un cliente de esta empresa.</p>
                         </div>
                         {% if form.cliente.errors %}<ul class="erp-field-errors">{% for error in form.cliente.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
                     </div>
@@ -601,11 +78,11 @@
                     <div class="erp-field">
                         {{ form.numero_factura }}
                         {% if permite_gestion_fiscal_historica and form.numero_factura_sufijo %}
-                            <label for="{{ form.numero_factura_sufijo.id_for_label }}">Numero factura</label>
+                            <label for="{{ form.numero_factura_sufijo.id_for_label }}">Número de factura</label>
                             <div class="erp-manual-number-grid">
                                 <div>
                                     <div class="erp-manual-prefix">{{ numero_factura_prefijo_manual }}</div>
-                                    <div class="erp-field-help" id="numero-factura-ayuda">El ERP mantiene el prefijo del CAI y tu solo agregas los ultimos 3 digitos.</div>
+                                    <div class="erp-field-help" id="numero-factura-ayuda">El ERP mantiene el prefijo del CAI y tú solo agregas los últimos 3 dígitos.</div>
                                 </div>
                                 <div class="erp-manual-suffix">
                                     {{ form.numero_factura_sufijo }}
@@ -624,22 +101,8 @@
                 </div>
             </section>
 
-            <section class="erp-form-card">
-                <h3>Datos fiscales adicionales</h3>
-                <div class="erp-form-grid three" style="margin-top:18px;">
-                    <div class="erp-field">{{ form.orden_compra_exenta.label_tag }}{{ form.orden_compra_exenta }}{% if form.orden_compra_exenta.errors %}<ul class="erp-field-errors">{% for error in form.orden_compra_exenta.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}</div>
-                    <div class="erp-field">{{ form.registro_exonerado.label_tag }}{{ form.registro_exonerado }}{% if form.registro_exonerado.errors %}<ul class="erp-field-errors">{% for error in form.registro_exonerado.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}</div>
-                    <div class="erp-field">{{ form.registro_sag.label_tag }}{{ form.registro_sag }}{% if form.registro_sag.errors %}<ul class="erp-field-errors">{% for error in form.registro_sag.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}</div>
-                    {% if modo_edicion and form.motivo_auditoria %}<div class="erp-field erp-field-span-full">{{ form.motivo_auditoria.label_tag }}{{ form.motivo_auditoria }}{% if form.motivo_auditoria.help_text %}<div class="erp-field-help">{{ form.motivo_auditoria.help_text }}</div>{% endif %}{% if form.motivo_auditoria.errors %}<ul class="erp-field-errors">{% for error in form.motivo_auditoria.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}</div>{% endif %}
-                </div>
-            </section>
             <section class="erp-form-card erp-lines-card">
-                <div class="erp-line-tools">
-                    <div>
-                        <h3 style="margin:0 0 8px;">Lineas de facturacion</h3>
-                        <p>Agrega productos, descuentos y comentarios sin salir del flujo principal.</p>
-                    </div>
-                </div>
+                <div class="if-section-head"><span class="if-section-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="receipt" only %}</span><div><h3>Productos y servicios</h3><p>Busca un producto o escribe el detalle de una venta única.</p></div><span class="if-step">02</span></div>
 
                 {{ formset.management_form }}
 
@@ -661,28 +124,30 @@
                         <div class="tabla-row erp-line-row" data-precio-incluye-impuesto="{% if form_linea.instance.pk %}{{ form_linea.instance.precio_incluye_impuesto|yesno:'1,0' }}{% else %}{{ precios_incluyen_impuesto|yesno:'1,0' }}{% endif %}">
                             {{ form_linea.id }}
                             <div style="display:none;">{{ form_linea.DELETE }}</div>
-                            <div>
+                            <div class="if-line-product">
+                                <span class="if-line-label">Producto o servicio</span>
                                 <div class="erp-search-select">
-                                    <input type="text" class="erp-select-search" placeholder="Buscar producto o escribir venta unica">
+                                    <input type="text" class="erp-select-search" aria-label="Producto o servicio" placeholder="Buscar producto o escribir venta única">
                                     {{ form_linea.producto|add_class:"producto erp-filter-select erp-native-select-hidden" }}
                                     {{ form_linea.descripcion_manual|add_class:"descripcion-manual" }}
                                 </div>
                             </div>
-                            <div>{{ form_linea.cantidad|add_class:"cantidad" }}</div>
-                            <div>{{ form_linea.precio_unitario|add_class:"precio" }}</div>
-                            <div>{{ form_linea.descuento_porcentaje|add_class:"descuento" }}</div>
+                            <div class="if-line-quantity"><label class="if-line-label">Cantidad{{ form_linea.cantidad|add_class:"cantidad" }}</label></div>
+                            <div class="if-line-price"><label class="if-line-label">Precio unitario{{ form_linea.precio_unitario|add_class:"precio" }}</label></div>
+                            <div class="if-line-discount"><label class="if-line-label">Descuento %{{ form_linea.descuento_porcentaje|add_class:"descuento" }}</label></div>
                             <div class="erp-note-cell">
-                                <button type="button" class="btn-comentario erp-note-toggle" title="Agregar comentario">+</button>
+                                <span class="if-line-label">Nota</span>
+                                <button type="button" class="btn-comentario erp-note-toggle" title="Agregar comentario" aria-label="Agregar comentario a esta línea">+</button>
                                 <div class="comentario-box erp-comment-box erp-comment-pop">
                                     <span class="erp-comment-title">Agregar comentario</span>
                                     {{ form_linea.comentario }}
                                 </div>
                             </div>
-                            <div><input class="subtotal" readonly></div>
-                            <div>{{ form_linea.impuesto|add_class:"impuesto" }}</div>
-                            <div><input class="impuesto_monto" readonly></div>
+                            <div class="if-line-subtotal"><label class="if-line-label">Subtotal<input class="subtotal" readonly></label></div>
+                            <div class="if-line-tax"><label class="if-line-label">Impuesto{{ form_linea.impuesto|add_class:"impuesto" }}</label></div>
+                            <div class="if-line-tax-amount"><label class="if-line-label">Importe del impuesto<input class="impuesto_monto" readonly></label></div>
                             <div class="erp-delete-cell">
-                                <button type="button" class="delete-btn erp-btn-danger btn-eliminar">X</button>
+                                <button type="button" class="delete-btn erp-btn-danger btn-eliminar" title="Eliminar línea" aria-label="Eliminar esta línea">×</button>
                             </div>
                         </div>
                     {% endfor %}
@@ -690,30 +155,31 @@
                 </div>
 
                 <div class="erp-lines-footer">
-                    <div class="erp-field-help">Agrega nuevas lineas al final para mantener el flujo de captura mas limpio y natural.</div>
-                    <button type="button" id="agregar-linea" class="erp-btn">Agregar Linea</button>
+                    <div class="erp-field-help">Puedes agregar tantas líneas como necesites.</div>
+                    <button type="button" id="agregar-linea" class="erp-btn">{% include "contabilidad/partials/dashboard_icon.html" with icon="plus" only %} Agregar línea</button>
                 </div>
             </section>
 
-            <section class="erp-form-card">
-                <div class="erp-form-actions">
-                    <div class="erp-field-help">Puedes guardar el documento como borrador o dejarlo listo para continuar el flujo comercial.</div>
-                    <div class="erp-actions-right">
-                        <a class="erp-btn-secondary" href="{% url 'facturas_dashboard' empresa.slug %}">Cancelar</a>
-                        <button type="submit" class="erp-btn">{% if modo_edicion %}Guardar Cambios{% else %}Guardar Factura{% endif %}</button>
-                    </div>
+            <section class="erp-form-card if-fiscal-card">
+                <div class="if-section-head"><span class="if-section-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="lock" only %}</span><div><h3>Información fiscal</h3><p>Completa los registros adicionales cuando correspondan.</p></div><span class="if-step">03</span></div>
+                <div class="erp-form-grid three if-fiscal-grid">
+                    <div class="erp-field">{{ form.orden_compra_exenta.label_tag }}{{ form.orden_compra_exenta }}{% if form.orden_compra_exenta.errors %}<ul class="erp-field-errors">{% for error in form.orden_compra_exenta.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}</div>
+                    <div class="erp-field">{{ form.registro_exonerado.label_tag }}{{ form.registro_exonerado }}{% if form.registro_exonerado.errors %}<ul class="erp-field-errors">{% for error in form.registro_exonerado.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}</div>
+                    <div class="erp-field">{{ form.registro_sag.label_tag }}{{ form.registro_sag }}{% if form.registro_sag.errors %}<ul class="erp-field-errors">{% for error in form.registro_sag.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}</div>
+                    {% if modo_edicion and form.motivo_auditoria %}<div class="erp-field erp-field-span-full">{{ form.motivo_auditoria.label_tag }}{{ form.motivo_auditoria }}{% if form.motivo_auditoria.help_text %}<div class="erp-field-help">{{ form.motivo_auditoria.help_text }}</div>{% endif %}{% if form.motivo_auditoria.errors %}<ul class="erp-field-errors">{% for error in form.motivo_auditoria.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}</div>{% endif %}
                 </div>
             </section>
+
+
         </div>
 
         <aside class="erp-form-side erp-preview-wrap">
-            <section class="erp-form-card">
-                <h3>Resumen del documento</h3>
-                <p>Los montos se actualizan automaticamente conforme agregas o quitas lineas.</p>
-                <div class="erp-summary-totals" style="margin-top:18px;">
+            <section class="erp-form-card if-summary-card">
+                <div class="if-section-head"><span class="if-section-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="chart" only %}</span><div><h3>Resumen de importes</h3><p>Se actualiza mientras completas la factura.</p></div></div>
+                <div class="erp-summary-totals">
                     <div class="erp-mini-stat"><div class="label">Subtotal</div><div class="value"><span class="invoice-symbol">L.</span> <span id="subtotal_bruto_general">0.00</span></div></div>
                     <div class="erp-mini-stat"><div class="label">Descuento</div><div class="value"><span class="invoice-symbol">L.</span> <span id="descuento_general">0.00</span></div></div>
-                    <div class="erp-mini-stat"><div class="label">Subtotal Antes De Impuesto</div><div class="value"><span class="invoice-symbol">L.</span> <span id="subtotal_general">0.00</span></div></div>
+                    <div class="erp-mini-stat"><div class="label">Antes de impuesto</div><div class="value"><span class="invoice-symbol">L.</span> <span id="subtotal_general">0.00</span></div></div>
                     <div class="erp-mini-stat"><div class="label">Impuesto</div><div class="value"><span class="invoice-symbol">L.</span> <span id="impuesto_general">0.00</span></div></div>
                     <div class="erp-mini-stat"><div class="label">ISV 15%</div><div class="value"><span class="invoice-symbol">L.</span> <span id="isv_15_general">0.00</span></div></div>
                     <div class="erp-mini-stat"><div class="label">ISV 18%</div><div class="value"><span class="invoice-symbol">L.</span> <span id="isv_18_general">0.00</span></div></div>
@@ -723,9 +189,8 @@
                 </div>
             </section>
 
-            <section class="erp-form-card erp-preview-card">
-                <h3>Vista previa del PDF</h3>
-                <p>Mientras vas llenando la factura, la vista previa se queda fija a la derecha para que puedas trabajar sin subir la pagina.</p>
+            <details class="erp-form-card erp-preview-card if-preview-details">
+                <summary><span class="if-section-icon">{% include "contabilidad/partials/dashboard_icon.html" with icon="receipt" only %}</span><span><strong>Vista previa del documento</strong><small>Revisa la información de tu factura.</small></span><span class="if-preview-chevron" aria-hidden="true">⌄</span></summary>
                 <div class="erp-preview-stage">
                     <div class="erp-preview-sheet">
                         <div class="erp-preview-head">
@@ -738,8 +203,8 @@
                                 <div>
                                     <h4 id="preview-empresa-nombre">{{ empresa.nombre }}</h4>
                                     <div class="erp-preview-brand-meta">
-                                        <div id="preview-empresa-rtn">{% if empresa.rtn %}RTN: {{ empresa.rtn }}{% else %}RTN pendiente de configuracion{% endif %}</div>
-                                        <div id="preview-cliente-canal">Documento comercial en preparacion</div>
+                                        <div id="preview-empresa-rtn">{% if empresa.rtn %}RTN: {{ empresa.rtn }}{% else %}RTN pendiente de configuración{% endif %}</div>
+                                        <div id="preview-cliente-canal">Documento comercial en preparación</div>
                                     </div>
                                 </div>
                             </div>
@@ -747,7 +212,7 @@
                                 <div class="erp-preview-kicker">Documento fiscal</div>
                                 <div class="erp-preview-docno" id="preview-numero-factura">{% if form.numero_factura.value %}{{ form.numero_factura.value }}{% else %}Factura en borrador{% endif %}</div>
                                 <div class="erp-preview-docmeta">
-                                    <div><strong>Emision:</strong> <span id="preview-fecha-emision">--/--/----</span></div>
+                                    <div><strong>Emisión:</strong> <span id="preview-fecha-emision">--/--/----</span></div>
                                     <div><strong>Vencimiento:</strong> <span id="preview-fecha-vencimiento">--/--/----</span></div>
                                     <div><strong>Moneda:</strong> <span id="preview-moneda">Lempiras</span></div>
                                 </div>
@@ -760,7 +225,7 @@
                                     <div class="erp-preview-panel-body" id="preview-cliente-bloque">
                                         <strong id="preview-cliente-nombre">Cliente pendiente</strong><br>
                                         <span id="preview-cliente-rtn">RTN: -</span><br>
-                                        <span id="preview-cliente-direccion" class="erp-preview-empty">Agrega el cliente para ver sus datos aqui.</span>
+                                        <span id="preview-cliente-direccion" class="erp-preview-empty">Agrega el cliente para ver sus datos aquí.</span>
                                     </div>
                                 </div>
                                 <div class="erp-preview-panel">
@@ -786,7 +251,7 @@
                                 </thead>
                                 <tbody id="preview-lineas-body">
                                     <tr>
-                                        <td colspan="5" class="erp-preview-empty">Agrega productos para ver la factura construyendose en vivo.</td>
+                                        <td colspan="5" class="erp-preview-empty">Agrega productos para ver la factura construyéndose en vivo.</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -808,25 +273,34 @@
 
                             <div class="erp-preview-footer">
                                 <div id="preview-registro-sag-linea">Registro SAG: -</div>
-                                <div id="preview-cai-linea">CAI y rango fiscal se definiran conforme la fecha de emision y la configuracion activa de la empresa.</div>
+                                <div id="preview-cai-linea">CAI y rango fiscal se definirán conforme la fecha de emisión y la configuración activa de la empresa.</div>
                             </div>
                         </div>
                     </div>
                 </div>
-            </section>
+            </details>
         </aside>
     </div>
+            <section class="erp-form-card if-save-card">
+                <div class="erp-form-actions">
+                    <div class="erp-field-help">Revisa los importes y el estado seleccionado antes de guardar.</div>
+                    <div class="erp-actions-right">
+                        <a class="erp-btn-secondary" href="{% url 'facturas_dashboard' empresa.slug %}">Cancelar</a>
+                        <button type="submit" class="erp-btn">{% if modo_edicion %}Guardar cambios{% else %}Guardar factura{% endif %}</button>
+                    </div>
+                </div>
+            </section>
 </form>
 <div id="inline-create-modal" class="erp-inline-modal" aria-hidden="true">
     <div class="erp-inline-modal-dialog">
         <div class="erp-inline-modal-head">
             <div>
-                <h3 id="inline-create-modal-title">Crear rapido</h3>
-                <p id="inline-create-modal-copy">Completa lo minimo necesario y seguimos dentro de la factura.</p>
+                <h3 id="inline-create-modal-title">Creación rápida</h3>
+                <p id="inline-create-modal-copy">Completa lo mínimo necesario y seguimos dentro de la factura.</p>
             </div>
             <button type="button" class="erp-btn-secondary" id="inline-create-modal-close">Cerrar</button>
         </div>
-        <iframe id="inline-create-modal-frame" class="erp-inline-modal-frame" src="about:blank" title="Crear rapido"></iframe>
+        <iframe id="inline-create-modal-frame" class="erp-inline-modal-frame" src="about:blank" title="Creación rápida"></iframe>
     </div>
 </div>
 {{ clientes_preview|json_script:"clientes-preview-data" }}
