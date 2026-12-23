@@ -8,7 +8,7 @@ sus transacciones, perfiles, costes, distribución y bitácora originales.
 from urllib.parse import urlencode
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
+from django.db.models import F, Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 
@@ -233,6 +233,65 @@ def _secciones_producto(form):
     return secciones
 
 
+def _contexto_lotes_producto_app(request, empresa, producto_original=None):
+    """Vista acotada de lotes existentes, sin preparar ni ajustar inventario.
+
+    La instancia de un ModelForm ligado puede contener valores que todavía no
+    se guardaron. Se vuelve a leer la identidad original, nunca sus banderas
+    propuestas, y sólo después del permiso de inventario actual.
+    """
+    from .mobile_stock_operations import stock_disponible_app, url_stock_app
+
+    contexto = {
+        "mobile_product_stock_visible": False,
+        "mobile_product_lot_rows": [],
+        "mobile_product_lots_more": False,
+        "app_product_inventory_url": "",
+        "app_product_stock_entry_url": "",
+    }
+    if not stock_disponible_app(request, empresa):
+        return contexto
+    if not producto_original:
+        contexto["mobile_product_stock_visible"] = True
+        return contexto
+    producto_id = _numero_canonico(producto_original["id"])
+    producto = Producto.objects.filter(
+        pk=producto_id, empresa=empresa, activo=True, eliminado=False,
+        controla_inventario=True, tipo_item="producto",
+    ).only("id").first()
+    if producto is None:
+        return contexto
+    existencias = list(
+        ExistenciaLoteBodega.objects.filter(
+            empresa=empresa,
+            lote__empresa=empresa,
+            lote__producto_id=producto.pk,
+            lote__producto__empresa=empresa,
+            lote__activo=True,
+            bodega__empresa=empresa,
+            bodega__activa=True,
+        ).order_by(
+            F("lote__fecha_vencimiento").asc(nulls_last=True),
+            "lote__numero_lote", "bodega__nombre", "id",
+        ).values(
+            "lote__numero_lote", "lote__fecha_vencimiento", "bodega__nombre", "cantidad",
+        )[:21]
+    )
+    contexto.update({
+        "mobile_product_stock_visible": True,
+        "mobile_product_lot_rows": [{
+            "numero": fila["lote__numero_lote"],
+            "vencimiento": fila["lote__fecha_vencimiento"],
+            "bodega": fila["bodega__nombre"],
+            "cantidad": fila["cantidad"],
+        } for fila in existencias[:20]],
+        "mobile_product_lots_more": len(existencias) > 20,
+        "app_product_inventory_url": reverse("agenda_mobile_inventory", args=[empresa.slug]),
+        "app_product_stock_entry_url": url_stock_app(empresa, producto=producto.pk),
+    })
+    return contexto
+
+
 def render_gestion_producto_app(request, empresa, form, producto_original=None, delete_form=None):
     from .mobile_products import url_productos_app
 
@@ -261,6 +320,11 @@ def render_gestion_producto_app(request, empresa, form, producto_original=None, 
         "app_product_back_url": listado or (modulos if puede_modulos else formulario_url),
         "app_product_delete_url": url_gestion_producto_app("eliminar_producto_facturacion", empresa, producto_original) if puede_baja else "",
         "producto_actual": producto_original, "mobile_product_editing": edicion,
+        "mobile_product_is_service": bool(
+            form["tipo_item"].value() == "servicio"
+            and form["unidad_medida"].value()
+            and not form["unidad_medida"].errors
+        ),
         "mobile_product_confirmation_name": (producto_original or {}).get("nombre", empresa.nombre),
         "form": form, "mobile_product_sections": _secciones_producto(form),
         "mobile_product_hidden_fields": form.hidden_fields(),
@@ -271,6 +335,7 @@ def render_gestion_producto_app(request, empresa, form, producto_original=None, 
         "lector_codigo_activo": form.lector_codigo_activo,
         "titulo": "Editar Producto" if edicion else "Nuevo Producto",
         "texto_boton": "Guardar Cambios" if edicion else "Guardar Producto",
+        **_contexto_lotes_producto_app(request, empresa, producto_original),
     }
     response = render(request, "facturacion/mobile_product_form.html", contexto)
     response["Cache-Control"] = "no-cache, no-store, must-revalidate"
