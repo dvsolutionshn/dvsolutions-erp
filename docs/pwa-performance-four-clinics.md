@@ -59,7 +59,7 @@ parche. No se modifican guardados, modelos ni migraciones para ocultar resultado
 este despliegue no migra la base. No quedó una regresión nueva sin clasificar.
 
 Pasadas finales específicas: 15 pruebas de lectores, 11 de política y aislamiento,
-24 de seguridad del despliegue, 51 regresiones móviles y 44 pruebas VM del nuevo
+29 de seguridad del despliegue, 51 regresiones móviles y 44 pruebas VM del nuevo
 coordinador, más 12 VM del buscador original. Estos bloques se informan por
 separado; no se suman ejecuciones repetidas como pruebas distintas.
 
@@ -73,6 +73,13 @@ valida el parche sin copiar ni reiniciar. El mismo comando sin `--dry-run`:
 3. Verifica Django, origen de templates y preservación del resto del código.
 4. Guarda respaldo y manifiesto bajo `/var/backups/dvsolutions-erp/`.
 5. Activa la copia y restaura el servicio anterior si falla su comprobación.
+
+La copia excluye únicamente `gunicorn.ctl` en la raíz cuando realmente es un
+socket UNIX del proceso activo. No lo borra ni lo comparte con la nueva versión;
+Gunicorn crea su propio control al arrancar. Los archivos normales con ese nombre
+y los enlaces compartidos originales se conservan, y otros archivos especiales
+no se omiten silenciosamente. El primer intento se detuvo antes de activar por
+ese socket; la versión anterior y su proceso se mantuvieron funcionando.
 
 No ejecuta migraciones, `collectstatic`, limpieza de sesiones, cambios de cuentas,
 envíos, reinicio de Nginx ni cambios en los temporizadores CRM. Requiere Linux,

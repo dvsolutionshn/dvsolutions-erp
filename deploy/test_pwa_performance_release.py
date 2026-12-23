@@ -4,12 +4,15 @@ Only the optional observed-source test reads local Git objects. Every runtime
 subprocess, HTTP request and service boundary is replaced by a mock.
 """
 import ast
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, ExitStack, nullcontext
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
+import socket
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -252,6 +255,139 @@ class PwaPerformanceObservedSourceTests(unittest.TestCase):
                     overlay.decode(desired[name]), overlay.decode(base[name]))
                 self.assertEqual(reversed_template, overlay.decode(before[name]), name)
             self.assertEqual(snapshot(observed), observed_before)
+
+
+class PwaPerformanceRealCopyTests(unittest.TestCase):
+    """Exercise real copytree/copy_owned, not the orchestration's copy mock.
+
+    Linux uses real UNIX sockets, FIFOs and shared symlinks. On Windows only
+    unsupported special-file/link metadata and chown are simulated, while the
+    actual directory/file copy and every failure boundary still execute.
+    """
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="pwa-copy-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.active, self.candidate = self.root / "active", self.root / "candidate"
+        self.active.mkdir()
+        self.code = {"crm/views.py": b"PRESERVE_ACTIVE = True\n",
+            "core/private_policy.py": b"PRIVATE_POLICY = 'unchanged'\n",
+            "facturacion/private_fiscal.py": b"FISCAL = 'unchanged'\n",
+            "nested/gunicorn.ctl": b"NESTED_REGULAR_FILE_MUST_COPY\n"}
+        for name, value in self.code.items():
+            write(self.active / name, value)
+        write(self.active / ".git/metadata", b"OLD_IGNORED_GIT\n")
+        write(self.active / "__pycache__/ignored.pyc", b"OLD_IGNORED_CACHE\n")
+        self.shared = {name: self.root / ("shared-" + name.lstrip("."))
+                       for name in (".venv", "media", "staticfiles")}
+        if os.name == "nt":
+            ownership = patch.object(os, "chown", create=True)
+            self.chown = ownership.start()
+            self.addCleanup(ownership.stop)
+
+    @contextmanager
+    def shared_links(self):
+        fake = {}
+        for name, target in self.shared.items():
+            target.mkdir()
+            write(target / "shared-sentinel", b"DO_NOT_COPY_OR_MUTATE_SHARED_TARGET\n")
+            link = self.active / name
+            try:
+                link.symlink_to(target, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                link.mkdir()
+                fake[link] = target
+                fake[self.candidate / name] = target
+        original_is_link, original_resolve = Path.is_symlink, Path.resolve
+        with ExitStack() as stack:
+            if fake:
+                stack.enter_context(patch.object(Path, "is_symlink", lambda path: path in fake or original_is_link(path)))
+                stack.enter_context(patch.object(Path, "resolve", lambda path, *args, **kwargs:
+                    fake[path] if path in fake else original_resolve(path, *args, **kwargs)))
+            yield
+
+    @contextmanager
+    def special(self, path, kind):
+        if os.name != "nt" and kind == "socket":
+            control = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.addCleanup(control.close)
+            control.bind(str(path))
+            yield
+        elif os.name != "nt" and kind == "fifo":
+            os.mkfifo(path)
+            yield
+        else:
+            write(path, b"WINDOWS_SPECIAL_METADATA_FIXTURE\n")
+            mode = stat.S_IFSOCK if kind == "socket" else stat.S_IFIFO
+            if kind == "socket":
+                original = Path.lstat
+                def lstat(value, *args, **kwargs):
+                    info = original(value, *args, **kwargs)
+                    if value == path:
+                        fields = list(info)
+                        fields[0] = mode | stat.S_IMODE(info.st_mode)
+                        return os.stat_result(fields)
+                    return info
+                with patch.object(Path, "lstat", lstat):
+                    yield
+            else:
+                original = os.stat
+                def stat_file(value, *args, **kwargs):
+                    info = original(value, *args, **kwargs)
+                    if Path(value) == path:
+                        fields = list(info)
+                        fields[0] = mode | stat.S_IMODE(info.st_mode)
+                        return os.stat_result(fields)
+                    return info
+                with patch.object(os, "stat", stat_file):
+                    yield
+
+    def test_root_control_socket_only_is_omitted_while_real_copy_preserves_source_and_shared_links(self):
+        control = self.active / "gunicorn.ctl"
+        with self.shared_links(), self.special(control, "socket"):
+            deployment.copy_release(self.active, self.candidate)
+            self.assertTrue(control.exists())
+            self.assertTrue(stat.S_ISSOCK(control.lstat().st_mode))
+            self.assertFalse((self.candidate / "gunicorn.ctl").exists())
+            self.assertFalse((self.candidate / ".git").exists())
+            self.assertFalse((self.candidate / "__pycache__").exists())
+            for name, value in self.code.items():
+                self.assertEqual((self.active / name).read_bytes(), value)
+                self.assertEqual((self.candidate / name).read_bytes(), value)
+                if os.name != "nt":
+                    before, after = (self.active / name).stat(), (self.candidate / name).stat()
+                    self.assertEqual((before.st_uid, before.st_gid), (after.st_uid, after.st_gid))
+            for name, target in self.shared.items():
+                self.assertTrue((self.candidate / name).is_symlink())
+                self.assertEqual((self.candidate / name).resolve(), target)
+                self.assertEqual((target / "shared-sentinel").read_bytes(), b"DO_NOT_COPY_OR_MUTATE_SHARED_TARGET\n")
+
+    def test_regular_root_control_name_and_nested_regular_same_basename_are_copied(self):
+        content = b"ROOT_REGULAR_FILE_MUST_NOT_BE_IGNORED\n"
+        write(self.active / "gunicorn.ctl", content)
+        with self.shared_links():
+            deployment.copy_release(self.active, self.candidate)
+        self.assertEqual((self.candidate / "gunicorn.ctl").read_bytes(), content)
+        self.assertEqual((self.candidate / "nested/gunicorn.ctl").read_bytes(), self.code["nested/gunicorn.ctl"])
+
+    def test_root_control_fifo_is_not_treated_as_socket_and_copy_fails_closed(self):
+        with self.shared_links(), self.special(self.active / "gunicorn.ctl", "fifo"):
+            with self.assertRaises((shutil.Error, shutil.SpecialFileError, OSError)):
+                deployment.copy_release(self.active, self.candidate)
+        self.assertEqual((self.active / "core/private_policy.py").read_bytes(), self.code["core/private_policy.py"])
+
+    def test_unexpected_fifo_is_not_broadly_ignored_and_copy_fails_closed(self):
+        with self.shared_links(), self.special(self.active / "unexpected.pipe", "fifo"):
+            with self.assertRaises((shutil.Error, shutil.SpecialFileError, OSError)):
+                deployment.copy_release(self.active, self.candidate)
+        self.assertEqual((self.active / "crm/views.py").read_bytes(), self.code["crm/views.py"])
+
+    def test_socket_ignore_callback_is_limited_to_exact_active_root_name(self):
+        with self.special(self.active / "gunicorn.ctl", "socket"):
+            ignore = deployment.release_copy_ignores(self.active)
+            self.assertIn("gunicorn.ctl", ignore(self.active, ["gunicorn.ctl"]))
+            self.assertNotIn("gunicorn.ctl", ignore(self.active / "nested", ["gunicorn.ctl"]))
+            self.assertNotIn("other.ctl", ignore(self.active, ["other.ctl"]))
 
 
 class PwaPerformanceReleaseTests(unittest.TestCase):

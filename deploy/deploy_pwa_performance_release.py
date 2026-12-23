@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -20,7 +21,7 @@ try:
     from .deploy_virtual_appointments_release import code_snapshot
     from .deploy_inventory_release import (
         BACKUPS, ENV_FILE, LIVE, RELEASES, TIMER, WEB, DeploymentError,
-        activate, copy_release, healthy, http_status, inside, property_value, run, state,
+        activate, copy_owned, healthy, http_status, inside, property_value, run, state,
     )
 except ImportError:
     from pwa_performance_overlay import OverlayError, RUNTIME_FILES, apply_overlay, build_overlay
@@ -28,10 +29,38 @@ except ImportError:
     from deploy_virtual_appointments_release import code_snapshot
     from deploy_inventory_release import (
         BACKUPS, ENV_FILE, LIVE, RELEASES, TIMER, WEB, DeploymentError,
-        activate, copy_release, healthy, http_status, inside, property_value, run, state,
+        activate, copy_owned, healthy, http_status, inside, property_value, run, state,
     )
 
 CHECK_ROUTES = (*APP_ROUTES, *(path.replace("/citas/app/", "/citas/") for path in APP_ROUTES))
+
+
+def release_copy_ignores(active):
+    original = shutil.ignore_patterns(".git", "__pycache__", "*.pyc")
+
+    def ignore(directory, names):
+        skipped = set(original(directory, names))
+        # Gunicorn's live IPC endpoint belongs to the old process, not its
+        # source. Never copy/delete it or silently ignore other special files.
+        if Path(directory) == active and "gunicorn.ctl" in names:
+            if stat.S_ISSOCK((active / "gunicorn.ctl").lstat().st_mode):
+                skipped.add("gunicorn.ctl")
+        return skipped
+
+    return ignore
+
+
+def copy_release(active, release):
+    shutil.copytree(active, release, symlinks=True, copy_function=copy_owned,
+                    ignore=release_copy_ignores(active))
+    for directory, _, _ in os.walk(release, followlinks=False):
+        destination = Path(directory)
+        info = (active / destination.relative_to(release)).stat()
+        os.chown(destination, info.st_uid, info.st_gid, follow_symlinks=False)
+    for name in (".venv", "media", "staticfiles"):
+        original, copied = active / name, release / name
+        if not original.is_symlink() or not copied.is_symlink() or original.resolve() != copied.resolve():
+            raise DeploymentError(f"No se conservó el enlace compartido {name}.")
 
 
 def snapshot(root):
