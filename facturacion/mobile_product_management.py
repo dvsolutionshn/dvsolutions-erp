@@ -106,6 +106,9 @@ def autorizar_gestion_producto_app(request, empresa, accion, producto_id=None):
         permitidos = set(EliminarProductoForm.base_fields) | {"app", "csrfmiddlewaretoken"}
     else:
         permitidos = _campos_post(ProductoForm.base_fields)
+        if accion == "crear":
+            from .mobile_product_initial_lot import campos_lote_inicial_app
+            permitidos |= campos_lote_inicial_app()
         for clave in request.POST:
             if clave.startswith("stock_bodega_"):
                 bodega_id = _numero_canonico(clave.removeprefix("stock_bodega_"))
@@ -126,9 +129,14 @@ def validar_formulario_producto_app(request, form):
 Se comprueba después del constructor original, pero antes de validar/guardar.
 No omitir stocks: el distribuidor original interpreta una omisión como cero.
 """
+    from .mobile_product_initial_lot import campos_lote_inicial_app, solicita_lote_inicial_app
+
+    alta = not bool(getattr(form.instance, "pk", None))
+    primer_lote = alta and solicita_lote_inicial_app(request)
+    permitidos = _campos_post(form.fields) | (campos_lote_inicial_app() if alta else set())
     if request.method == "POST" and (
-        set(request.POST) - _campos_post(form.fields)
-        or any(nombre not in request.POST for _, nombre in form.bodega_stock_fields)
+        set(request.POST) - permitidos
+        or (not primer_lote and any(nombre not in request.POST for _, nombre in form.bodega_stock_fields))
     ):
         raise PermissionDenied("Envíe todos los campos de existencias del formulario original.")
 
@@ -320,6 +328,9 @@ def render_gestion_producto_app(request, empresa, form, producto_original=None, 
         "app_product_back_url": listado or (modulos if puede_modulos else formulario_url),
         "app_product_delete_url": url_gestion_producto_app("eliminar_producto_facturacion", empresa, producto_original) if puede_baja else "",
         "producto_actual": producto_original, "mobile_product_editing": edicion,
+        "mobile_initial_lot_available": bool(not edicion and getattr(form, "mobile_initial_lot_available", False)),
+        "mobile_initial_lot_selected": bool(not edicion and getattr(form, "mobile_initial_lot_selected", False)),
+        "mobile_initial_lot_form": getattr(form, "mobile_initial_lot_form", None) if not edicion else None,
         "mobile_product_is_service": bool(
             form["tipo_item"].value() == "servicio"
             and form["unidad_medida"].value()

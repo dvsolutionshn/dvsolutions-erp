@@ -6715,7 +6715,7 @@ def editar_impuesto(request, empresa_slug, impuesto_id):
     })
 
 
-def _guardar_producto_formulario(form, empresa, usuario, *, crear=False, costo_anterior=None):
+def _guardar_producto_formulario(form, empresa, usuario, *, crear=False, costo_anterior=None, finalizar=None):
     """Original product save/distribution, shared without changing its callers."""
     with transaction.atomic():
         if crear:
@@ -6728,17 +6728,28 @@ def _guardar_producto_formulario(form, empresa, usuario, *, crear=False, costo_a
             _registrar_cambio_costo_real(producto, Decimal("0") if crear else costo_anterior, usuario)
         if getattr(form, "mostrar_perfil_farmaceutico", False):
             form.guardar_perfil_farmaceutico(producto)
-        _aplicar_distribucion_bodegas_producto(producto, form, usuario=usuario)
+        if finalizar is None:
+            _aplicar_distribucion_bodegas_producto(producto, form, usuario=usuario)
+        else:
+            finalizar(producto)
     return producto
+
+
+from .mobile_product_initial_lot import transaccion_primer_lote_app
 
 
 @login_required
 @xframe_options_sameorigin
+@transaccion_primer_lote_app
 def crear_producto(request, empresa_slug):
     from .mobile_product_management import (
         autorizar_gestion_producto_app, es_gestion_producto_app,
         render_gestion_producto_app, validar_formulario_producto_app,
         validar_preparacion_bodegas_producto_app, volver_gestion_producto_app,
+    )
+    from .mobile_product_initial_lot import (
+        guardar_lote_inicial_app, preparar_lote_inicial_app,
+        validar_lote_inicial_app,
     )
 
     empresa = get_object_or_404(Empresa, slug=empresa_slug)
@@ -6755,9 +6766,16 @@ def crear_producto(request, empresa_slug):
         form = ProductoForm(request.POST, request.FILES, empresa=empresa)
         if modo_app:
             validar_formulario_producto_app(request, form)
-        if form.is_valid():
+            preparar_lote_inicial_app(request, empresa, form)
+        producto_valido = form.is_valid()
+        lote_valido = validar_lote_inicial_app(form) if modo_app else True
+        if producto_valido and lote_valido and not form.errors:
             try:
-                producto = _guardar_producto_formulario(form, empresa, request.user, crear=True)
+                finalizar = (
+                    (lambda producto: guardar_lote_inicial_app(request, empresa, producto, form))
+                    if modo_app and getattr(form, "mobile_initial_lot_selected", False) else None
+                )
+                producto = _guardar_producto_formulario(form, empresa, request.user, crear=True, finalizar=finalizar)
                 if quick_mode:
                     return render(request, "facturacion/crear_producto_rapido_modal.html", {
                         "empresa": empresa,
@@ -6774,7 +6792,12 @@ def crear_producto(request, empresa_slug):
                             },
                         },
                     })
-                messages.success(request, "Producto creado correctamente.")
+                messages.success(
+                    request,
+                    "Producto, primer lote y existencia inicial registrados correctamente."
+                    if modo_app and getattr(form, "mobile_initial_lot_selected", False)
+                    else "Producto creado correctamente.",
+                )
                 if modo_app:
                     return volver_gestion_producto_app(request, empresa, producto)
                 return _redirect_seguro(request, "productos_facturacion", empresa_slug=empresa.slug)
@@ -6788,6 +6811,8 @@ def crear_producto(request, empresa_slug):
                     form.add_error(None, str(exc))
     else:
         form = ProductoForm(empresa=empresa)
+        if modo_app:
+            preparar_lote_inicial_app(request, empresa, form)
         nombre_prefill = (request.GET.get("nombre") or "").strip()
         if nombre_prefill:
             form.fields["nombre"].initial = nombre_prefill

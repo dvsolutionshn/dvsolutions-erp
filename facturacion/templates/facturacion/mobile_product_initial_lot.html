@@ -1,0 +1,22 @@
+{% if mobile_initial_lot_available and not mobile_product_editing %}
+<section class="mi-card mpil-card" data-product-initial-lot>
+  <div class="mpil-heading"><span class="msop-scope">Opcional · Producto físico</span><h2>Primer lote y existencia inicial</h2><p>Si ya tiene mercancía, registre aquí su primer lote sin salir de la creación del producto. La cantidad se ingresará una sola vez en la bodega seleccionada al confirmar el guardado.</p></div>
+  <div class="mi-field msop-field mpil-mode" data-operation-field="app_initial_lot">
+    <label class="msop-check msop-label" for="appInitialLot"><input type="checkbox" id="appInitialLot" name="app_initial_lot" value="1" data-initial-lot-mode aria-controls="mobileInitialLotFields"{% if mobile_initial_lot_selected %} checked{% endif %}><span>Registrar producto con su primer lote</span></label>
+    <small>Deje esta opción desmarcada si sólo quiere guardar los datos del producto. Los servicios no utilizan lotes ni existencias.</small>
+  </div>
+  <p class="mpil-status" data-initial-lot-status role="status" aria-live="polite">El lote se registrará únicamente si marca la opción y confirma el guardado del producto.</p>
+  {% if mobile_initial_lot_form.non_field_errors %}<div class="mi-error-box mpil-errors" role="alert">{{ mobile_initial_lot_form.non_field_errors }}</div>{% endif %}
+  {% for field in mobile_initial_lot_form.hidden_fields %}{{ field }}{% for error in field.errors %}<div class="mi-error-box mpil-errors" role="alert">{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
+  <div class="mpil-fields" id="mobileInitialLotFields" data-initial-lot-fields>
+    <p class="mpil-help">Use el número impreso en el lote y seleccione su vencimiento o complete el vencimiento rápido. Son datos distintos de las fechas generales del producto. El producto debe tener activado «Controla inventario».</p>
+    {% for field in mobile_initial_lot_form.visible_fields %}<div class="mi-field msop-field" data-operation-field="{{ field.html_name }}" data-initial-lot-field data-initial-lot-required="{% if field.field.required %}1{% else %}0{% endif %}">
+      <label class="msop-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %}<span class="msop-required" aria-hidden="true"> *</span>{% endif %}</label>{{ field }}
+      {% if field.help_text %}<small id="{{ field.auto_id }}_helptext">{{ field.help_text }}</small>{% endif %}
+      {% if mobile_initial_lot_form.is_bound and field.value and field.field.widget.input_type == 'date' %}<small class="msop-received">Valor recibido: {{ field.value }}</small>{% elif field.errors and field.value %}<small class="msop-received">Valor recibido: {{ field.value }}</small>{% endif %}
+      {% for error in field.errors %}<span class="mi-error" role="alert">{{ error }}</span>{% endfor %}
+    </div>{% endfor %}
+  </div>
+  <noscript><p class="mpil-help mpil-no-js">Sin JavaScript también puede registrar el lote: marque «Registrar producto con su primer lote» y complete sus datos. Si no marca la opción, estos campos no registran un lote. El servidor verificará los permisos, la bodega, la cantidad y el vencimiento antes de guardar.</p></noscript>
+</section>
+{% endif %}
