@@ -291,4 +291,3 @@ if __name__ == "__main__":
         message = str(error) if isinstance(error, (DeploymentError, OverlayError)) else "Comprobación fallida; no publicar datos o credenciales."
         print("DEPLOY_STOPPED: " + message, file=sys.stderr)
         sys.exit(1)
-
