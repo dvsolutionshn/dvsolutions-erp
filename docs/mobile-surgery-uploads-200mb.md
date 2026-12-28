@@ -59,7 +59,7 @@ conservación de selección, doble toque y validaciones originales. WebKit y
 Chromium no sustituyen una prueba de selección/subida en un iPhone físico.
 
 Resultado del bloque: 24 pruebas Django sobre la fuente privada, 30 pruebas JS
-y 30 pruebas puras de actualización aprobadas. Hubo 112 comprobaciones de
+y 32 pruebas puras de actualización aprobadas. Hubo 112 comprobaciones de
 navegador de tamaño/tipo y dos casos adicionales del contador configurado.
 El bucle original de guardado recibió tres adjuntos sintéticos con los managers
 simulados; no se crearon documentos reales.
@@ -86,6 +86,10 @@ con longitudes sintéticas y cierran la conexión sin mandar formulario ni
 archivos. Verifican cuatro rutas móviles permitidas, cuatro límites superiores,
 las cuatro rutas PC y una empresa fuera del alcance. No prueban un guardado
 clínico real ni usan autenticación, pacientes o mensajes reales.
+Después de la recarga gradual de Nginx se usa una ventana de reintentos de cinco
+segundos para esas sondas, además de sus timeouts individuales de conexión y
+lectura. Se exige una pasada completa correcta; no se reintentan formularios
+ni se acepta un 413 persistente. No es un deadline global de toda la red.
 
 ```bash
 python3 -m unittest deploy.test_mobile_surgery_uploads_release --quiet

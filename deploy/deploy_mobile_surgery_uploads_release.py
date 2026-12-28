@@ -263,13 +263,19 @@ def deploy(commit, *, dry_run=False):
                     "web_or_fiscal_logic_changed": False, "business_data_test_writes": False}
         (backup / "deployment.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         nginx_written = False
+        stage = "activate_app"
         try:
             activate_pwa(release, active, dropin, timer_before, webhook_before, routes_before, commit)
+            stage = "write_nginx"
             _atomic_config(NGINX_SITE, desired_nginx, original_nginx)
             nginx_written = True
+            stage = "nginx_syntax"
             run("Comprobar límite móvil Nginx", ["nginx", "-t"])
+            stage = "reload_nginx"
             run("Recargar Nginx sin detenerlo", ["systemctl", "reload", "nginx"])
+            stage = "zero_body_limit_probes"
             checks = verify_live_limits()
+            stage = "final_routes_and_runtime"
             routes_after = {path: http_status(path) for path in CHECK_ROUTES}
             if routes_after != routes_before or not healthy() or state("nginx") != "active":
                 raise DeploymentError("No se conservaron las rutas de app y PC después de recargar el proxy.")
@@ -278,7 +284,13 @@ def deploy(commit, *, dry_run=False):
                     or code_snapshot(release) != expected_code or NGINX_SITE.read_bytes() != desired_nginx
                     or state(TIMER) != timer_before or http_status("/integraciones/whatsapp/webhook/") != webhook_before):
                 raise DeploymentError("La versión, configuración o servicios auxiliares cambiaron durante la publicación.")
-        except Exception:
+        except Exception as error:
+            try:
+                failure = {"stage": stage, "exception": type(error).__name__,
+                           "safe_message": str(error) if isinstance(error, (DeploymentError, OverlayError)) else None}
+                (backup / "failure.json").write_text(json.dumps(failure, indent=2), encoding="utf-8")
+            except Exception:
+                pass  # Failure logging must not prevent either restoration.
             restore_publication(release, active, dropin, commit, nginx_written=nginx_written,
                                 original_nginx=original_nginx, desired_nginx=desired_nginx)
             raise DeploymentError("Se detuvo la publicación y se restauraron la app y el proxy anteriores.") from None

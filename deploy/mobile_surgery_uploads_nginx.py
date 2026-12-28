@@ -2,6 +2,7 @@
 import re
 import socket
 import ssl
+import time
 
 try:
     from .inventory_overlay import OverlayError
@@ -157,11 +158,11 @@ def header_probe(path, length, expected):
     parts = response.split(b"\r\n", 1)[0].split()
     status = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else None
     if status != expected:
-        raise OverlayError("El límite efectivo Nginx no coincide con la sonda revisada.")
+        raise OverlayError(f"El límite efectivo Nginx no coincide: esperado {expected}, recibido {status}, ruta fija {path}.")
     return {"path": path, "declared_bytes": length, "status": status, "body_bytes_sent": 0}
 
 
-def verify_live_limits():
+def _probe_limits_once():
     checks = []
     for slug in SLUGS:
         checks.append(header_probe(f"/{slug}/dashboard/citas/app/", MAX_FILES_BYTES + 65536, 100))
@@ -169,3 +170,17 @@ def verify_live_limits():
         checks.append(header_probe(f"/{slug}/dashboard/citas/", 26 * 1024 * 1024, 413))
     checks.append(header_probe("/outside_upload_scope/dashboard/citas/app/", 26 * 1024 * 1024, 413))
     return checks
+
+
+def verify_live_limits():
+    # A graceful nginx reload may leave the first fresh connection on an old
+    # worker briefly. Retry ONLY these zero-body, unauthenticated fixed probes;
+    # a complete successful pass is required. Never retry a clinical POST.
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            return _probe_limits_once()
+        except OverlayError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.25)

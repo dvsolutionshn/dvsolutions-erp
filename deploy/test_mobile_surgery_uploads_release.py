@@ -169,6 +169,51 @@ class SurgeryNginxPatchTests(unittest.TestCase):
         self.assertEqual(sum(row["status"] == 100 for row in results), 4)
         self.assertEqual(sum(row["status"] == 413 for row in results), 9)
 
+    def test_live_verification_retries_transient_worker_error_then_checks_whole_policy(self):
+        clock = [100.0]
+        attempts = [0]
+
+        def probe(path, length, expected):
+            attempts[0] += 1
+            if attempts[0] == 1:
+                raise nginx.OverlayError("Previous worker retained the old body limit")
+            return {"path": path, "declared_bytes": length, "status": expected, "body_bytes_sent": 0}
+
+        def advance(seconds):
+            self.assertGreater(seconds, 0)
+            self.assertLessEqual(seconds, .25)
+            clock[0] += seconds
+
+        with patch.object(nginx, "header_probe", side_effect=probe) as mocked, patch.object(
+            nginx.time, "monotonic", side_effect=lambda: clock[0],
+        ), patch.object(nginx.time, "sleep", side_effect=advance) as sleep:
+            results = nginx.verify_live_limits()
+        self.assertEqual(mocked.call_count, 14)
+        self.assertEqual(sleep.call_count, 1)
+        self.assertEqual(len(results), 13)
+        self.assertEqual(len({(row["path"], row["declared_bytes"]) for row in results}), 13)
+        self.assertEqual(sum(row["status"] == 100 for row in results), 4)
+        self.assertEqual(sum(row["status"] == 413 for row in results), 9)
+        self.assertTrue(all(row["body_bytes_sent"] == 0 for row in results))
+
+    def test_live_verification_permanent_error_stops_with_bounded_retry_window(self):
+        clock = [0.0]
+
+        def advance(seconds):
+            self.assertGreater(seconds, 0)
+            self.assertLessEqual(seconds, .25)
+            clock[0] += seconds
+
+        with patch.object(nginx, "header_probe", side_effect=nginx.OverlayError("Unchanged wrong limit")) as probe, patch.object(
+            nginx.time, "monotonic", side_effect=lambda: clock[0],
+        ), patch.object(nginx.time, "sleep", side_effect=advance) as sleep:
+            with self.assertRaises(nginx.OverlayError):
+                nginx.verify_live_limits()
+        self.assertGreaterEqual(probe.call_count, 1)
+        self.assertLessEqual(probe.call_count, 21)
+        self.assertLessEqual(sleep.call_count, 20)
+        self.assertLessEqual(clock[0], 5.0)
+
     def test_header_probe_sends_no_body_credentials_or_patient_identifiers(self):
         stream, connection, context = Mock(), Mock(), Mock()
         stream.__enter__ = Mock(return_value=stream)
