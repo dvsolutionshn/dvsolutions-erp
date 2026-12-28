@@ -2397,6 +2397,8 @@ def agenda_mobile(request, empresa_slug):
         if empresa_agenda.id != empresa.id:
             _asegurar_pacientes_empresas_clinicas(empresa_agenda)
     form, objeto = _formulario_agenda(request, empresa, empresa_agenda)
+    from .mobile_professional_names import respetar_nombre_profesional_app
+    respetar_nombre_profesional_app(form, empresa)
     if request.method == "POST" and form.is_valid():
         try:
             cita, creadas = _guardar_cita_formulario(request, empresa_agenda, form, objeto)
