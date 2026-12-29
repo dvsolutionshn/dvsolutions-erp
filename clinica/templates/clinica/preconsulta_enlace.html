@@ -1,9 +1,10 @@
 {% extends "core/erp_base.html" %}
+{% load tz %}
 
 {% block title %}Enlace de historia clinica {{ tipo_nombre }} - {{ paciente.nombre }}{% endblock %}
 {% block header_kicker %}{% if enlace_sin_datos_previos %}Invitación privada{% else %}Expediente {{ paciente.expediente_codigo }}{% endif %}{% endblock %}
 {% block header_title %}Enlace seguro generado{% endblock %}
-{% block header_description %}Comparte este acceso únicamente con el paciente. Vence en siete días y deja de aceptar cambios al completarse.{% endblock %}
+{% block header_description %}Comparte este acceso únicamente con el paciente y revisa su fecha límite vigente. Deja de aceptar cambios al completarse.{% endblock %}
 
 {% block topbar_actions %}
 {% if erp_access.control_enlaces_historia %}<a class="erp-btn-secondary" href="{% url 'clinica_control_enlaces_historia' empresa.slug %}{% if modo_app %}?app=1{% endif %}">Bitácora de historias clínicas</a>{% endif %}
@@ -17,10 +18,21 @@
 {% endblock %}
 
 {% block content %}
+<style>
+    .preconsulta-link-notice{margin:18px 0;padding:16px;border:2px solid #258d83;border-radius:16px;background:#effbf8;color:#244d49;overflow-wrap:anywhere}.preconsulta-link-notice h2{margin:0 0 7px;color:#075f57;font-size:17px;line-height:1.35}.preconsulta-link-notice p{margin:0;font-size:13px;line-height:1.55}.preconsulta-link-notice .preconsulta-link-validity{margin-top:10px}.preconsulta-link-notice .preconsulta-link-deadline{margin-top:8px;padding:10px 12px;border-radius:10px;background:#fff;color:#123d39;font-weight:800}@media(max-width:720px){.preconsulta-link-notice{padding:13px}.preconsulta-link-notice h2{font-size:16px}}
+</style>
 <section class="erp-card" style="max-width:920px;margin:0 auto;">
     <div class="erp-kpi-label">Paciente</div>
     <h3 style="margin:6px 0;color:#102338;">{{ paciente.nombre }}</h3>
     <p class="erp-card-muted">Cita vinculada · {% if preconsulta.cita %}{{ preconsulta.cita.fecha_hora|date:"d/m/Y h:i A" }}{% else %}Sin registro{% endif %}</p>
+    <section class="preconsulta-link-notice" aria-labelledby="generatedPersonalLinkTitle" data-generated-personal-link-notice>
+        <h2 id="generatedPersonalLinkTitle">Enlace personal para su expediente</h2>
+        <p>Este enlace está vinculado únicamente al expediente de este paciente. Compártalo solo con ese paciente para proteger su información personal y clínica. <strong>No debe reenviarse ni usarse para registrar información de otra persona.</strong></p>
+        <p class="preconsulta-link-validity">Los enlaces se emiten con una vigencia inicial de una semana ({{ enlace_vigencia_dias|default:7 }} días).</p>
+        {% with fecha_limite=enlace_fecha_expiracion|default:preconsulta.fecha_expiracion %}
+        {% localtime off %}<p class="preconsulta-link-deadline">Fecha límite vigente de este enlace: <time datetime="{{ fecha_limite|date:'c' }}">{{ fecha_limite|date:"d/m/Y" }} a las {{ fecha_limite|date:"H:i" }}</time>{% if enlace_zona_horaria %} ({{ enlace_zona_horaria }}){% endif %}. El paciente debe completar y enviar antes de esa fecha.</p>{% endlocaltime %}
+        {% endwith %}
+    </section>
     <p class="erp-card-muted">Este es el único momento en que el enlace completo se muestra dentro del ERP.</p>
     <label for="preconsultaLink" style="display:block;margin:22px 0 7px;font-size:11px;font-weight:900;text-transform:uppercase;color:#4e6480;">Enlace de historia clinica</label>
     <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;">

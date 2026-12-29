@@ -129,6 +129,7 @@ from .historia_completitud import (
     contexto_estado_historia, historia_general_completada,
 )
 from .tokens import generar_token_preconsulta, hash_token_preconsulta
+from .history_link_validity import contexto_vigencia_enlace
 from .mobile_patients import (
     autorizar_pacientes_app,
     es_pacientes_app,
@@ -4800,6 +4801,7 @@ def _render_preconsulta_enlace(request, *, empresa, paciente, preconsulta, enlac
             "whatsapp_url": whatsapp_url,
             "tipo_nombre": tipo_nombre,
             "enlace_sin_datos_previos": delegado,
+            **contexto_vigencia_enlace(preconsulta),
             "puede_enviar_preconsulta_whatsapp": not delegado or (
                 bool(paciente.whatsapp or paciente.telefono)
                 and ConfiguracionCRM.objects.filter(empresa=empresa, whatsapp_activo=True).exists()
@@ -5204,6 +5206,8 @@ def preconsulta_publica(request, token):
             "formulario_paciente_existente": True,
             "paso_numero_inicial": 1,
             "registro_actividad_url": reverse("clinica_preconsulta_actividad", args=[token]),
+            "enlace_publico_personal": True,
+            **contexto_vigencia_enlace(preconsulta),
         },
     )
 
