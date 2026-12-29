@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_safe
 
 from core.access import interfaz_clinica_activa
-from core.clinical_permissions import LECTURAS_EXPEDIENTE_LIMITADO, puede_abrir_expediente_limitado
+from core.clinical_permissions import LECTURAS_EXPEDIENTE_LIMITADO, PERMISOS_CAPTURA_ESPECIALIDADES, puede_abrir_expediente_limitado
 from core.models import Empresa
 from crm.models import (
     ProgramaCamaraHiperbarica, ProgramaTerapiaPostQuirurgica,
@@ -79,11 +79,21 @@ def expediente(request, empresa_slug, paciente_id):
         if tipo == "enfermeria" and request.user.tiene_permiso_erp("puede_crear_recordatorios_paciente", empresa):
             agregar("Recordatorios de tratamiento", "clinica_recordatorios_paciente")
 
+    acciones_especialidades = []
+    nombres_tipos = {"medicina_estetica": "Medicina Estética", "capilar": "Capilar"}
+    for tipo, permiso in PERMISOS_CAPTURA_ESPECIALIDADES.items():
+        if request.user.tiene_permiso_erp(permiso, empresa):
+            acciones_especialidades.append({
+                "tipo": tipo, "titulo": nombres_tipos[tipo],
+                "url": _url(request, empresa, "clinica_captura_especialidad", paciente.pk, tipo),
+            })
+
     return _respuesta(request, empresa, "clinica/paciente_expediente.html", "clinica/mobile_patient_expediente.html", {
         "empresa": empresa,
         "paciente": paciente,
         **contexto_estado_historia(empresa, paciente),
         "acciones_expediente": acciones,
+        "acciones_especialidades": acciones_especialidades,
         "pacientes_url": _url(request, empresa, "clinica_pacientes"),
     })
 

@@ -1,0 +1,7 @@
+{% extends "clinica/mobile_patient_base.html" %}
+{% block mobile_title %}Registrar atención · {{ tipo_nombre }}{% endblock %}
+{% block mobile_kicker %}Especialidades{% endblock %}
+{% block mobile_page_title %}Registrar atención{% endblock %}
+{% block mobile_header_description %}<p>{{ tipo_nombre }} · {{ paciente.nombre }}</p>{% endblock %}
+{% block mobile_back_url %}{{ capture_back_url }}{% endblock %}
+{% block mobile_content %}{% include "clinica/includes/limited_specialty_entry_form.html" %}{% endblock %}

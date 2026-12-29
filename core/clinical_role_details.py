@@ -53,6 +53,8 @@ DESCRIPCIONES_PERMISOS = {
     "puede_ver_evaluacion_integral": "Consultar evaluaciones clínicas integrales y funciones orgánicas.",
     "puede_editar_evaluacion_integral": "Registrar evaluaciones integrales y funciones orgánicas.",
     "puede_ver_capilar": "Consultar historias y controles capilares.",
+    "puede_registrar_medicina_estetica_limitada": "Registrar una nueva historia de la enfermedad actual, diagnóstico y plan de Medicina Estética. No permite consultar respuestas del paciente, notas anteriores ni editar registros existentes.",
+    "puede_registrar_capilar_limitado": "Registrar una nueva historia de la enfermedad actual, diagnóstico y plan Capilar. No permite consultar respuestas del paciente, notas anteriores ni editar registros existentes.",
     "puede_editar_capilar": "Registrar o editar historias y controles capilares.",
     "puede_ver_tricopigmentacion": "Consultar controles previos de tricopigmentación.",
     "puede_editar_tricopigmentacion": "Registrar o editar controles de tricopigmentación.",

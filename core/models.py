@@ -35,6 +35,7 @@ PERMISOS_CLINICOS_GRANULARES = {
     "puede_ver_diagnosticos", "puede_editar_diagnosticos",
     "puede_ver_evaluacion_integral", "puede_editar_evaluacion_integral",
     "puede_ver_capilar", "puede_editar_capilar",
+    "puede_registrar_medicina_estetica_limitada", "puede_registrar_capilar_limitado",
     "puede_ver_tricopigmentacion", "puede_editar_tricopigmentacion",
     "puede_ver_cirugia_clinica", "puede_editar_cirugia_clinica",
     "puede_ver_medicina_estetica", "puede_editar_medicina_estetica",
@@ -260,6 +261,8 @@ class RolSistema(models.Model):
     puede_ver_medicina_estetica = models.BooleanField(default=False)
     puede_editar_medicina_estetica = models.BooleanField(default=False)
     puede_crear_medicina_estetica = models.BooleanField(default=False)
+    puede_registrar_medicina_estetica_limitada = models.BooleanField(default=False, db_default=False)
+    puede_registrar_capilar_limitado = models.BooleanField(default=False, db_default=False)
     puede_ver_enfermeria = models.BooleanField(default=False)
     puede_ver_recetas = models.BooleanField(default=False)
     puede_crear_recetas = models.BooleanField(default=False)

@@ -1,0 +1,7 @@
+{% extends "core/erp_base.html" %}
+{% block title %}Registrar atención · {{ tipo_nombre }}{% endblock %}
+{% block header_kicker %}Especialidades{% endblock %}
+{% block header_title %}Registrar atención{% endblock %}
+{% block header_description %}{{ tipo_nombre }} · {{ paciente.nombre }}{% endblock %}
+{% block topbar_actions %}<a class="erp-btn-secondary" href="{{ capture_back_url }}">Volver al paciente</a>{% endblock %}
+{% block content %}{% include "clinica/includes/limited_specialty_entry_form.html" %}{% endblock %}

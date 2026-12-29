@@ -1,0 +1,25 @@
+{% load clinical_workflow %}
+<style>
+.limited-specialty{max-width:1120px;margin:0 auto;color:#16374c}.limited-specialty__meta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:18px 20px;margin-bottom:18px;background:#f3fafb;border:1px solid #d5e8ee;border-radius:20px}.limited-specialty__meta img{width:52px;height:52px;border-radius:50%;object-fit:cover}.limited-specialty__meta strong{display:block;font-size:17px}.limited-specialty__meta p{margin:5px 0 0;font-size:13px;color:#566f80}.limited-specialty__fields{display:grid;gap:16px}.limited-specialty__field{padding:20px;background:#fff;border:1px solid #d7e5f4;border-radius:20px;box-shadow:0 6px 20px rgba(31,78,112,.025)}.limited-specialty__field label{display:block;font-size:13px;font-weight:750;margin-bottom:8px}.limited-specialty textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;min-height:130px;border:1px solid #bdd4e8;border-radius:14px;padding:14px 16px;font:inherit;font-size:15px;line-height:1.6;color:#173a50;background:#fff}.limited-specialty textarea:focus{outline:2px solid #159eab;outline-offset:2px}.limited-specialty__actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;padding:20px 0}.limited-specialty__button{border:1px solid #bcdbe0;background:white;color:#087f85;border-radius:12px;padding:12px 18px;font:inherit;font-weight:750;cursor:pointer;text-decoration:none}.limited-specialty__button--primary{background:#087f85;color:#fff;border-color:#087f85}.limited-specialty__error{margin:8px 0;color:#b32b40;font-size:14px}.limited-specialty__alert{padding:14px 18px;margin-bottom:16px;border:1px solid #ffc5cd;background:#fff3f5;border-radius:14px}.limited-specialty__hint{margin:14px 2px 0;font-size:13px;color:#5a7182}@media(max-width:640px){.limited-specialty__field{padding:16px}.limited-specialty__meta{padding:16px}.limited-specialty__actions{display:grid;grid-template-columns:1fr}.limited-specialty__button{text-align:center}}
+</style>
+<section class="limited-specialty" data-limited-specialty-entry>
+  <div class="limited-specialty__meta">
+    {% if paciente.foto_perfil %}<img src="{{ paciente.foto_perfil.url }}" alt="Foto de {{ paciente.nombre }}">{% endif %}
+    <div><strong>{{ paciente.nombre }}</strong><p>{{ tipo_nombre }} · {{ capture_date|date:"d/m/Y H:i" }}<br>Registrado por {{ capture_author }}</p></div>
+  </div>
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% if modo_app %}<input type="hidden" name="app" value="1">{% endif %}
+    {% clinical_workflow form empresa paciente "especialidad_captura" tipo=tipo %}
+    {% if form.non_field_errors %}<div class="limited-specialty__alert" role="alert">{% for error in form.non_field_errors %}<p class="limited-specialty__error">{{ error }}</p>{% endfor %}</div>{% endif %}
+    <div class="limited-specialty__fields">
+      {% for field in form %}<div class="limited-specialty__field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<p class="limited-specialty__error" role="alert">{{ error }}</p>{% endfor %}</div>{% endfor %}
+    </div>
+    <p class="limited-specialty__hint">Se registrará una atención nueva. Mientras escribe se conserva un borrador privado; confirme el guardado al terminar.</p>
+    <div class="limited-specialty__actions">
+      <a class="limited-specialty__button" href="{{ capture_back_url }}">Volver</a>
+      <button class="limited-specialty__button" type="submit" name="estado" value="borrador">Guardar borrador</button>
+      <button class="limited-specialty__button limited-specialty__button--primary" type="submit" name="estado" value="finalizada">Guardar finalizada</button>
+    </div>
+  </form>
+</section>

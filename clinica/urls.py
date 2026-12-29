@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import clinical_workflow, expediente_limitado, nursing_reminders, views, views_gastos_adicionales, views_restricciones_citas
+from . import clinical_workflow, expediente_limitado, limited_specialty_entry, nursing_reminders, views, views_gastos_adicionales, views_restricciones_citas
 from .specialty_reminders import recordatorios_especialidad
 
 
@@ -30,6 +30,7 @@ urlpatterns = [
     path("enlaces-historia/", views.control_enlaces_historia_clinica, name="clinica_control_enlaces_historia"),
     path("pacientes/<int:paciente_id>/", views.paciente_detalle, name="clinica_paciente_detalle"),
     path("pacientes/<int:paciente_id>/expediente/", expediente_limitado.expediente, name="clinica_paciente_expediente"),
+    path("pacientes/<int:paciente_id>/especialidades/<str:tipo>/captura/", limited_specialty_entry.captura_especialidad, name="clinica_captura_especialidad"),
     path("pacientes/<int:paciente_id>/restriccion/", views_restricciones_citas.restringir, name="clinica_restringir_citas_paciente"),
     path("pacientes/<int:paciente_id>/restriccion/habilitar/", views_restricciones_citas.habilitar, name="clinica_habilitar_citas_paciente"),
     path("pacientes/<int:paciente_id>/editar/", views.editar_paciente, name="clinica_editar_paciente"),

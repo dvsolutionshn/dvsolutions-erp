@@ -82,6 +82,7 @@ PERMISOS_MODULO = {
         "puede_crear_recordatorios_paciente", "puede_restringir_citas_paciente",
         "puede_habilitar_citas_paciente", "puede_ver_motivo_restriccion_paciente",
         "puede_ver_historia_clinica", "puede_crear_historia_clinica", "puede_editar_historia_clinica",
+        "puede_registrar_medicina_estetica_limitada", "puede_registrar_capilar_limitado",
         "puede_ver_anexos_clinicos", "puede_subir_anexos_clinicos", "puede_eliminar_anexos_clinicos",
         "puede_descargar_anexos_clinicos", "puede_ver_recetas", "puede_crear_recetas",
         "puede_enviar_recetas", "puede_ver_gastos_adicionales", "puede_crear_gastos_adicionales",

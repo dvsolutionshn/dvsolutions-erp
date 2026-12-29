@@ -20,4 +20,14 @@
     <a class="erp-card" href="{{ accion.url }}"><strong>{{ accion.titulo }}</strong></a>
     {% endfor %}
 </nav>
+{% if acciones_especialidades %}
+<section class="erp-card" aria-labelledby="especialidades-captura-titulo" style="margin-top:22px;padding:22px">
+    <h2 id="especialidades-captura-titulo" style="margin:0 0 16px">Especialidades</h2>
+    <nav class="erp-grid" aria-label="Especialidades">
+        {% for accion in acciones_especialidades %}
+        <a class="erp-card" href="{{ accion.url }}"><strong>{{ accion.titulo }}</strong></a>
+        {% endfor %}
+    </nav>
+</section>
+{% endif %}
 {% endblock %}

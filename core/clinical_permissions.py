@@ -67,6 +67,8 @@ PERMISOS_CLINICOS = (
         ("puede_editar_evaluacion_integral", "Editar evaluación médica integral"),
     )),
     ("Especialidades clínicas", (
+        ("puede_registrar_medicina_estetica_limitada", "Registrar HEA, diagnóstico y plan de Medicina Estética sin ver historial"),
+        ("puede_registrar_capilar_limitado", "Registrar HEA, diagnóstico y plan Capilar sin ver historial"),
         ("puede_ver_capilar", "Ver historias capilares"),
         ("puede_crear_capilar", "Crear historias capilares"),
         ("puede_editar_capilar", "Editar historias capilares"),
@@ -353,6 +355,13 @@ PERMISOS_HISTORIA_POR_TIPO = {
     "camara_hiperbarica": ("puede_ver_camara_hiperbarica", "puede_escribir_camara_hiperbarica", "puede_escribir_camara_hiperbarica"),
     "terapias_postquirurgicas": ("puede_ver_postquirurgicas", "puede_escribir_postquirurgicas", "puede_escribir_postquirurgicas"),
 }
+
+# Captura nueva de texto únicamente: no equivale a consultar ni editar historias.
+PERMISOS_CAPTURA_ESPECIALIDADES = {
+    "medicina_estetica": "puede_registrar_medicina_estetica_limitada",
+    "capilar": "puede_registrar_capilar_limitado",
+}
+TIPOS_CAPTURA_ESPECIALIDADES = tuple(PERMISOS_CAPTURA_ESPECIALIDADES)
 PERMISOS_ACCESO_HISTORIAL = tuple(dict.fromkeys(
     (
         "puede_ver_historia_clinica", "puede_crear_historia_clinica", "puede_editar_historia_clinica",
@@ -405,6 +414,7 @@ LECTURAS_EXPEDIENTE_LIMITADO = {
 }
 
 PERMISOS_EXPEDIENTE_LIMITADO = (
+    *PERMISOS_CAPTURA_ESPECIALIDADES.values(),
     "puede_enviar_enlace_historia_clinica",
     "puede_crear_recordatorios_paciente",
     "puede_ver_planes_tratamiento",
@@ -677,6 +687,13 @@ def permiso_clinica_granular(path_suffix, method="GET", *, v2=False, v3=False, h
     action = parts[2:]
     if not action:
         return "puede_ver_datos_generales_paciente"
+    if action[0] == "especialidades":
+        if (
+            len(action) == 3 and action[1] in TIPOS_CAPTURA_ESPECIALIDADES
+            and action[2] == "captura" and method in {"GET", "HEAD", "POST"}
+        ):
+            return PERMISOS_CAPTURA_ESPECIALIDADES[action[1]]
+        return "__denegar__"
     if historial_limitado and (
         action[0] in {"preconsulta", "historia-clinica"}
         or action in (["historias"], ["historias", "consolidado"])

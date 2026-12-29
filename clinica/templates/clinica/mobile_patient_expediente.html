@@ -12,6 +12,7 @@
 {% if erp_access.enviar_enlace_historia_clinica %}
 {% include "clinica/includes/enviar_enlace_historia_clinica.html" with modo_app=True clase_formulario="mi-card" clase_boton="mi-button secondary" %}
 {% endif %}
+{% if acciones_expediente or not acciones_especialidades %}
 <section class="mi-card">
   <h2>Acciones del expediente</h2>
   <div class="mp-shortcuts">
@@ -22,4 +23,15 @@
     {% endfor %}
   </div>
 </section>
+{% endif %}
+{% if acciones_especialidades %}
+<section class="mi-card" aria-labelledby="especialidades-captura-titulo">
+  <h2 id="especialidades-captura-titulo">Especialidades</h2>
+  <div class="mp-shortcuts" aria-label="Especialidades">
+    {% for accion in acciones_especialidades %}
+    <a href="{{ accion.url }}"><strong>{{ accion.titulo }}</strong><i aria-hidden="true">›</i></a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

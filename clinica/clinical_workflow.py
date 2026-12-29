@@ -9,6 +9,7 @@ import json
 import threading
 import uuid
 from functools import wraps
+from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django import forms
@@ -42,6 +43,7 @@ MAX_AGE = 7 * 24 * 60 * 60
 MAX_BODY = 1024 * 1024
 KINDS = {
     "especialidad": ("clinica", "HistoriaClinicaEspecialidad", "Historia clínica"),
+    "especialidad_captura": ("clinica", "HistoriaClinicaEspecialidad", "Atención de especialidad"),
     "evaluacion": ("clinica", "HistoriaClinicaEspecialidad", "Evaluación médica integral"),
     "tricopigmentacion": ("clinica", "HistoriaClinicaEspecialidad", "Tricopigmentación"),
     "camara": ("crm", "SesionCamaraHiperbarica", "Cámara hiperbárica"),
@@ -106,6 +108,10 @@ def _authorize(request, scope, *, receipt=False):
         raise PermissionDenied("No tiene acceso al formulario de esta empresa.")
     if rol_solo_lectura(user, empresa, "clinica"):
         raise PermissionDenied("Su acceso a Clínica es de sólo lectura.")
+    if scope["kind"] == "especialidad_captura":
+        from .limited_specialty_entry import validar_contrato_captura
+
+        validar_contrato_captura(scope)
     paciente = get_object_or_404(Paciente.objects.only("id", "empresa_id", "nombre"), pk=scope.get("patient"), empresa=empresa)
     instance = None
     if scope.get("object"):
@@ -119,7 +125,11 @@ def _authorize(request, scope, *, receipt=False):
                 raise WorkflowConflict("El registro fue actualizado en otra ventana. Sus cambios no se han sobrescrito.")
     from .views import _puede_historia_tipo
     kind, tipo = scope["kind"], scope.get("tipo", "")
-    if kind == "especialidad":
+    if kind == "especialidad_captura":
+        from .limited_specialty_entry import puede_capturar_especialidad
+
+        allowed = puede_capturar_especialidad(user, empresa, tipo)
+    elif kind == "especialidad":
         from core.clinical_permissions import historial_paciente_limitado
 
         if historial_paciente_limitado(user, empresa):
@@ -288,7 +298,7 @@ def build_workflow_config(request, form, empresa, paciente, kind, *, tipo="", in
         instance = get_object_or_404(model, pk=instance.pk, empresa=empresa, paciente=paciente)
     else:
         instance = None
-    if kind == "especialidad":
+    if kind in {"especialidad", "especialidad_captura"}:
         tipo = tipo or getattr(instance, "tipo", "") or getattr(main_form, "tipo", "")
         if tipo not in dict(apps.get_model("clinica", "HistoriaClinicaEspecialidad").TIPO_CHOICES):
             return None
@@ -518,6 +528,16 @@ def _metadata(request):
 def _check_source(request, scope):
     if request.path != scope["path"] or (request.resolver_match and request.resolver_match.view_name != scope["route"]):
         raise PermissionDenied("La confirmación corresponde a otro formulario.")
+    if scope["kind"] == "especialidad_captura":
+        from .limited_specialty_entry import validar_solicitud_captura
+        from .mobile_patients import es_pacientes_app
+
+        # También validar antes del atajo idempotente: un reenvío no admite
+        # campos adicionales ni puede cambiar el contrato web/móvil.
+        validar_solicitud_captura(request)
+        empresa = get_object_or_404(Empresa, pk=scope["company"], slug=scope["slug"])
+        if bool(es_pacientes_app(request, empresa)) != scope.get("app"):
+            raise PermissionDenied("La presentación del formulario cambió.")
     if {key for key in ("programa", "sesion", "fase") if key in request.GET} != set(scope["query"]):
         raise PermissionDenied("El contexto del formulario cambió.")
     for key, value in scope["query"].items():
@@ -613,8 +633,8 @@ def clinical_workflow_view(view):
                     if threading.get_ident() == source_thread and instance.empresa_id == scope["company"] and instance.paciente_id == scope["patient"]:
                         if scope["kind"] == "general" and instance.estado != "completada":
                             return
-                        if scope["kind"] in {"especialidad", "evaluacion", "tricopigmentacion"}:
-                            wanted = scope["tipo"] if scope["kind"] == "especialidad" else "evaluacion_integral" if scope["kind"] == "evaluacion" else "tricopigmentacion"
+                        if scope["kind"] in {"especialidad", "especialidad_captura", "evaluacion", "tricopigmentacion"}:
+                            wanted = scope["tipo"] if scope["kind"] in {"especialidad", "especialidad_captura"} else "evaluacion_integral" if scope["kind"] == "evaluacion" else "tricopigmentacion"
                             if instance.tipo != wanted:
                                 return
                         if scope.get("object") and instance.pk != scope["object"] and scope["kind"] != "general":
@@ -680,10 +700,16 @@ def success_view(request, empresa_slug, paciente_id, receipt_id):
     anchor = "clinical-record-" + receipt.modelo + "-" + str(receipt.registro_id)
     destination = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, parsed.query, anchor))
     app_mode = bool(receipt.contrato.get("app"))
+    paciente_visible = receipt.paciente
+    if receipt.contrato["kind"] == "especialidad_captura":
+        paciente_visible = SimpleNamespace(
+            pk=receipt.paciente_id, id=receipt.paciente_id,
+            empresa_id=receipt.empresa_id, nombre=receipt.paciente.nombre,
+        )
     return render(request, "clinica/clinical_save_success_mobile.html" if app_mode else "clinica/clinical_save_success.html", {
         "receipt": {"status_label": receipt.estado_label, "nombre_formulario": receipt.nombre_formulario,
                     "created_at": receipt.fecha, "record_id": receipt.registro_id, "was_created": receipt.creado},
-        "empresa": receipt.empresa, "paciente": receipt.paciente, "patient_name": receipt.paciente.nombre,
+        "empresa": receipt.empresa, "paciente": paciente_visible, "patient_name": paciente_visible.nombre,
         "success_title": "Guardado exitoso", "status_label": receipt.estado_label,
         "destination_url": destination, "continue_url": destination, "app_mode": app_mode,
     })
