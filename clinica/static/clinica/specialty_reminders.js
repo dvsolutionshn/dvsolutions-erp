@@ -10,6 +10,7 @@
   const FORM = '[data-specialty-reminder-form]';
   const TYPE_FORM = '[data-specialty-reminder-type-form]';
   const POST_UNCERTAIN = 'No se pudo confirmar si el recordatorio se guardó. Actualice la lista y revísela antes de programarlo nuevamente.';
+  const CAPTURE_POST_UNCERTAIN = 'No se pudo confirmar si el recordatorio se guardó. Consulte a la doctora para verificarlo en el calendario antes de programarlo nuevamente.';
   const TYPE_UNCERTAIN = 'No se pudo confirmar si el tipo de recordatorio se creó. Actualice y revise el catálogo antes de crearlo otra vez.';
   const GET_FAILED = 'No se pudieron cargar los recordatorios. Puede volver a consultar sin salir de la atención.';
   let initialized = false;
@@ -32,7 +33,8 @@
   function attentionFrom(button) {
     const fields = [...(button.closest('form')?.querySelectorAll('input') || [])]
       .filter(field => field.name === 'fecha_atencion' || field.name?.endsWith('-fecha_atencion'));
-    return fields.length === 1 ? attentionValue(fields[0].value) : '';
+    if (fields.length === 1) return attentionValue(fields[0].value);
+    return fields.length === 0 ? attentionValue(button.dataset?.reminderAttentionValue) : '';
   }
 
   function safeURL(value) {
@@ -41,8 +43,9 @@
       url.origin !== root.location.origin || !['https:', 'http:'].includes(url.protocol)
       || url.username || url.password
       || !/\/pacientes\/\d+\/recordatorios-tratamiento\/especialidad\/[a-z_]+\/$/.test(url.pathname)
-      || [...url.searchParams.keys()].some(key => !['app', 'fecha_atencion'].includes(key))
+      || [...url.searchParams.keys()].some(key => !['app', 'fecha_atencion', 'captura'].includes(key))
       || (url.searchParams.has('app') && (url.searchParams.getAll('app').length !== 1 || url.searchParams.get('app') !== '1'))
+      || (url.searchParams.has('captura') && (url.searchParams.getAll('captura').length !== 1 || url.searchParams.get('captura') !== '1'))
       || (url.searchParams.has('fecha_atencion') && (url.searchParams.getAll('fecha_atencion').length !== 1 || !attentionValue(url.searchParams.get('fecha_atencion'))))
     ) throw new RequestError('Este acceso a recordatorios no está disponible. Actualice la pantalla e inténtelo nuevamente.');
     url.hash = '';
@@ -373,7 +376,8 @@
     const previousNodes = preserve ? [...body.childNodes] : [];
     const checking = uncertain.has(currentURL);
     const checkingType = uncertainTypes.has(currentURL);
-    setNotice([checking ? POST_UNCERTAIN : '', checkingType ? TYPE_UNCERTAIN : ''].filter(Boolean).join(' '));
+    const captureMode = new root.URL(currentURL).searchParams.get('captura') === '1';
+    setNotice([checking ? (captureMode ? CAPTURE_POST_UNCERTAIN : POST_UNCERTAIN) : '', checkingType ? TYPE_UNCERTAIN : ''].filter(Boolean).join(' '));
     body.textContent = '';
     const loading = root.document.createElement('p'); loading.className = 'specialty-reminder-loading'; loading.textContent = 'Cargando recordatorios…'; body.append(loading);
     body.setAttribute('aria-busy', 'true'); refreshButton.disabled = true;
@@ -381,19 +385,21 @@
     try {
       const payload = await requestJSON(currentURL, { signal: activeController.signal });
       if (requestId !== generation || !dialog.open) return;
-      uncertain.delete(currentURL);
+      // A capture-only dialog intentionally has no previous-reminder list.
+      // Reloading that catalogue cannot confirm an uncertain earlier write.
+      if (!captureMode) uncertain.delete(currentURL);
       uncertainTypes.delete(currentURL);
       render(payload);
       restoreSnapshot(previous);
       if (checking || checkingType) setNotice([
-        checking ? 'La programación anterior no se pudo confirmar. Revise la lista antes de programar el mismo recordatorio otra vez.' : '',
+        checking ? (captureMode ? CAPTURE_POST_UNCERTAIN : 'La programación anterior no se pudo confirmar. Revise la lista antes de programar el mismo recordatorio otra vez.') : '',
         checkingType ? 'La creación anterior no se pudo confirmar. Revise el catálogo antes de crear el mismo tipo otra vez.' : '',
       ].filter(Boolean).join(' '));
     } catch (error) {
       if (requestId === generation && dialog.open) {
         body.replaceChildren(...previousNodes);
         lockUncertainSave();
-        setNotice(checking ? POST_UNCERTAIN : checkingType ? TYPE_UNCERTAIN : error.message);
+        setNotice(checking ? (captureMode ? CAPTURE_POST_UNCERTAIN : POST_UNCERTAIN) : checkingType ? TYPE_UNCERTAIN : error.message);
       }
     } finally {
       root.clearTimeout(timeout);
@@ -434,8 +440,9 @@
     if (saveButton) saveButton.textContent = isType ? 'Creando tipo…' : 'Enviando al calendario…';
     const activeController = new root.AbortController();
     const timeout = root.setTimeout(() => activeController.abort(), 20000);
+    const uncertainMessage = isType ? TYPE_UNCERTAIN : new root.URL(currentURL).searchParams.get('captura') === '1' ? CAPTURE_POST_UNCERTAIN : POST_UNCERTAIN;
     try {
-      const payload = await requestJSON(target, { method: 'POST', data, csrf, signal: activeController.signal, uncertainMessage: isType ? TYPE_UNCERTAIN : POST_UNCERTAIN });
+      const payload = await requestJSON(target, { method: 'POST', data, csrf, signal: activeController.signal, uncertainMessage });
       render(payload);
       if (isType) restoreSnapshot(previous);
       if (payload.ok) body.scrollTop = 0;

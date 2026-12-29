@@ -42,6 +42,11 @@ SAVED_FALLBACK_HTML = (
     'Los recordatorios confirmados quedaron guardados en el calendario. '
     'Cierre y vuelva a abrir para actualizar la lista.</p></div>'
 )
+CAPTURE_SAVED_FALLBACK_HTML = (
+    '<div data-specialty-reminder-content><p role="status" data-reminder-saved>'
+    'Los recordatorios confirmados quedaron guardados en el calendario. '
+    'Puede cerrar esta ventana y continuar con el formulario clínico.</p></div>'
+)
 TYPE_SAVED_FALLBACK_HTML = (
     '<div data-specialty-reminder-content><p role="status" data-reminder-type-saved>'
     'El tipo de recordatorio quedó guardado con su plazo. '
@@ -67,8 +72,15 @@ def puede_programar_recordatorios_enfermeria(usuario, empresa):
     )
 
 
-def puede_usar_recordatorios_especialidad(usuario, empresa, tipo):
+def puede_usar_recordatorios_especialidad(usuario, empresa, tipo, *, captura=False):
     """No confundir permiso para escribir una historia con permiso para agendar."""
+    if captura:
+        from .limited_specialty_entry import puede_capturar_especialidad
+
+        return bool(
+            puede_capturar_especialidad(usuario, empresa, tipo)
+            and puede_programar_recordatorios_enfermeria(usuario, empresa)
+        )
     from .views import _puede_historia_tipo
 
     if tipo == "enfermeria":
@@ -208,13 +220,15 @@ def _fecha_atencion(value, *, required=False):
         raise ValidationError("Revise la fecha de atención clínica.") from None
 
 
-def url_recordatorios_especialidad(empresa, paciente_id, tipo, *, app=False, fecha_atencion=""):
+def url_recordatorios_especialidad(empresa, paciente_id, tipo, *, app=False, fecha_atencion="", captura=False):
     url = reverse("clinica_recordatorios_especialidad", args=[empresa.slug, paciente_id, tipo])
     params = {}
     if app:
         params["app"] = "1"
     if fecha_atencion:
         params["fecha_atencion"] = fecha_atencion
+    if captura:
+        params["captura"] = "1"
     return url + ("?" + urlencode(params) if params else "")
 
 
@@ -242,12 +256,14 @@ def _items(empresa, paciente):
 
 def _fragment(request, empresa, paciente, tipo, rows, *, saved=False, message="", errors=(),
         warnings=(), blocked=False, blocked_message="", fecha_atencion=None, attention_value="",
-        catalogo=None, type_form=None, type_saved=False, type_message="", type_errors=()):
-    items = _items(empresa, paciente)
-    can_create_type = puede_crear_tipos_recordatorio(request.user, empresa, tipo)
+        catalogo=None, type_form=None, type_saved=False, type_message="", type_errors=(), captura=False):
+    # Capturing a new note does not grant access to earlier reminders or the
+    # shared type catalogue editor, even when the caller has broader permissions.
+    items = [] if captura else _items(empresa, paciente)
+    can_create_type = not captura and puede_crear_tipos_recordatorio(request.user, empresa, tipo)
     if paciente.no_agendar:
         blocked = True
-        blocked_message = blocked_message or mensaje_restriccion(paciente, request.user)
+        blocked_message = MENSAJE_NO_AGENDAR if captura else blocked_message or mensaje_restriccion(paciente, request.user)
     catalogo = catalogo if catalogo is not None else catalogo_recordatorios(empresa)
     rows = list(rows) or [RecordatorioTipoEspecialidadForm(
         empresa=empresa, fecha_atencion=fecha_atencion, catalogo=catalogo)]
@@ -269,8 +285,9 @@ def _fragment(request, empresa, paciente, tipo, rows, *, saved=False, message=""
         "reminder_schedule_enabled": schedule_enabled, "reminder_legacy": legacy,
         "reminder_max_rows": MAX_RECORDATORIOS,
         "reminder_items": items, "recordatorios_tratamiento": items,
+        "reminder_capture_mode": captura,
         "reminder_post_url": url_recordatorios_especialidad(empresa, paciente.pk, tipo,
-            app=request.GET.get("app") == "1", fecha_atencion=attention_value),
+            app=request.GET.get("app") == "1", fecha_atencion=attention_value, captura=captura),
         "reminder_saved": saved, "reminder_message": message,
         "reminder_errors": list(errors), "reminder_warnings": list(warnings),
         "reminder_blocked": blocked, "reminder_blocked_message": blocked_message or (message if blocked and not saved else ""),
@@ -286,7 +303,7 @@ def _respuesta_fragmento(request, empresa, paciente, tipo, rows, *, ok=False, st
         html = _fragment(request, empresa, paciente, tipo, rows, **kwargs)
     except Exception:
         if kwargs.get("saved"):
-            html = SAVED_FALLBACK_HTML
+            html = CAPTURE_SAVED_FALLBACK_HTML if kwargs.get("captura") else SAVED_FALLBACK_HTML
         elif kwargs.get("type_saved"):
             html = TYPE_SAVED_FALLBACK_HTML
         else:
@@ -333,16 +350,21 @@ def recordatorios_especialidad(request, empresa_slug, paciente_id, tipo):
         response = _json(status=405)
         response["Allow"] = "GET, HEAD, POST"
         return response
+    if "captura" in request.GET and request.GET.getlist("captura") != ["1"]:
+        return _json(status=400)
+    captura = request.GET.get("captura") == "1"
     empresa = Empresa.objects.filter(slug=empresa_slug, activa=True).first()
-    if not puede_usar_recordatorios_especialidad(request.user, empresa, tipo):
+    if not puede_usar_recordatorios_especialidad(request.user, empresa, tipo, captura=captura):
         return _json(status=403)
     crear_tipo = request.method == "POST" and request.POST.get("accion") == "crear_tipo"
-    if crear_tipo and not puede_crear_tipos_recordatorio(request.user, empresa, tipo):
+    if crear_tipo and (captura or not puede_crear_tipos_recordatorio(request.user, empresa, tipo)):
         return _json(status=403)
     typed = request.method == "POST" and "tipo_recordatorio[]" in request.POST
+    if captura and request.method == "POST" and not typed:
+        return _json(status=400)
     allowed = TYPE_POST_FIELDS if crear_tipo else TYPED_POST_FIELDS if typed else POST_FIELDS
     if (
-        set(request.GET) - {"app", "fecha_atencion"}
+        set(request.GET) - {"app", "fecha_atencion", "captura"}
         or ("app" in request.GET and request.GET.getlist("app") != ["1"])
         or any(len(request.GET.getlist(key)) != 1 for key in request.GET)
         or request.FILES
@@ -362,21 +384,24 @@ def recordatorios_especialidad(request, empresa_slug, paciente_id, tipo):
             return _json(status=400)
         attention_value = body_base or attention_value
     try:
-        attention = _fecha_atencion(attention_value, required=typed)
+        attention = _fecha_atencion(attention_value, required=typed or captura)
     except ValidationError:
         return _json(status=400)
     if request.method == "HEAD":
         return _json(ok=True)
-    paciente = Paciente.objects.filter(pk=paciente_id, empresa=empresa).first()
+    pacientes = Paciente.objects.filter(pk=paciente_id, empresa=empresa)
+    if captura:
+        pacientes = pacientes.only("pk", "empresa_id", "nombre", "no_agendar")
+    paciente = pacientes.first()
     if paciente is None:
         return _json(status=404)
     catalogo = catalogo_recordatorios(empresa)
-    ctx = {"fecha_atencion": attention, "attention_value": attention_value, "catalogo": catalogo}
+    ctx = {"fecha_atencion": attention, "attention_value": attention_value, "catalogo": catalogo, "captura": captura}
     initial_rows = [RecordatorioTipoEspecialidadForm(empresa=empresa, fecha_atencion=attention, catalogo=catalogo)]
     if request.method == "GET":
         blocked = bool(paciente.no_agendar)
         return _respuesta_fragmento(request, empresa, paciente, tipo, initial_rows, ok=True,
-            blocked=blocked, message=mensaje_restriccion(paciente, request.user) if blocked else "", **ctx)
+            blocked=blocked, message=(MENSAJE_NO_AGENDAR if captura else mensaje_restriccion(paciente, request.user)) if blocked else "", **ctx)
     if crear_tipo:
         form = CrearTipoRecordatorioForm(request.POST, auto_id="reminder-type-%s")
         if not form.is_valid():
@@ -410,7 +435,7 @@ def recordatorios_especialidad(request, empresa_slug, paciente_id, tipo):
         validar_paciente_para_cita(paciente.pk, empresa.pk, usuario=request.user)
     except ValidationError as exc:
         return _respuesta_fragmento(request, empresa, paciente, tipo, rows,
-            blocked=True, message=" ".join(exc.messages), status=403, **ctx)
+            blocked=True, message=MENSAJE_NO_AGENDAR if captura else " ".join(exc.messages), status=403, **ctx)
     if not all([form.is_valid() for form in rows]):
         return _respuesta_fragmento(request, empresa, paciente, tipo, rows, status=400, **ctx)
     resultado = ResultadoRecordatorios()
@@ -439,7 +464,7 @@ def recordatorios_especialidad(request, empresa_slug, paciente_id, tipo):
     blocked = resultado.restriccion or any(MENSAJE_NO_AGENDAR in error for error in resultado.errores)
     if not resultado.creadas:
         return _respuesta_fragmento(request, empresa, paciente, tipo, rows,
-            blocked=blocked, message=" ".join(resultado.errores) if blocked else "",
+            blocked=blocked, message=(MENSAJE_NO_AGENDAR if captura else " ".join(resultado.errores)) if blocked else "",
             errors=[] if blocked else resultado.errores, status=403 if blocked else 400, **ctx)
     message = f"{resultado.creadas} recordatorio(s) guardado(s) en el calendario."
     if pending:
@@ -447,4 +472,4 @@ def recordatorios_especialidad(request, empresa_slug, paciente_id, tipo):
     return _respuesta_fragmento(request, empresa, paciente, tipo, pending or initial_rows,
         ok=True, status=201, saved=True, message=message, errors=[] if blocked else resultado.errores,
         warnings=resultado.advertencias, blocked=blocked,
-        blocked_message=" ".join(resultado.errores) if blocked else "", **ctx)
+        blocked_message=(MENSAJE_NO_AGENDAR if captura else " ".join(resultado.errores)) if blocked else "", **ctx)

@@ -168,13 +168,15 @@ def captura_especialidad(request, empresa_slug, paciente_id, tipo):
         pk=paciente.pk, id=paciente.pk, empresa_id=empresa.pk,
         nombre=paciente.nombre, foto_perfil=paciente.foto_perfil,
     )
+    ahora = timezone.localtime()
     response = render_pacientes_app(
         request, empresa, "clinica/limited_specialty_entry.html", "clinica/mobile_limited_specialty_entry.html", {
             "empresa": empresa, "paciente": paciente_visible, "form": form,
             "tipo": tipo, "tipo_nombre": dict(HistoriaClinicaEspecialidad.TIPO_CHOICES)[tipo],
             "capture_back_url": _regreso(request, empresa, paciente),
             "capture_author": request.user.get_full_name().strip() or request.user.get_username(),
-            "capture_date": timezone.localtime(),
+            "capture_date": ahora,
+            "capture_reminder_attention": ahora.strftime("%Y-%m-%dT%H:%M"),
         },
     )
     response["Cache-Control"] = "private, no-store"
