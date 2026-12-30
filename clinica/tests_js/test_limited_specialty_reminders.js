@@ -57,13 +57,22 @@ async function run() {
       assert.throws(() => safeURL(invalid));
     }
   }
-  {
+  for (const { app, uncertain } of [{ app: false }, { app: true }, { app: false, uncertain: true }]) {
     const { doc, clinical, inputs, opener } = fixture();
     const calls = [];
-    let rendered, currentURL = '';
-    doc.renderFragment = () => {
+    // Reproduce the original Django action, with fecha_atencion before captura.
+    // The opener starts with captura and adds the attention date on click.
+    const prefix = new URL(target).pathname + (app ? '?app=1&' : '?');
+    opener.dataset.remindersUrl = prefix + 'captura=1';
+    const action = prefix + 'fecha_atencion=' + encodeURIComponent(date) + '&captura=1';
+    let rendered;
+    doc.renderFragment = html => {
+      if (html.includes('data-reminder-saved')) {
+        const saved = doc.createElement('div'); saved.dataset.reminderSaved = '';
+        return [saved];
+      }
       rendered = calendarFixture(doc);
-      rendered.form.setAttribute('action', currentURL);
+      rendered.form.setAttribute('action', action);
       const base = doc.createElement('input'); base.name = 'fecha_atencion'; base.value = date;
       rendered.form.append(base);
       const wrap = doc.createElement('div'); wrap.dataset.specialtyReminderContent = '';
@@ -78,9 +87,10 @@ async function run() {
     const client = createClient(environment({
       document: doc, FormData: Payload,
       fetch: async (url, options) => {
-        currentURL = url; calls.push([url, options]);
-        if (options.method === 'POST') throw Error('SYNTHETIC UNCERTAIN RESPONSE');
-        return reply();
+        calls.push([url, options]);
+        if (options.method === 'GET') return reply();
+        if (uncertain) throw Error('SYNTHETIC UNCERTAIN RESPONSE');
+        return reply(201, { ok: true, html: '<div data-specialty-reminder-content data-reminder-saved></div>' });
       },
       setTimeout(callback, duration) { const timer = setTimeout(callback, duration); timer.unref(); return timer; }, clearTimeout,
     }));
@@ -90,14 +100,35 @@ async function run() {
     assert.equal(dialog.parentElement, doc.body);
     assert.equal(dialog.closest('form'), null, 'The reminder form never becomes nested inside the three clinical fields.');
     assert.equal(calls[0][1].method, 'GET');
+    assert.equal(new URL(calls[0][0]).searchParams.get('app'), app ? '1' : null);
     assert.equal(new URL(calls[0][0]).searchParams.get('captura'), '1');
     assert.equal(new URL(calls[0][0]).searchParams.get('fecha_atencion'), date);
     assert.equal(clinical.querySelectorAll('input').filter(field => field.name === 'fecha_atencion').length, 0);
     rendered.botox.checked = true;
     rendered.form.dispatch('input', { target: rendered.botox }); rendered.form.dispatch('change', { target: rendered.botox });
+    rendered.form.querySelector('[name="profesional[]"]').value = '123';
     assert.equal(rendered.submit.disabled, false);
-    dialog.dispatch('submit', { target: rendered.form, preventDefault() {} }); await flush();
-    assert.equal(calls.length, 2);
+    const submit = () => dialog.dispatch('submit', { target: rendered.form, preventDefault() {} });
+    const notice = dialog.children.find(node => node.className === 'specialty-reminder-notice');
+    for (const invalid of [
+      action.replace('/42/', '/43/'),
+      action.replace('2026-01-31', '2026-01-30'),
+      action.replace('&captura=1', ''),
+      action + '&captura=1',
+      app ? action.replace('app=1&', '') : action + '&app=1',
+    ]) {
+      rendered.form.setAttribute('action', invalid);
+      submit(); await flush();
+      assert.equal(calls.length, 1, 'A different or ambiguous reminder target must never receive a POST.');
+      assert.equal(notice.hidden, false);
+    }
+    rendered.form.setAttribute('action', action);
+    submit(); submit(); await flush();
+    assert.equal(calls.length, 2, 'A double click on the Django action must issue exactly one POST.');
+    assert.equal(calls[1][1].method, 'POST');
+    assert.equal(new URL(calls[1][0]).pathname, new URL(target).pathname);
+    assert.deepEqual([...new URL(calls[1][0]).searchParams].sort(), [...new URL(calls[0][0]).searchParams].sort());
+    assert.equal(calls[1][1].body.get('profesional[]'), '123');
     const names = calls[1][1].body.values.map(field => field[0]);
     assert.deepEqual(names.sort(), ['tipo_recordatorio[]', 'hora[]', 'periodo[]', 'profesional[]', 'nota[]', 'fecha_atencion'].sort());
     for (const input of inputs) {
@@ -106,8 +137,13 @@ async function run() {
       assert.ok(!names.includes(input.name));
     }
     assert.equal(clinical.listeners.submit, undefined, 'Opening or saving a reminder does not submit the clinical form.');
+    if (!uncertain) {
+      assert.equal(notice.hidden, true);
+      assert.ok(dialog.querySelector('[data-reminder-saved]'), 'The successful POST must display the server confirmation.');
+      dialog.close();
+      continue;
+    }
     assert.equal(rendered.submit.disabled, true, 'An uncertain calendar write remains locked.');
-    const notice = dialog.children.find(node => node.className === 'specialty-reminder-notice');
     assert.match(notice.textContent, /doctora/i);
     assert.match(notice.textContent, /calendario/i);
     assert.doesNotMatch(notice.textContent, /revise la lista|actualice la lista/i);

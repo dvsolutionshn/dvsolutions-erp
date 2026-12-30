@@ -48,6 +48,9 @@
       || (url.searchParams.has('captura') && (url.searchParams.getAll('captura').length !== 1 || url.searchParams.get('captura') !== '1'))
       || (url.searchParams.has('fecha_atencion') && (url.searchParams.getAll('fecha_atencion').length !== 1 || !attentionValue(url.searchParams.get('fecha_atencion'))))
     ) throw new RequestError('Este acceso a recordatorios no está disponible. Actualice la pantalla e inténtelo nuevamente.');
+    // The opener appends the attention date. A server-rendered action may
+    // serialize the same validated parameters in a different order.
+    url.searchParams.sort();
     url.hash = '';
     return url.href;
   }
@@ -423,7 +426,7 @@
     let target;
     try {
       target = safeURL(form.getAttribute('action') || currentURL);
-      if (target !== currentURL) throw new RequestError(GET_FAILED);
+      if (target !== currentURL) throw new RequestError('Los datos del recordatorio cambiaron. Cierre la ventana y vuelva a abrirla antes de enviarlo.');
       if (!isType && form.dataset.reminderMode !== 'legacy' && (!attentionFrom(opener) || attentionFrom(opener) !== form.dataset.reminderAttentionValue)) {
         throw new RequestError('La fecha de atención cambió. Cierre y vuelva a abrir los recordatorios para calcular las fechas nuevas.');
       }

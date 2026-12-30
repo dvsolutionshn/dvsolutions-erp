@@ -236,7 +236,17 @@ class LimitedSpecialtyReminderTests(TestCase):
                 for app in (False, True):
                     with self.subTest(company=patient.empresa.slug, tipo=tipo, app=app):
                         with patch("clinica.specialty_reminders._items", side_effect=AssertionError("Do not read old reminders after save")):
-                            response = self.client.post(self.reminder_url(patient, tipo, app), self.payload(patient))
+                            page = self.client.get(self.capture_url(patient, tipo, app))
+                            button, = (attrs for tag, attrs, _ in reminder_cases._ReminderMarkup(page.content.decode()).events
+                                       if tag == "button" and "data-specialty-reminders-open" in attrs)
+                            # Cached clients append the date and compare the entire action before posting.
+                            target = button["data-reminders-url"] + "&" + urlencode({
+                                "fecha_atencion": button["data-reminder-attention-value"],
+                            })
+                            popup = self.html(self.client.get(target))
+                            form, = reminder_cases._ReminderMarkup(popup).forms
+                            self.assertEqual(form["attrs"]["action"], target)
+                            response = self.client.post(form["attrs"]["action"], self.payload(patient))
                         html = self.html(response, 201)
                         self.assertIs(response.json()["ok"], True)
                         cita = CitaClinica.objects.latest("pk")

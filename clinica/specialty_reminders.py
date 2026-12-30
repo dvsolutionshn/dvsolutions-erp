@@ -225,10 +225,12 @@ def url_recordatorios_especialidad(empresa, paciente_id, tipo, *, app=False, fec
     params = {}
     if app:
         params["app"] = "1"
-    if fecha_atencion:
-        params["fecha_atencion"] = fecha_atencion
     if captura:
         params["captura"] = "1"
+    # Browsers with the previous script append the date to the button URL
+    # and compare it verbatim with the form action before submitting.
+    if fecha_atencion:
+        params["fecha_atencion"] = fecha_atencion
     return url + ("?" + urlencode(params) if params else "")
 
 
