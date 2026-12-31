@@ -1,4 +1,4 @@
-"""Small document batches on the existing four-clinic APP upload forms.
+"""Bounded document batches on the existing four-clinic APP upload forms.
 
 Each attachment is validated by a fresh, unchanged canonical form. Only the
 request-local display widget and aggregate APP policy are extended here.
@@ -7,8 +7,10 @@ from contextlib import nullcontext
 
 from django import forms
 from django.conf import settings
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import NON_FIELD_ERRORS
 from django.db import transaction
+from django.http import Http404
 from django.utils.datastructures import MultiValueDict
 
 from core.clinical_permissions import EMPRESAS_CLINICAS_CON_ROLES
@@ -16,8 +18,30 @@ from .forms import DocumentoClinicoPacienteForm, ExamenPacienteForm, PlanConsent
 from .mobile_annexes import es_anexos_app
 
 
-MAX_FILES_BYTES = 2 * 1024 * 1024
+MAX_FILES_BYTES = 200 * 1024 * 1024
 _FORM_CLASSES = (DocumentoClinicoPacienteForm, ExamenPacienteForm, PlanConsentimientoPDFForm)
+
+
+@login_required
+def subir_anexo_app(request, empresa_slug, paciente_id, clase, categoria=None):
+    """APP transport alias; all authorization and saves stay in original views.
+
+    Require the APP query marker without reading a potentially large POST body
+    before the original authentication, tenant and clinical permission checks.
+    The separate paths let the proxy retain the original PC body limit.
+    """
+    if empresa_slug not in EMPRESAS_CLINICAS_CON_ROLES or request.GET.get("app") != "1":
+        raise Http404("La carga móvil no está disponible.")
+    if clase == "documento":
+        if categoria not in DocumentoClinicoPacienteForm.LABELS_POR_CATEGORIA:
+            raise Http404("La categoría de documento no está disponible.")
+    elif clase not in {"examen", "consentimiento"} or categoria is not None:
+        raise Http404("El tipo de anexo no está disponible.")
+    from . import views
+    if clase == "documento":
+        return views.subir_documento_clinico_paciente(request, empresa_slug, paciente_id, categoria)
+    view = views.subir_examen_paciente if clase == "examen" else views.subir_consentimiento_paciente
+    return view(request, empresa_slug, paciente_id)
 
 
 class _MultipleAnnexInput(forms.ClearableFileInput):
@@ -34,7 +58,8 @@ def _configurar_widget(form, max_files):
     else:
         widget.attrs.pop("data-mobile-annex-max-files", None)
     field.widget = widget
-    field.help_text = "Seleccione uno o varios archivos compatibles. Máximo 2 MB en total por envío."
+    original_help = field.help_text or ("Máximo 15 MB por PDF firmado." if isinstance(form, PlanConsentimientoPDFForm) else "")
+    field.help_text = (original_help + " Seleccione uno o varios archivos compatibles. Máximo 200 MB en total por envío.").strip()
     form.mobile_annex_upload_max_bytes = MAX_FILES_BYTES
     form.mobile_annex_upload_max_files = max_files
     form._mobile_annex_upload_batch = True
@@ -96,7 +121,7 @@ never receives a list in place of its original single-file value.
                 break
             total += size
         if total > MAX_FILES_BYTES:
-            form.add_error("archivo", "Los archivos superan 2 MB en total por envío. Seleccione menos archivos o archivos más pequeños.")
+            form.add_error("archivo", "Los archivos superan 200 MB en total por envío. Seleccione menos archivos o archivos más pequeños.")
 
     _configurar_widget(form, max_files)
     return form, lote

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import clinical_workflow, expediente_limitado, views, views_gastos_adicionales, views_restricciones_citas
+from . import clinical_workflow, expediente_limitado, mobile_annex_uploads, views, views_gastos_adicionales, views_restricciones_citas
 
 
 urlpatterns = [
@@ -43,6 +43,7 @@ urlpatterns = [
     path("pacientes/<int:paciente_id>/anexos/<slug:clase>/<int:registro_id>/archivo/<slug:parte>/", views.archivo_anexo_app, name="clinica_archivo_anexo_app"),
     path("pacientes/<int:paciente_id>/examenes/", views.examenes_paciente, name="clinica_examenes_paciente"),
     path("pacientes/<int:paciente_id>/examenes/subir/", views.subir_examen_paciente, name="clinica_subir_examen_paciente"),
+    path("pacientes/<int:paciente_id>/examenes/subir/app/", mobile_annex_uploads.subir_anexo_app, {"clase": "examen"}, name="clinica_subir_examen_paciente_app"),
     path("pacientes/<int:paciente_id>/recetas/", views.recetas_paciente, name="clinica_recetas_paciente"),
     path("pacientes/<int:paciente_id>/recetas/crear/", views.crear_receta_paciente, name="clinica_crear_receta_paciente"),
     path("pacientes/<int:paciente_id>/recetas/<int:receta_id>/imprimir/", views.imprimir_receta_paciente, name="clinica_receta_imprimir"),
@@ -59,9 +60,11 @@ urlpatterns = [
     path("recetas/manuales/<int:manual_id>/enviar-correo/", views.enviar_manual_receta_correo, name="clinica_enviar_manual_receta_correo"),
     path("pacientes/<int:paciente_id>/documentos/<slug:categoria>/", views.documentos_clinicos_paciente, name="clinica_documentos_categoria_paciente"),
     path("pacientes/<int:paciente_id>/documentos/<slug:categoria>/subir/", views.subir_documento_clinico_paciente, name="clinica_subir_documento_categoria_paciente"),
+    path("pacientes/<int:paciente_id>/documentos/<slug:categoria>/subir/app/", mobile_annex_uploads.subir_anexo_app, {"clase": "documento"}, name="clinica_subir_documento_categoria_paciente_app"),
     path("pacientes/<int:paciente_id>/documentos/incapacidades/<int:documento_id>/imprimir/", views.imprimir_incapacidad_paciente, name="clinica_incapacidad_imprimir"),
     path("pacientes/<int:paciente_id>/consentimientos/", views.consentimientos_paciente, name="clinica_consentimientos_paciente"),
     path("pacientes/<int:paciente_id>/consentimientos/subir/", views.subir_consentimiento_paciente, name="clinica_subir_consentimiento_paciente"),
+    path("pacientes/<int:paciente_id>/consentimientos/subir/app/", mobile_annex_uploads.subir_anexo_app, {"clase": "consentimiento"}, name="clinica_subir_consentimiento_paciente_app"),
     path("pacientes/<int:paciente_id>/planes-tratamiento/", views.planes_tratamiento_paciente, name="clinica_planes_tratamiento_paciente"),
     path("pacientes/<int:paciente_id>/planes-tratamiento/crear/app/", views.plan_tratamiento_crear_app, name="clinica_plan_tratamiento_crear_app"),
     path("pacientes/<int:paciente_id>/historias/", views.historias_especialidad, name="clinica_historias_especialidad"),

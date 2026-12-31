@@ -1,12 +1,15 @@
 """Synthetic APP document batches only; no contacts or outbound transports."""
+import hashlib
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.http import Http404, QueryDict
+from django.http import Http404, HttpResponse, QueryDict
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
-from django.urls import reverse
+from django.urls import resolve, reverse
 from django.utils.datastructures import MultiValueDict
 
 from core.models import Empresa, EmpresaModulo, Modulo, RegistroAuditoria, RolSistema, Usuario
@@ -15,7 +18,8 @@ from .forms import (
     DocumentoClinicoPacienteForm, ExamenPacienteForm, IncapacidadClinicaForm,
     PacienteFotoEvolucionForm, PlanConsentimientoPDFForm,
 )
-from .mobile_annex_uploads import MAX_FILES_BYTES, guardar_lote, preparar_lote
+from .mobile_annex_uploads import MAX_FILES_BYTES, guardar_lote, preparar_lote, subir_anexo_app
+from .mobile_annexes import url_anexo_app
 from .models import ConsentimientoClinico, DocumentoClinicoPaciente, ExamenPaciente, Paciente
 
 
@@ -49,27 +53,36 @@ class MobileAnnexBatchPolicyTests(SimpleTestCase):
         with patch("clinica.mobile_annex_uploads.es_anexos_app", return_value=app):
             return preparar_lote(request, company, form_class, empresa=company)
 
-    def test_exact_two_mib_is_aggregate_and_each_file_has_its_own_original_form(self):
+    def test_exact_two_hundred_mib_aggregate_preserves_each_original_per_file_limit(self):
         for form_class in (ExamenPacienteForm, DocumentoClinicoPacienteForm, PlanConsentimientoPDFForm):
             for slug in SLUGS:
-                files = [upload("one.pdf", size=MAX_FILES_BYTES // 2), upload("two.pdf", size=MAX_FILES_BYTES // 2)]
+                count = 20 if form_class is PlanConsentimientoPDFForm else 5
+                files = [upload(f"part-{index}.pdf", size=MAX_FILES_BYTES // count) for index in range(count)]
                 form, lote = self.prepare(files, form_class, slug=slug)
                 self.assertTrue(form.is_valid(), form.errors)
-                self.assertEqual(len(lote), 2)
+                self.assertEqual(len(lote), count)
                 self.assertTrue(all(type(item) is form_class for item in lote))
                 self.assertIsNot(lote[0].instance, lote[1].instance)
                 self.assertEqual([item.cleaned_data["archivo"] for item in lote], files)
-                self.assertEqual(form.mobile_annex_upload_max_bytes, 2097152)
+                self.assertEqual(form.mobile_annex_upload_max_bytes, 209715200)
                 self.assertTrue(form.fields["archivo"].widget.allow_multiple_selected)
-                self.assertEqual(form.fields["archivo"].widget.attrs["data-mobile-annex-max-bytes"], "2097152")
+                self.assertEqual(form.fields["archivo"].widget.attrs["data-mobile-annex-max-bytes"], "209715200")
+                self.assertIn("200 MB en total", form.fields["archivo"].help_text)
+                self.assertIn("15 MB" if form_class is PlanConsentimientoPDFForm else "50 MB", form.fields["archivo"].help_text)
 
     def test_one_byte_over_total_preserves_metadata_and_rejects_entire_batch(self):
-        form, lote = self.prepare([upload(size=MAX_FILES_BYTES), upload("second.pdf", size=1)])
+        form, lote = self.prepare([upload(f"part-{index}.pdf", size=40 * 1024 * 1024) for index in range(5)] + [upload("extra.pdf", size=1)])
         self.assertFalse(form.is_valid())
-        self.assertIn("2 MB en total", form.errors["archivo"][0])
+        self.assertIn("200 MB en total", form.errors["archivo"][0])
         self.assertEqual(form.data["titulo"], "Examen sintético")
         with self.assertRaises(ValueError):
             guardar_lote(lote, lambda item: self.fail("Invalid batch must not save"))
+
+    def test_total_cap_does_not_expand_canonical_individual_document_limits(self):
+        for form_class, cap in ((ExamenPacienteForm, 50), (DocumentoClinicoPacienteForm, 50), (PlanConsentimientoPDFForm, 15)):
+            form, _ = self.prepare([upload(size=cap * 1024 * 1024 + 1)], form_class)
+            self.assertFalse(form.is_valid())
+            self.assertIn(f"{cap} MB", form.errors["archivo"][0])
 
     def test_each_original_type_validator_runs_including_an_invalid_first_or_later_file(self):
         for form_class, bad in (
@@ -128,6 +141,65 @@ class MobileAnnexBatchPolicyTests(SimpleTestCase):
                 self.assertFalse(form.fields["archivo"].widget.allow_multiple_selected)
         original = ExamenPacienteForm()
         self.assertFalse(original.fields["archivo"].widget.allow_multiple_selected)
+
+
+class MobileAnnexTransportAliasTests(SimpleTestCase):
+    def test_only_supported_mobile_upload_links_use_dedicated_aliases(self):
+        patient = SimpleNamespace(pk=123)
+        cases = (("examen", None, "clinica_subir_examen_paciente_app"),
+                 ("consentimiento", None, "clinica_subir_consentimiento_paciente_app"),
+                 ("documento", "documento", "clinica_subir_documento_categoria_paciente_app"))
+        for slug in SLUGS:
+            company = SimpleNamespace(slug=slug)
+            for kind, category, route in cases:
+                url = url_anexo_app(company, patient, kind, category, subir=True)
+                self.assertTrue(url.endswith("/subir/app/?app=1"))
+                match = resolve(url.split("?", 1)[0])
+                self.assertEqual(match.url_name, route)
+                self.assertIs(match.func, subir_anexo_app)
+                self.assertEqual(match.kwargs["clase"], kind)
+                self.assertNotIn("/subir/app/", url_anexo_app(company, patient, kind, category))
+            self.assertNotIn("/subir/app/", url_anexo_app(company, patient, "documento", "incapacidad", subir=True))
+            self.assertNotIn("/subir/app/", url_anexo_app(company, patient, "evolucion", subir=True))
+        other = SimpleNamespace(slug="outside-clinics")
+        self.assertNotIn("/subir/app/", url_anexo_app(other, patient, "examen", subir=True))
+
+    def test_aliases_delegate_to_the_original_view_without_reading_post_files(self):
+        class NoBody:
+            def __get__(self, instance, owner):
+                raise AssertionError("The alias must not parse the upload body")
+        class Request:
+            method = "POST"
+            GET = QueryDict("app=1")
+            POST = NoBody()
+            FILES = NoBody()
+            user = SimpleNamespace(is_authenticated=True)
+        request = Request()
+        for slug in SLUGS:
+            for kind, category, name in (("examen", None, "subir_examen_paciente"),
+                                         ("consentimiento", None, "subir_consentimiento_paciente"),
+                                         ("documento", "documento", "subir_documento_clinico_paciente")):
+                with patch("clinica.views." + name, return_value=HttpResponse("SYNTHETIC")) as original:
+                    response = subir_anexo_app(request, slug, 123, kind, category)
+                    self.assertEqual(response.status_code, 200)
+                    original.assert_called_once_with(request, slug, 123, *([category] if category else []))
+
+    def test_transport_alias_rejects_non_app_other_tenants_and_unsupported_classes(self):
+        request = SimpleNamespace(method="POST", GET=QueryDict("app=1"), user=SimpleNamespace(is_authenticated=True))
+        for slug, kind, category in (("outside-clinics", "examen", None), ("hospital_mia", "evolucion", None),
+                                     ("hospital_mia", "documento", "incapacidad"), ("hospital_mia", "documento", "unknown")):
+            with self.assertRaises(Http404):
+                subir_anexo_app(request, slug, 123, kind, category)
+        request.GET = QueryDict()
+        with self.assertRaises(Http404):
+            subir_anexo_app(request, "hospital_mia", 123, "examen")
+
+    def test_alias_retains_the_same_existing_granular_upload_permission(self):
+        from core.clinical_permissions import permiso_clinica_granular
+        for path in ("pacientes/123/examenes/subir/app/", "pacientes/123/consentimientos/subir/app/",
+                     "pacientes/123/documentos/documento/subir/app/"):
+            for method in ("GET", "POST"):
+                self.assertEqual(permiso_clinica_granular(path, method, v2=True), "puede_subir_anexos_clinicos")
 
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
@@ -196,15 +268,57 @@ class MobileAnnexBatchIntegrationTests(TestCase):
         self.assertEqual(response.context["form"].data["titulo"], data["titulo"])
         self.assertEqual((ExamenPaciente.objects.count(), RegistroAuditoria.objects.count()), before)
 
-    def test_real_two_mib_body_limit_and_one_byte_over(self):
-        for extra, status in ((0, 302), (1, 200)):
-            data = data_for(ExamenPacienteForm)
-            data["archivo"] = [SimpleUploadedFile("one.pdf", b"x" * (MAX_FILES_BYTES // 2), content_type="application/pdf"),
-                               SimpleUploadedFile("two.pdf", b"x" * (MAX_FILES_BYTES // 2 + extra), content_type="application/pdf")]
-            before = ExamenPaciente.objects.count()
-            response = self.client.post(self.url("clinica_subir_examen_paciente"), data)
-            self.assertEqual(response.status_code, status)
-            self.assertEqual(ExamenPaciente.objects.count(), before + (2 if extra == 0 else 0))
+    def test_real_two_hundred_mib_multipart_body_limit_and_one_byte_over(self):
+        # Use real disk storage and Django's normal temporary upload handler.
+        # InMemoryStorage unlinks an open TemporaryUploadedFile on Windows;
+        # that fixture-only limitation must not mask the application boundary.
+        with TemporaryDirectory(prefix="dv-annex-200mb-test-") as root, override_settings(
+            MEDIA_ROOT=root, FILE_UPLOAD_TEMP_DIR=root,
+            STORAGES={"default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                      "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}},
+        ):
+            expected_hash = hashlib.sha256(b"x" * (MAX_FILES_BYTES // 5)).hexdigest()
+            for extra, status in ((0, 302), (1, 200)):
+                data = data_for(ExamenPacienteForm)
+                data["archivo"] = [SimpleUploadedFile(f"part-{index}.pdf", b"x" * (MAX_FILES_BYTES // 5), content_type="application/pdf") for index in range(5)]
+                if extra:
+                    data["archivo"].append(SimpleUploadedFile("extra.pdf", b"x", content_type="application/pdf"))
+                before = ExamenPaciente.objects.count()
+                response = self.client.post(self.url("clinica_subir_examen_paciente_app"), data)
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(ExamenPaciente.objects.count(), before + (5 if extra == 0 else 0))
+                if extra == 0:
+                    records = list(ExamenPaciente.objects.all())
+                    self.assertEqual(len(records), 5)
+                    for record in records:
+                        digest = hashlib.sha256()
+                        with Path(record.archivo.path).open("rb") as stream:
+                            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                                digest.update(chunk)
+                        self.assertEqual(record.archivo.size, 40 * 1024 * 1024)
+                        self.assertEqual(digest.hexdigest(), expected_hash)
+                    self.assertEqual(sum(record.archivo.size for record in records), MAX_FILES_BYTES)
+                else:
+                    self.assertIn("200 MB en total", str(response.context["form"].errors))
+
+    def test_all_four_aliases_keep_original_save_audit_and_mobile_rendering(self):
+        for slug in SLUGS:
+            for form_class, model, route, category in (
+                (ExamenPacienteForm, ExamenPaciente, "clinica_subir_examen_paciente_app", None),
+                (PlanConsentimientoPDFForm, ConsentimientoClinico, "clinica_subir_consentimiento_paciente_app", None),
+                (DocumentoClinicoPacienteForm, DocumentoClinicoPaciente, "clinica_subir_documento_categoria_paciente_app", "documento"),
+            ):
+                url = self.url(route, slug, category)
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertTemplateUsed(response, "clinica/mobile_annex_form.html")
+                self.assertContains(response, "209715200")
+                self.assertContains(response, 'action="' + url.replace("&", "&amp;") + '"')
+                data = data_for(form_class)
+                data["archivo"] = [upload("one.pdf"), upload("two.pdf")]
+                response = self.client.post(url, data)
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(model.objects.filter(empresa=self.companies[slug], paciente=self.patients[slug]).count(), 2)
 
     def test_batch_database_and_audit_roll_back_if_second_original_save_raises(self):
         company, patient = self.company, self.patients["hospital_mia"]
@@ -249,6 +363,12 @@ class MobileAnnexBatchIntegrationTests(TestCase):
             with self.assertRaises(PermissionDenied):
                 views.subir_examen_paciente(request, "hospital_mia", self.patients["hospital_mia"].pk)
             prepare.assert_not_called()
+        alias_request = RequestFactory().post(self.url("clinica_subir_examen_paciente_app"), data_for(ExamenPacienteForm))
+        alias_request.user = self.user
+        with patch("clinica.mobile_annex_uploads.preparar_lote") as prepare:
+            with self.assertRaises(PermissionDenied):
+                subir_anexo_app(alias_request, "hospital_mia", self.patients["hospital_mia"].pk, "examen")
+            prepare.assert_not_called()
         self.user.rol_sistema = None
         self.user.is_superuser = True
         self.user.save(update_fields=["rol_sistema", "is_superuser"])
@@ -258,4 +378,8 @@ class MobileAnnexBatchIntegrationTests(TestCase):
         with patch("clinica.mobile_annex_uploads.preparar_lote") as prepare:
             with self.assertRaises(Http404):
                 views.subir_examen_paciente(request, "hospital_mia", self.patients["medical_spa"].pk)
+            prepare.assert_not_called()
+        with patch("clinica.mobile_annex_uploads.preparar_lote") as prepare:
+            with self.assertRaises(Http404):
+                subir_anexo_app(request, "hospital_mia", self.patients["medical_spa"].pk, "examen")
             prepare.assert_not_called()

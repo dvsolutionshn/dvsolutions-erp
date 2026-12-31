@@ -46,7 +46,7 @@
   const form = document.getElementById('mobileAnnexForm');
   if (!form) return;
   form.querySelectorAll('input[type=datetime-local]').forEach(input => { input.step = '1'; });
-  const maxBytes = 2 * 1024 * 1024;
+  const maxBytes = 200 * 1024 * 1024;
   const policyInput = [...form.querySelectorAll('input[type=file][data-mobile-annex-max-bytes]')]
     .find(input => input.getAttribute('data-mobile-annex-max-bytes') === String(maxBytes));
   let updatePolicy = null;
@@ -91,7 +91,7 @@
         if (files.total > maxBytes) {
           const excess = files.total - maxBytes;
           const amount = excess < 1024 ? `${excess} ${excess === 1 ? 'byte' : 'bytes'}` : excess < 1024 * 1024 ? `${Math.ceil(excess / 1024)} KB` : `${formatMB(excess)} MB`;
-          return `Los documentos superan el máximo de 2 MB en total por ${amount}. Seleccione menos archivos o documentos más pequeños. Sus datos y selección siguen en pantalla.`;
+          return `Los documentos superan el máximo de 200 MB en total por ${amount}. Seleccione menos archivos o documentos más pequeños. Sus datos y selección siguen en pantalla.`;
         }
         return '';
       };
@@ -101,8 +101,8 @@
         status.hidden = false;
         summary.textContent = sending
           ? `Enviando ${files.count} ${files.count === 1 ? 'documento' : 'documentos'} (${formatMB(files.total)} MB). No cierre esta pantalla ni repita el envío.`
-          : files.count ? `${files.count} ${files.count === 1 ? 'documento seleccionado' : 'documentos seleccionados'} · ${formatMB(files.total)} MB de 2 MB permitidos en total.`
-            : 'Puede seleccionar varios documentos. Máximo 2 MB en total por envío.';
+          : files.count ? `${files.count} ${files.count === 1 ? 'documento seleccionado' : 'documentos seleccionados'} · ${formatMB(files.total)} MB de 200 MB permitidos en total.`
+            : 'Puede seleccionar varios documentos. Máximo 200 MB en total por envío.';
         warning.textContent = message; warning.hidden = !message;
         list.replaceChildren();
         files.names.forEach(file => {
