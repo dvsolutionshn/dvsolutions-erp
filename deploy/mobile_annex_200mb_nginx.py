@@ -24,6 +24,13 @@ END = "    # END DV_APP_ANNEX_UPLOADS_200M\n\n"
 LOCATION = ("location ~ ^/(" + "|".join(SLUGS) + ")/dashboard/clinica/pacientes/[0-9]+/"
             "(?:examenes/subir/app/|consentimientos/subir/app/|documentos/(?:"
             + "|".join(CATEGORIES) + ")/subir/app/)$")
+# The active release already routes private clinical media through its guarded
+# reader. This exact anchored /media/ pattern cannot overlap a clinic APP URL;
+# retain its entire block unchanged rather than mistaking 'pacientes/' for an
+# existing upload location. Do not exempt arbitrary media regexes/alternations.
+PRIVATE_MEDIA_LOCATION = (
+    "location ~ ^/media/(clinica/(pacientes/evolucion|examenes|documentos|consentimientos)/|crm/citas/cirugias/)"
+)
 
 
 def _patch_unmarked(source):
@@ -48,6 +55,8 @@ def _patch_unmarked(source):
     if len(defaults) != 1:
         raise OverlayError("El proxy original no es único.")
     for node in children:
+        if node["header"] == PRIVATE_MEDIA_LOCATION:
+            continue
         if any(token in node["header"] for token in ("dashboard/clinica", "pacientes/", "subir/app")):
             raise OverlayError("Ya existe una ubicación clínica de subidas no revisada.")
     default = defaults[0]

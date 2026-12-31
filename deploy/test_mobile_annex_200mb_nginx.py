@@ -75,6 +75,26 @@ class AnnexNginxTests(unittest.TestCase):
             with self.subTest(source=source[:40]), self.assertRaises(nginx.OverlayError):
                 nginx.patch_nginx(source)
 
+    def test_exact_private_media_guard_is_disjoint_and_preserved_byte_for_byte(self):
+        private = ("    " + nginx.PRIVATE_MEDIA_LOCATION + " {\n"
+                   "        proxy_pass http://127.0.0.1:8001;\n"
+                   "        proxy_set_header X-Private-Media protected;\n"
+                   "    }\n")
+        before = old_500().replace("    location / {", private + "    location / {")
+        result = nginx.patch_nginx(before)
+        self.assertIn(private, result)
+        start, end = result.index(nginx.BEGIN), result.index(nginx.END) + len(nginx.END)
+        self.assertEqual(result[:start] + result[end:], before)
+        self.assertEqual(nginx.patch_nginx(result), result)
+        regex = re.compile(nginx.PRIVATE_MEDIA_LOCATION.removeprefix("location ~ "))
+        self.assertIsNotNone(regex.match("/media/clinica/pacientes/evolucion/synthetic.jpg"))
+        for slug in nginx.SLUGS:
+            for alias in nginx._aliases(slug):
+                self.assertIsNone(regex.match(alias))
+        changed = before.replace(nginx.PRIVATE_MEDIA_LOCATION, nginx.PRIVATE_MEDIA_LOCATION + "|^/hospital_mia/dashboard/clinica/")
+        with self.assertRaises(nginx.OverlayError):
+            nginx.patch_nginx(changed)
+
     def test_buffering_is_explicit_when_default_inherits_it(self):
         before = old_500(NGINX.replace("        proxy_request_buffering on;\n", ""))
         result = nginx.patch_nginx(before)
