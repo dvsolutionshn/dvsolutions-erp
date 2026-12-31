@@ -1,4 +1,4 @@
-/* Display only: the canonical forms, permissions, uploads and protected file views remain authoritative. */
+/* Mobile presentation and request-local limits; canonical forms/permissions/save remain authoritative. */
 (() => {
   'use strict';
   document.body.classList.add('ma-mobile-screen');
@@ -46,9 +46,110 @@
   const form = document.getElementById('mobileAnnexForm');
   if (!form) return;
   form.querySelectorAll('input[type=datetime-local]').forEach(input => { input.step = '1'; });
+  const maxBytes = 2 * 1024 * 1024;
+  const policyInput = [...form.querySelectorAll('input[type=file][data-mobile-annex-max-bytes]')]
+    .find(input => input.getAttribute('data-mobile-annex-max-bytes') === String(maxBytes));
+  let updatePolicy = null;
+  if (policyInput) {
+    const status = [...form.querySelectorAll('[data-annex-file-state]')].find(node => node.dataset.annexFileState === policyInput.id);
+    const summary = status?.querySelector('[data-annex-file-name]');
+    if (status && summary) {
+      const countAttribute = policyInput.getAttribute('data-mobile-annex-max-files');
+      const maxFiles = typeof countAttribute === 'string' && /^(0|[1-9][0-9]*)$/.test(countAttribute)
+        && Number.isSafeInteger(Number(countAttribute)) ? Number(countAttribute) : null;
+      const details = document.createElement('details'), label = document.createElement('summary'), list = document.createElement('ul');
+      details.className = 'mi-summary-note'; details.style.minWidth = '0';
+      label.textContent = 'Ver documentos seleccionados'; label.style.minHeight = '35px'; label.style.cursor = 'pointer';
+      list.style.maxHeight = '180px'; list.style.overflow = 'auto'; list.style.paddingInlineStart = '1.2em';
+      details.append(label, list); status.insertAdjacentElement('afterend', details);
+      const warning = document.createElement('div');
+      warning.className = 'mi-error-box'; warning.hidden = true; warning.tabIndex = -1;
+      warning.setAttribute('role', 'alert'); warning.setAttribute('data-annex-upload-error', '');
+      form.insertBefore(warning, form.firstChild);
+      summary.setAttribute('role', 'status'); summary.setAttribute('aria-live', 'polite');
+      let pendingEvent = null;
+      const formatMB = bytes => (bytes / 1024 / 1024).toLocaleString('es-HN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+      const collect = () => {
+        const result = {count: 0, total: 0, invalid: false, names: []};
+        try {
+          [...form.elements].forEach(input => {
+            if (input.type !== 'file' || !input.name || input.disabled || input.matches?.(':disabled')) return;
+            [...(input.files || [])].forEach(file => {
+              if (!Number.isSafeInteger(file.size) || file.size < 0 || !Number.isSafeInteger(result.total + file.size)) {
+                result.invalid = true; return;
+              }
+              result.count += 1; result.total += file.size;
+              if (result.names.length < 100) result.names.push({name: String(file.name || 'Documento sin nombre'), size: file.size});
+            });
+          });
+        } catch (error) { result.invalid = true; }
+        return result;
+      };
+      const validationMessage = files => {
+        if (files.invalid) return 'No se pudo comprobar el tamaño de los documentos. Revise la selección antes de guardar.';
+        if (maxFiles !== null && files.count > maxFiles) return `El sistema admite como máximo ${maxFiles} archivos por envío. Seleccionó ${files.count}. Sus datos y selección siguen en pantalla.`;
+        if (files.total > maxBytes) {
+          const excess = files.total - maxBytes;
+          const amount = excess < 1024 ? `${excess} ${excess === 1 ? 'byte' : 'bytes'}` : excess < 1024 * 1024 ? `${Math.ceil(excess / 1024)} KB` : `${formatMB(excess)} MB`;
+          return `Los documentos superan el máximo de 2 MB en total por ${amount}. Seleccione menos archivos o documentos más pequeños. Sus datos y selección siguen en pantalla.`;
+        }
+        return '';
+      };
+      updatePolicy = () => {
+        const files = collect(), message = validationMessage(files);
+        const sending = pendingEvent && !pendingEvent.defaultPrevented;
+        status.hidden = false;
+        summary.textContent = sending
+          ? `Enviando ${files.count} ${files.count === 1 ? 'documento' : 'documentos'} (${formatMB(files.total)} MB). No cierre esta pantalla ni repita el envío.`
+          : files.count ? `${files.count} ${files.count === 1 ? 'documento seleccionado' : 'documentos seleccionados'} · ${formatMB(files.total)} MB de 2 MB permitidos en total.`
+            : 'Puede seleccionar varios documentos. Máximo 2 MB en total por envío.';
+        warning.textContent = message; warning.hidden = !message;
+        list.replaceChildren();
+        files.names.forEach(file => {
+          const item = document.createElement('li'); item.style.overflowWrap = 'anywhere';
+          item.textContent = `${file.name} · ${formatMB(file.size)} MB`; list.appendChild(item);
+        });
+        if (files.count > files.names.length) {
+          const item = document.createElement('li'); item.textContent = `Se muestran los primeros 100 nombres de ${files.count} archivos.`; list.appendChild(item);
+        }
+        details.hidden = !files.count;
+      };
+      window.addEventListener('submit', event => {
+        if (event.target !== form) return;
+        // A previous review/validator may have cancelled its event after our
+        // window capture listener. That cancelled attempt is not an upload.
+        if (pendingEvent?.defaultPrevented) pendingEvent = null;
+        if (pendingEvent) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+        const files = collect();
+        if (validationMessage(files)) {
+          event.preventDefault(); event.stopImmediatePropagation(); updatePolicy(); warning.focus();
+          try { warning.scrollIntoView({block: 'center'}); } catch (error) { /* Focus remains available. */ }
+          return;
+        }
+        if (!files.count) return;
+        pendingEvent = event;
+        // Native submit dispatch can checkpoint microtasks between listeners.
+        // Inspect cancellation in a task, never assume a Promise runs last.
+        setTimeout(() => {
+          if (pendingEvent !== event) return;
+          if (event.defaultPrevented) pendingEvent = null;
+          updatePolicy();
+        }, 0);
+      }, true);
+      form.addEventListener('change', updatePolicy);
+      form.addEventListener('clinical:submit-failed', () => { pendingEvent = null; updatePolicy(); });
+      form.addEventListener('reset', () => setTimeout(() => { pendingEvent = null; updatePolicy(); }, 0));
+      window.addEventListener('pageshow', () => { pendingEvent = null; updatePolicy(); });
+      updatePolicy();
+    }
+  }
   form.querySelectorAll('input[type=file]').forEach(input => {
     const status = [...form.querySelectorAll('[data-annex-file-state]')].find(node => node.dataset.annexFileState === input.id);
     if (!status) return;
+    if (input === policyInput && updatePolicy) {
+      status.querySelector('[data-annex-clear-file]').addEventListener('click', () => { input.value = ''; updatePolicy(); });
+      return;
+    }
     const update = () => {
       const file = input.files[0]; status.hidden = !file;
       status.querySelector('[data-annex-file-name]').textContent = file ? `${file.name} · ${(file.size / 1024 / 1024).toLocaleString('es-HN', { maximumFractionDigits: 2 })} MB seleccionado` : '';

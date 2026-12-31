@@ -1,4 +1,4 @@
-"""Synthetic metadata-only checks for the APP 200 MiB surgery attachment cap.
+"""Synthetic metadata-only checks for the APP 500 MiB surgery attachment cap.
 
 Files contain one byte; their declared size exercises form policy without
 allocating or sending large payloads. These are not reverse-proxy load tests.
@@ -50,12 +50,12 @@ class SurgeryUploadPresentationTests(SimpleTestCase):
         )
         return company, form, field, original
 
-    def test_limit_is_200_mebibytes_not_200_decimal_megabytes(self):
-        self.assertEqual(MAX_FILES_BYTES, 200 * MIB)
-        self.assertEqual(MAX_FILES_BYTES, 209715200)
+    def test_limit_is_500_mebibytes_not_500_decimal_megabytes(self):
+        self.assertEqual(MAX_FILES_BYTES, 500 * MIB)
+        self.assertEqual(MAX_FILES_BYTES, 524288000)
 
     def test_single_file_below_exact_and_one_byte_above_total_boundary(self):
-        for size, valid in ((199 * MIB, True), (MAX_FILES_BYTES - 1, True),
+        for size, valid in ((499 * MIB, True), (MAX_FILES_BYTES - 1, True),
                             (MAX_FILES_BYTES, True), (MAX_FILES_BYTES + 1, False)):
             with self.subTest(size=size):
                 file = synthetic_file(size=size)
@@ -68,9 +68,9 @@ class SurgeryUploadPresentationTests(SimpleTestCase):
                         field.clean([file])
 
     def test_multiple_photos_and_mov_video_at_exact_total_remain_multiple(self):
-        files = [synthetic_file("photo-one.jpg", size=60 * MIB, mime="image/jpeg"),
-                 synthetic_file("photo-two.heic", size=60 * MIB, mime="image/heic"),
-                 synthetic_file("clip.mov", size=80 * MIB, mime="video/quicktime")]
+        files = [synthetic_file("photo-one.jpg", size=160 * MIB, mime="image/jpeg"),
+                 synthetic_file("photo-two.heic", size=160 * MIB, mime="image/heic"),
+                 synthetic_file("clip.mov", size=180 * MIB, mime="video/quicktime")]
         for slug in SLUGS:
             company, form, field, _original = self.fixture(files, slug=slug)
             self.assertTrue(configurar_subida_cirugia_app(form, company))
@@ -80,13 +80,13 @@ class SurgeryUploadPresentationTests(SimpleTestCase):
             self.assertTrue(field.widget.allow_multiple_selected)
 
     def test_aggregate_not_individual_sizes_rejects_multiple_files_one_byte_over(self):
-        files = [synthetic_file("photo.jpg", size=100 * MIB, mime="image/jpeg"),
-                 synthetic_file("video.mp4", size=100 * MIB + 1, mime="video/mp4")]
+        files = [synthetic_file("photo.jpg", size=250 * MIB, mime="image/jpeg"),
+                 synthetic_file("video.mp4", size=250 * MIB + 1, mime="video/mp4")]
         company, form, field, _original = self.fixture(files)
         configurar_subida_cirugia_app(form, company)
         with self.assertRaises(ValidationError):
             field.clean(files)
-        self.assertEqual([file.size for file in files], [100 * MIB, 100 * MIB + 1])
+        self.assertEqual([file.size for file in files], [250 * MIB, 250 * MIB + 1])
 
     def test_no_new_arbitrary_ten_file_or_ten_megabyte_per_file_limit(self):
         files = [synthetic_file(f"photo-{number}.jpg", size=10 * MIB, mime="image/jpeg") for number in range(20)]
@@ -279,9 +279,9 @@ class SurgeryUploadActualFormTests(TestCase):
         name = (prefix + "-" if prefix else "") + "fotos_cirugia"
         return CitaClienteForm(data, MultiValueDict({name: list(files)}), empresa=company, prefix=prefix)
 
-    def test_valid_real_form_accepts_multiple_media_at_200_mib_without_reading_or_saving(self):
-        files = [synthetic_file("photo.jpg", size=80 * MIB, mime="image/jpeg"),
-                 synthetic_file("clip.mov", size=120 * MIB, mime="video/quicktime")]
+    def test_valid_real_form_accepts_multiple_media_at_500_mib_without_reading_or_saving(self):
+        files = [synthetic_file("photo.jpg", size=200 * MIB, mime="image/jpeg"),
+                 synthetic_file("clip.mov", size=300 * MIB, mime="video/quicktime")]
         form = self.form(files)
         before = self.snapshot()
         with self.assertNumQueries(0):

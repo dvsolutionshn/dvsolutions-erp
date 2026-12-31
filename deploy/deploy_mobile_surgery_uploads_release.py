@@ -67,26 +67,36 @@ def _atomic_config(path, content, expected):
             os.unlink(temporary)
 
 
-def _static_directory(active, commit):
+def _static_directory(active, commit, *, prefix=None):
     link = active / "staticfiles"
     if not link.is_symlink() or link.resolve(strict=True) != (LIVE / "staticfiles").resolve(strict=True):
         raise DeploymentError("No se conservó la carpeta compartida original de estáticos.")
     shared = link.resolve(strict=True)
     current = shared
-    for part in ("crm", "surgery-uploads", checked_commit(commit)):
+    parts = (prefix or static_prefix(commit)).strip("/").split("/")
+    if len(parts) != 3 or tuple(parts[:2]) not in {("crm", "surgery-uploads"), ("clinica", "mobile-uploads")} or parts[-1] != checked_commit(commit):
+        raise DeploymentError("El prefijo de recursos no es una versión autorizada del commit.")
+    for part in parts:
         current = current / part
         if current.is_symlink() or (current.exists() and (not current.is_dir() or current.resolve() != current)):
             raise DeploymentError("La carpeta de recursos móviles no es segura.")
     return current
 
 
-def _publish_script(active, commit, files):
-    destination = _static_directory(active, commit)
-    expected = files[SCRIPT]
+def _publish_script(active, commit, files, *, static_files=None, prefix=None):
+    legacy = static_files is None and prefix is None
+    prefix = prefix or static_prefix(commit)
+    static_files = static_files or {SCRIPT: "mobile_surgery_uploads.js"}
+    if any(not name or "/" in name or "\\" in name or name in {".", ".."} for name in static_files.values()):
+        raise DeploymentError("Un nombre de recurso de subida no es seguro.")
+    assets = {name: files[source] for source, name in static_files.items()}
+    if len(assets) != len(static_files):
+        raise DeploymentError("Dos recursos no pueden publicarse con el mismo nombre.")
+    destination = _static_directory(active, commit, prefix=prefix)
     if destination.exists():
         observed = {path.relative_to(destination).as_posix(): path.read_bytes()
                     for path in destination.rglob("*") if path.is_file() and not path.is_symlink()}
-        if any(path.is_symlink() or (not path.is_dir() and not path.is_file()) for path in destination.rglob("*")) or observed != {"mobile_surgery_uploads.js": expected}:
+        if any(path.is_symlink() or (not path.is_dir() and not path.is_file()) for path in destination.rglob("*")) or observed != assets:
             raise DeploymentError("La versión estática ya existe con contenido distinto; no se sobrescribió.")
     else:
         for parent in (destination.parent.parent, destination.parent):
@@ -94,23 +104,27 @@ def _publish_script(active, commit, files):
             if parent.is_symlink() or parent.resolve() != parent:
                 raise DeploymentError("La carpeta estática cambió durante la publicación.")
         destination.mkdir(mode=0o755)
-        path = destination / "mobile_surgery_uploads.js"
-        with path.open("xb") as stream:
-            stream.write(expected)
-            stream.flush()
-            os.fsync(stream.fileno())
-        path.chmod(0o644)
+        for name, expected in assets.items():
+            path = destination / name
+            with path.open("xb") as stream:
+                stream.write(expected)
+                stream.flush()
+                os.fsync(stream.fileno())
+            path.chmod(0o644)
     opener = build_opener(NoRedirect)
-    url = "https://dvsolutionshn.com/static/" + static_prefix(commit) + "mobile_surgery_uploads.js"
     try:
-        with opener.open(url, timeout=10) as response:
-            if response.status != 200 or response.read(len(expected) + 1) != expected or response.headers.get_content_type() not in {"text/javascript", "application/javascript", "application/x-javascript"}:
-                raise DeploymentError("El recurso móvil no coincide por HTTPS.")
+        for name, expected in assets.items():
+            url = "https://dvsolutionshn.com/static/" + prefix + name
+            with opener.open(url, timeout=10) as response:
+                if response.status != 200 or response.read(len(expected) + 1) != expected or response.headers.get_content_type() not in {"text/javascript", "application/javascript", "application/x-javascript"}:
+                    raise DeploymentError("El recurso móvil no coincide por HTTPS.")
     except DeploymentError:
         raise
     except Exception:
         raise DeploymentError("No se pudo verificar el recurso móvil por HTTPS.") from None
-    return {"prefix": static_prefix(commit), "sha256": hashlib.sha256(expected).hexdigest()}
+    if legacy:
+        return {"prefix": prefix, "sha256": hashlib.sha256(assets["mobile_surgery_uploads.js"]).hexdigest()}
+    return {"prefix": prefix, "files": {name: hashlib.sha256(value).hexdigest() for name, value in assets.items()}}
 
 
 def source_check(release, user, group, commit):
@@ -190,8 +204,19 @@ def restore_publication(release, previous, dropin, commit, *, nginx_written, ori
         raise DeploymentError(f"Publicación detenida; restauración requiere revisión. App restaurada: {app_restored}; proxy restaurado o no modificado: {nginx_restored}. Respaldos conservados.")
 
 
-def deploy(commit, *, dry_run=False):
+def deploy(commit, *, dry_run=False, profile=None):
     checked_commit(commit)
+    runtime_files = profile.RUNTIME_FILES if profile else RUNTIME_FILES
+    build = profile.build_overlay if profile else build_overlay
+    apply = profile.apply_overlay if profile else apply_overlay
+    check_source = profile.source_check if profile else source_check
+    patch_proxy = profile.patch_nginx if profile else patch_nginx
+    check_limits = profile.verify_live_limits if profile else verify_live_limits
+    static_dir = profile.static_directory if profile else _static_directory
+    publish_assets = profile.publish_static if profile else _publish_script
+    maximum = profile.MAX_FILES_BYTES if profile else 200 * 1024 * 1024
+    envelope = profile.BODY_LIMIT if profile else "201M"
+    tag = profile.TAG if profile else "mobile-surgery-uploads"
     if not hasattr(os, "geteuid") or os.geteuid() != 0:
         raise DeploymentError("Este despliegue requiere Linux y root.")
     for root in (RELEASES, BACKUPS, LIVE):
@@ -207,19 +232,21 @@ def deploy(commit, *, dry_run=False):
             raise DeploymentError("Nginx no usa el sitio original esperado.")
         run("Comprobar configuración Nginx original", ["nginx", "-t"])
         original_nginx = NGINX_SITE.read_bytes()
-        desired_nginx = patch_nginx(original_nginx.decode("utf-8")).encode("utf-8")
+        desired_nginx = patch_proxy(original_nginx.decode("utf-8")).encode("utf-8")
         original_code = code_snapshot(active)
-        files = build_overlay(active, LIVE, commit)
-        _static_directory(active, commit)
+        files = build(active, LIVE, commit)
+        if set(files) != set(runtime_files):
+            raise DeploymentError("El plan no contiene exactamente los archivos de ejecución revisados.")
+        static_dir(active, commit)
         if dry_run:
             print(json.dumps({"status": "REVIEWED_OVERLAY_READY", "active": str(active), "commit": commit,
                               "changed_files": sorted(files), "nginx_file": str(NGINX_SITE),
-                              "max_files_bytes": 200 * 1024 * 1024, "nginx_multipart_envelope": "201M",
+                              "max_files_bytes": maximum, "nginx_multipart_envelope": envelope,
                               "activated": False}))
             return
         if (all((active / name).is_file() and (active / name).read_bytes() == value for name, value in files.items())
                 and original_nginx == desired_nginx):
-            checks = verify_live_limits()
+            checks = check_limits()
             print(json.dumps({"status": "ALREADY_ACTIVE", "release": str(active), "commit": commit, "limit_checks": checks}))
             return
         if shutil.disk_usage(RELEASES).free < 1024 * 1024 * 1024:
@@ -229,25 +256,25 @@ def deploy(commit, *, dry_run=False):
         if any(not 200 <= status < 400 for status in routes_before.values()):
             raise DeploymentError("Una ruta de app o PC ya falla; no se modificó el servicio.")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
-        release = RELEASES / f"mobile-surgery-uploads-{stamp}-{commit[:8]}"
-        backup = BACKUPS / f"mobile-surgery-uploads-{stamp}-{commit[:8]}"
+        release = RELEASES / f"{tag}-{stamp}-{commit[:8]}"
+        backup = BACKUPS / f"{tag}-{stamp}-{commit[:8]}"
         chosen = choose_dropin(stamp)
-        dropin = chosen.with_name(chosen.name.replace("-app-search-", "-mobile-surgery-uploads-"))
+        dropin = chosen.with_name(chosen.name.replace("-app-search-", "-" + tag + "-"))
         if dropin.parent.is_symlink() or dropin.parent.resolve() != dropin.parent or release.exists() or backup.exists() or dropin.exists() or dropin.is_symlink():
             raise DeploymentError("La copia, respaldo u override no son rutas nuevas seguras.")
         user, group = property_value("User") or "root", property_value("Group") or "root"
         copy_release(active, release)
         if code_snapshot(release) != original_code or code_snapshot(active) != original_code:
             raise DeploymentError("El código activo cambió durante la copia; no se activó.")
-        apply_overlay(release, files)
-        source_check(release, user, group, commit)
+        apply(release, files)
+        check_source(release, user, group, commit)
         expected_code = {**original_code, **{name: hashlib.sha256(value).hexdigest() for name, value in files.items()}}
         if code_snapshot(release) != expected_code:
-            raise DeploymentError("La copia cambió fuera de los cinco archivos móviles revisados.")
-        static = _publish_script(active, commit, files)
+            raise DeploymentError("La copia cambió fuera de los archivos móviles revisados.")
+        static = publish_assets(active, commit, files)
         if (Path(property_value("WorkingDirectory")) != active or int(property_value("MainPID")) != pid
                 or process_cwd(pid) != active or code_snapshot(active) != original_code
-                or NGINX_SITE.read_bytes() != original_nginx or build_overlay(active, LIVE, commit) != files):
+                or NGINX_SITE.read_bytes() != original_nginx or build(active, LIVE, commit) != files):
             raise DeploymentError("La versión o el proxy activo cambió; no se activó la copia.")
         backup.mkdir(parents=True, mode=0o700)
         for name in files:
@@ -258,7 +285,7 @@ def deploy(commit, *, dry_run=False):
         shutil.copy2(NGINX_SITE, backup / "nginx-original.conf")
         manifest = {"previous_release": str(active), "release": str(release), "commit": commit,
                     "backup": str(backup), "dropin": str(dropin), "changed_files": sorted(files),
-                    "nginx_file": str(NGINX_SITE), "static": static, "max_files_bytes": 200 * 1024 * 1024,
+                    "nginx_file": str(NGINX_SITE), "static": static, "max_files_bytes": maximum,
                     "migrations": False, "collectstatic": False, "account_or_permission_change": False,
                     "web_or_fiscal_logic_changed": False, "business_data_test_writes": False}
         (backup / "deployment.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -274,7 +301,7 @@ def deploy(commit, *, dry_run=False):
             stage = "reload_nginx"
             run("Recargar Nginx sin detenerlo", ["systemctl", "reload", "nginx"])
             stage = "zero_body_limit_probes"
-            checks = verify_live_limits()
+            checks = check_limits()
             stage = "final_routes_and_runtime"
             routes_after = {path: http_status(path) for path in CHECK_ROUTES}
             if routes_after != routes_before or not healthy() or state("nginx") != "active":

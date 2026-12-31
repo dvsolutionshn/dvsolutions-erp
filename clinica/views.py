@@ -3085,16 +3085,20 @@ def subir_documento_clinico_paciente(request, empresa_slug, paciente_id, categor
     form_kwargs = {"empresa": empresa, "usuario": request.user}
     if categoria != "incapacidad":
         form_kwargs["categoria"] = categoria
-    form = form_class(request.POST or None, request.FILES or None, **form_kwargs)
+    from .mobile_annex_uploads import guardar_lote, preparar_lote
+    form, lote = preparar_lote(request, empresa, form_class, **form_kwargs)
     if request.method == "POST" and form.is_valid():
-        documento = form.save(commit=False)
-        documento.empresa = empresa
-        documento.paciente = paciente
-        documento.categoria = categoria
-        documento.creado_por = request.user
-        if categoria == "incapacidad" and not documento.titulo:
-            documento.titulo = "Incapacidad medica"
-        documento.save()
+        def guardar(formulario):
+            documento = formulario.save(commit=False)
+            documento.empresa = empresa
+            documento.paciente = paciente
+            documento.categoria = categoria
+            documento.creado_por = request.user
+            if categoria == "incapacidad" and not documento.titulo:
+                documento.titulo = "Incapacidad medica"
+            documento.save()
+            return documento
+        guardar_lote(lote, guardar)
         messages.success(request, f"{config['titulo']} actualizado correctamente en el expediente.")
         return volver_anexo_app(request, empresa, paciente, "documento", categoria)
     return render_anexos_app(
@@ -5618,13 +5622,17 @@ def subir_consentimiento_paciente(request, empresa_slug, paciente_id):
     empresa = _empresa_desde_slug(empresa_slug)
     autorizar_anexos_app(request, empresa, subir=True)
     paciente = get_object_or_404(Paciente, id=paciente_id, empresa=empresa)
-    form = PlanConsentimientoPDFForm(request.POST or None, request.FILES or None, empresa=empresa)
+    from .mobile_annex_uploads import guardar_lote, preparar_lote
+    form, lote = preparar_lote(request, empresa, PlanConsentimientoPDFForm, empresa=empresa)
     if request.method == "POST" and form.is_valid():
-        consentimiento = form.save(commit=False)
-        consentimiento.empresa = empresa
-        consentimiento.paciente = paciente
-        consentimiento.contenido = consentimiento.contenido or "Plan de consentimiento firmado cargado en PDF."
-        consentimiento.save()
+        def guardar(formulario):
+            consentimiento = formulario.save(commit=False)
+            consentimiento.empresa = empresa
+            consentimiento.paciente = paciente
+            consentimiento.contenido = consentimiento.contenido or "Plan de consentimiento firmado cargado en PDF."
+            consentimiento.save()
+            return consentimiento
+        guardar_lote(lote, guardar)
         messages.success(request, "Plan de consentimiento PDF agregado correctamente.")
         return volver_anexo_app(request, empresa, paciente, "consentimiento")
     return render_anexos_app(request, empresa, paciente, "consentimiento", "clinica/form.html", {
@@ -5640,13 +5648,17 @@ def subir_examen_paciente(request, empresa_slug, paciente_id):
     empresa = _empresa_desde_slug(empresa_slug)
     autorizar_anexos_app(request, empresa, subir=True)
     paciente = get_object_or_404(Paciente, id=paciente_id, empresa=empresa)
-    form = ExamenPacienteForm(request.POST or None, request.FILES or None, empresa=empresa)
+    from .mobile_annex_uploads import guardar_lote, preparar_lote
+    form, lote = preparar_lote(request, empresa, ExamenPacienteForm, empresa=empresa)
     if request.method == "POST" and form.is_valid():
-        examen = form.save(commit=False)
-        examen.empresa = empresa
-        examen.paciente = paciente
-        examen.subido_por = request.user
-        examen.save()
+        def guardar(formulario):
+            examen = formulario.save(commit=False)
+            examen.empresa = empresa
+            examen.paciente = paciente
+            examen.subido_por = request.user
+            examen.save()
+            return examen
+        guardar_lote(lote, guardar)
         messages.success(request, "Examen agregado correctamente al expediente.")
         return volver_anexo_app(request, empresa, paciente, "examen")
     return render_anexos_app(request, empresa, paciente, "examen", "clinica/form.html", {

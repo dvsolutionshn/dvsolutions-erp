@@ -10,7 +10,7 @@ from django.conf import settings
 from core.clinical_permissions import EMPRESAS_CLINICAS_CON_ROLES
 
 
-MAX_FILES_BYTES = 200 * 1024 * 1024
+MAX_FILES_BYTES = 500 * 1024 * 1024
 _IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".heic")
 _VIDEO_SUFFIXES = (".mp4", ".mov", ".webm", ".m4v")
 
@@ -86,7 +86,7 @@ def configurar_subida_cirugia_app(form, empresa):
                 raise forms.ValidationError("No se pudo comprobar el tamaño de uno de los adjuntos. Vuelva a seleccionar el archivo antes de guardar.")
             total += size
             if total > MAX_FILES_BYTES:
-                raise forms.ValidationError("Los adjuntos superan 200 MB en total. Seleccione menos fotos o videos, o archivos más pequeños, antes de guardar.")
+                raise forms.ValidationError("Los adjuntos superan 500 MB en total. Seleccione menos fotos o videos, o archivos más pequeños, antes de guardar.")
         if any(not _accepted_surgery_file(upload) for upload in uploads):
             raise forms.ValidationError("Uno de los adjuntos no es una foto o video compatible. Revise los archivos seleccionados; no se guardó la cita con adjuntos omitidos.")
         return cleaned

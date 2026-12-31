@@ -1,7 +1,7 @@
 /* Native multipart submission only: inspect metadata, never read/upload files here. */
 (function () {
   "use strict";
-  var MAX_BYTES = 200 * 1024 * 1024;
+  var MAX_BYTES = 500 * 1024 * 1024;
   var MB = 1024 * 1024;
   var states = [];
 
@@ -44,7 +44,7 @@
     if (files.invalid) return "No se pudo comprobar el tamaño de los archivos. Revise la selección antes de guardar. No se ha enviado la cita.";
     if (countExceeded(state, files)) return "El formulario admite como máximo " + state.maxFiles + " archivos por envío según la configuración actual. Seleccionó " + files.count + ". Revise la selección antes de guardar. La cita no se ha enviado y sus datos siguen en pantalla.";
     if (!files.over && files.unsupported) return "Uno de los archivos no es una foto o video compatible. Revise la selección antes de guardar. No se ha enviado la cita y sus datos siguen en pantalla.";
-    return "Los archivos seleccionados superan el límite total de 200 MB por " + sizeExceeded(files.total) + ". Seleccione menos archivos o videos más pequeños y vuelva a guardar. La cita no se ha enviado y sus datos siguen en pantalla.";
+    return "Los archivos seleccionados superan el límite total de 500 MB por " + sizeExceeded(files.total) + ". Seleccione menos archivos o videos más pequeños y vuelva a guardar. La cita no se ha enviado y sus datos siguen en pantalla.";
   }
   function stateFor(form) {
     return states.find(function (state) { return state.form === form; });
@@ -61,8 +61,8 @@
       state.progress.value = Math.min(files.total, MAX_BYTES);
       state.progress.setAttribute("aria-label", "Peso de los archivos seleccionados; no representa el progreso de subida");
       state.summary.textContent = files.count
-        ? files.count + (files.count === 1 ? " archivo seleccionado" : " archivos seleccionados") + " · " + mb(files.total) + " MB de 200 MB permitidos en total."
-        : "Puede seleccionar varias fotos y videos. Máximo 200 MB en total por envío.";
+        ? files.count + (files.count === 1 ? " archivo seleccionado" : " archivos seleccionados") + " · " + mb(files.total) + " MB de 500 MB permitidos en total."
+        : "Puede seleccionar varias fotos y videos. Máximo 500 MB en total por envío.";
     }
     state.list.replaceChildren();
     files.names.forEach(function (file) {
@@ -95,12 +95,12 @@
       form.insertBefore(warning, form.firstChild);
       var countAttribute = input.getAttribute("data-surgery-upload-max-files"), maxFiles = null;
       if (typeof countAttribute === "string" && /^(0|[1-9][0-9]*)$/.test(countAttribute) && Number.isSafeInteger(Number(countAttribute))) maxFiles = Number(countAttribute);
-      var state = { form: form, input: input, note: note, summary: summary, progress: progress, details: details, list: list, more: more, warning: warning, pending: false, maxFiles: maxFiles };
+      var state = { form: form, input: input, note: note, summary: summary, progress: progress, details: details, list: list, more: more, warning: warning, pending: false, pendingEvent: null, maxFiles: maxFiles };
       states.push(state);
       // Recompute after the original service switch enables/disables inputs.
       form.addEventListener("change", function () { render(state, collect(form)); });
       form.addEventListener("input", function (event) { if (event.target && event.target.type === "file") render(state, collect(form)); });
-      form.addEventListener("reset", function () { Promise.resolve().then(function () { state.pending = false; render(state, collect(form)); }); });
+      form.addEventListener("reset", function () { Promise.resolve().then(function () { state.pending = false; state.pendingEvent = null; render(state, collect(form)); }); });
       render(state, collect(form));
     });
   }
@@ -111,13 +111,21 @@
     var state = stateFor(event.target);
     if (!state) return;
     if (state.pending) {
-      event.preventDefault(); event.stopImmediatePropagation();
-      return;
+      // A review/validator may have canceled the previous native event after
+      // window capture. Its deliberate requestSubmit is not a duplicate write.
+      if (state.pendingEvent && state.pendingEvent.defaultPrevented) {
+        state.pending = false;
+        state.pendingEvent = null;
+      } else {
+        event.preventDefault(); event.stopImmediatePropagation();
+        return;
+      }
     }
     var files = collect(state.form);
     if (files.invalid || files.over || files.unsupported || countExceeded(state, files)) {
       event.preventDefault(); event.stopImmediatePropagation();
       state.pending = false;
+      state.pendingEvent = null;
       render(state, files);
       state.warning.focus();
       try { state.warning.scrollIntoView({ block: "center" }); } catch (_) { /* Focus is sufficient on older engines. */ }
@@ -128,15 +136,21 @@
       return;
     }
     state.pending = true;
-    // A different original validator may still reject this submit. Show an
-    // indeterminate sending state only when nobody prevented native navigation.
-    Promise.resolve().then(function () {
-      if (event.defaultPrevented) state.pending = false;
+    state.pendingEvent = event;
+    // Native events can run microtasks between listeners, before form-level
+    // review cancels them. Check after dispatch, and never let an older review
+    // callback unlock a newer, genuine multipart submission.
+    setTimeout(function () {
+      if (state.pendingEvent !== event) return;
+      if (event.defaultPrevented) {
+        state.pending = false;
+        state.pendingEvent = null;
+      }
       render(state, files);
-    });
+    }, 0);
   }, true);
   window.addEventListener("pageshow", function () {
-    states.forEach(function (state) { state.pending = false; render(state, collect(state.form)); });
+    states.forEach(function (state) { state.pending = false; state.pendingEvent = null; render(state, collect(state.form)); });
   });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install);
   else install();
