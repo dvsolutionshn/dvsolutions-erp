@@ -80,7 +80,10 @@ class AnnexNginxTests(unittest.TestCase):
                    "        proxy_pass http://127.0.0.1:8001;\n"
                    "        proxy_set_header X-Private-Media protected;\n"
                    "    }\n")
-        before = old_500().replace("    location / {", private + "    location / {")
+        # The private reader predates the surgery overlay, exactly as on the
+        # active server. Build that reviewed historical order, not a mutation
+        # inserted between an already marked surgery block and its anchor.
+        before = old_500(NGINX.replace("    location / {", private + "    location / {"))
         result = nginx.patch_nginx(before)
         self.assertIn(private, result)
         start, end = result.index(nginx.BEGIN), result.index(nginx.END) + len(nginx.END)
