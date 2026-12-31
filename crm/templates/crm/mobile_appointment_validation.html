@@ -1,0 +1,47 @@
+{% load static %}
+{% if form.mobile_validation_enabled %}
+<noscript><p role="alert">Para revisar la cita sin perder los archivos seleccionados, active JavaScript y vuelva a abrir la app antes de guardar.</p></noscript>
+<section data-mobile-appointment-validation="1" data-mobile-appointment-portal="{{ empresa.slug }}" hidden>
+  <input type="hidden" name="confirmar_citas_dia" value="">
+  <input type="hidden" name="__mobile_appointment_attempt" value="">
+  <div data-mobile-appointment-status role="status" aria-live="polite" hidden></div>
+  <div data-mobile-appointment-errors role="alert" tabindex="-1" hidden>
+    <strong>Revise los campos indicados. Sus datos y archivos seleccionados siguen en esta pantalla.</strong>
+    <ul></ul>
+  </div>
+  <div data-mobile-appointment-unknown hidden>
+    <p>No se pudo confirmar el resultado del guardado. Sus archivos siguen seleccionados, pero la cita podría haberse guardado. Antes de repetir el envío, revise la agenda en otra pestaña.</p>
+    <a href="{% url 'agenda_mobile' empresa.slug %}?vista=agenda" target="_blank" rel="noopener">Revisar agenda</a>
+    <button type="button" data-mobile-appointment-retry>Ya revisé la agenda: permitir otro intento</button>
+  </div>
+  <dialog data-mobile-appointment-day-dialog aria-labelledby="mobile-appointment-day-title">
+    <h3 id="mobile-appointment-day-title">Este paciente ya tiene cita ese día</h3>
+    <ul></ul>
+    <p>¿Desea continuar y guardar de todas formas?</p>
+    <div class="mobile-appointment-dialog-actions">
+      <button type="button" data-mobile-appointment-review>Volver a revisar</button>
+      <button type="button" data-mobile-appointment-confirm>Continuar y guardar</button>
+    </div>
+  </dialog>
+</section>
+<style>
+  [data-mobile-appointment-validation]{margin:0 0 16px;overflow-wrap:anywhere}
+  [data-mobile-appointment-validation] [hidden]{display:none!important}
+  [data-mobile-appointment-status],[data-mobile-appointment-errors],[data-mobile-appointment-unknown]{padding:14px;border:1px solid #c6dedb;border-radius:16px;background:#edf8f6;color:#164555;font-size:14px;line-height:1.5}
+  [data-mobile-appointment-errors]{border-color:#edc7c9;background:#fff3f3;color:#8c2438}
+  [data-mobile-appointment-unknown]{border-color:#e8d9aa;background:#fff8e4;color:#674308}
+  [data-mobile-appointment-errors] ul{margin:8px 0 0;padding-left:20px}
+  [data-mobile-appointment-errors] button{border:0;background:transparent;padding:4px 0;color:inherit;text-decoration:underline;text-align:left;font:inherit;cursor:pointer}
+  [data-mobile-appointment-day-dialog]{width:min(440px,90vw);max-height:80dvh;overflow:auto;padding:22px;border:1px solid #cbdde7;border-radius:20px;background:white;color:#143347;box-shadow:0 18px 65px #102a4340;margin:auto}
+  [data-mobile-appointment-day-dialog]::backdrop{background:#102a4366}
+  [data-mobile-appointment-day-dialog] h3{margin:0 0 12px;font-size:19px}
+  [data-mobile-appointment-day-dialog] ul{list-style:none;padding:0;margin:0;max-height:38dvh;overflow:auto;line-height:1.5;font-size:15px}
+  [data-mobile-appointment-day-dialog] li{padding:10px 0;border-bottom:1px solid #dbe7ed}
+  .mobile-appointment-dialog-actions{display:flex;flex-wrap:wrap;gap:10px}
+  .mobile-appointment-dialog-actions button,[data-mobile-appointment-retry]{flex:1 1 130px;min-height:44px;padding:12px;border-radius:12px;border:1px solid #b6d3db;background:white;color:#164555;font-weight:700}
+  .mobile-appointment-dialog-actions [data-mobile-appointment-confirm]{background:#08796f;border-color:#08796f;color:white}
+  [data-mobile-appointment-unknown] a{display:inline-block;margin:0 12px 12px 0;color:inherit;font-weight:700}
+  [data-mobile-appointment-unknown] p{margin-top:0}
+</style>
+<script defer src="{% static 'crm/mobile_appointment_validation.js' %}?v=20270101a"></script>
+{% endif %}

@@ -100,6 +100,12 @@
       // Recompute after the original service switch enables/disables inputs.
       form.addEventListener("change", function () { render(state, collect(form)); });
       form.addEventListener("input", function (event) { if (event.target && event.target.type === "file") render(state, collect(form)); });
+      form.addEventListener("clinical:submit-failed", function (event) {
+        if (event.target !== form) return;
+        state.pending = false;
+        state.pendingEvent = null;
+        render(state, collect(form));
+      });
       form.addEventListener("reset", function () { Promise.resolve().then(function () { state.pending = false; state.pendingEvent = null; render(state, collect(form)); }); });
       render(state, collect(form));
     });

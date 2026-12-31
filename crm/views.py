@@ -1630,6 +1630,7 @@ def _agenda_solo_consulta(usuario, empresa):
 
 def _formulario_agenda(request, empresa, empresa_agenda=None):
     from core.clinical_permissions import pacientes_solo_tarjetas
+    from .mobile_appointment_validation import es_revision_app
 
     empresa_agenda = empresa_agenda or empresa
     solo_consulta = _agenda_solo_consulta(request.user, empresa)
@@ -1655,6 +1656,7 @@ def _formulario_agenda(request, empresa, empresa_agenda=None):
         request.POST or None, request.FILES or None, empresa=empresa_agenda, instance=objeto, usuario=request.user,
         ocultar_datos_clinicos=not _agenda_ver_detalles_clinicos(request.user, empresa, empresa_agenda),
         permitir_motivo_consulta=solo_tarjetas and permisos["editar" if objeto else "crear"],
+        initialize_catalogs=not es_revision_app(request, empresa),
     )
     _limitar_campos_especiales_cita(request, empresa, form)
     if not permisos["estado"] and not permisos["cancelar"]:
@@ -2383,6 +2385,10 @@ def _mobile_pwa_patients_payload(request, empresa, empresa_agenda, contexto, aho
 def agenda_mobile(request, empresa_slug):
     from core.clinical_permissions import pacientes_solo_tarjetas
     from . import mobile_pwa_panels
+    from .mobile_appointment_validation import (
+        configurar_validacion_app, es_revision_app, responder_guardado_app,
+        responder_invalido_app, revisar_formulario_app,
+    )
 
     empresa = _empresa_desde_slug(empresa_slug)
     acceso_denegado = _proteger_agenda_mobile(request, empresa)
@@ -2392,7 +2398,7 @@ def agenda_mobile(request, empresa_slug):
     if "pwa_panel" in request.GET:
         return mobile_pwa_panels.panel_response(request, empresa, empresa_agenda)
     pwa_lazy = mobile_pwa_panels.lazy_request(request, empresa)
-    if not _agenda_solo_consulta(request.user, empresa):
+    if not _agenda_solo_consulta(request.user, empresa) and not es_revision_app(request, empresa):
         _asegurar_pacientes_empresas_clinicas(empresa)
         if empresa_agenda.id != empresa.id:
             _asegurar_pacientes_empresas_clinicas(empresa_agenda)
@@ -2401,6 +2407,12 @@ def agenda_mobile(request, empresa_slug):
     respetar_nombre_profesional_app(form, empresa)
     from .mobile_surgery_uploads import configurar_subida_cirugia_app
     configurar_subida_cirugia_app(form, empresa)
+    configurar_validacion_app(form, empresa)
+    revision_app = revisar_formulario_app(
+        request, form, empresa, revisar_dia=globals().get("_aviso_citas_mismo_dia"),
+    )
+    if revision_app is not None:
+        return revision_app
     if request.method == "POST" and form.is_valid():
         try:
             cita, creadas = _guardar_cita_formulario(request, empresa_agenda, form, objeto)
@@ -2412,8 +2424,14 @@ def agenda_mobile(request, empresa_slug):
             vista_regreso = request.GET.get("vista") or request.POST.get("vista") or "dia"
             if vista_regreso not in {"dia", "semana", "mes", "anio", "agenda", "proximas"}:
                 vista_regreso = "dia"
-            return redirect(f"{reverse('agenda_mobile', args=[empresa.slug])}?vista={vista_regreso}&fecha={fecha}")
+            return responder_guardado_app(
+                request, empresa,
+                redirect(f"{reverse('agenda_mobile', args=[empresa.slug])}?vista={vista_regreso}&fecha={fecha}"),
+            )
 
+    error_app = responder_invalido_app(request, form, empresa)
+    if error_app is not None:
+        return error_app
     contexto = _contexto_calendario(
         empresa,
         request,
