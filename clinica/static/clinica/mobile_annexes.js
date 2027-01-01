@@ -44,22 +44,30 @@
     mediaSheet.addEventListener('close', () => { video.pause(); video.removeAttribute('src'); video.load(); image.removeAttribute('src'); });
   }
   const form = document.getElementById('mobileAnnexForm');
-  if (!form) return;
+  if (!form || form.__mobileAnnexUIInstalled) return;
+  form.__mobileAnnexUIInstalled = true;
   form.querySelectorAll('input[type=datetime-local]').forEach(input => { input.step = '1'; });
   const maxBytes = 200 * 1024 * 1024;
+  const mediaBatch = form.getAttribute('data-mobile-annex-upload-kind') === 'media'
+    || [...form.elements].some(input => input.type === 'file' && input.name === 'imagen')
+      && [...form.elements].some(input => input.type === 'file' && input.name === 'video');
   const policyInput = [...form.querySelectorAll('input[type=file][data-mobile-annex-max-bytes]')]
     .find(input => input.getAttribute('data-mobile-annex-max-bytes') === String(maxBytes));
   let updatePolicy = null;
+  let policyStatus = null;
   if (policyInput) {
-    const status = [...form.querySelectorAll('[data-annex-file-state]')].find(node => node.dataset.annexFileState === policyInput.id);
+    const statuses = [...form.querySelectorAll('[data-annex-file-state]')];
+    const status = (mediaBatch && statuses.find(node => node.dataset.annexFileState === '__batch'))
+      || statuses.find(node => node.dataset.annexFileState === policyInput.id);
     const summary = status?.querySelector('[data-annex-file-name]');
     if (status && summary) {
+      policyStatus = status;
       const countAttribute = policyInput.getAttribute('data-mobile-annex-max-files');
       const maxFiles = typeof countAttribute === 'string' && /^(0|[1-9][0-9]*)$/.test(countAttribute)
         && Number.isSafeInteger(Number(countAttribute)) ? Number(countAttribute) : null;
       const details = document.createElement('details'), label = document.createElement('summary'), list = document.createElement('ul');
       details.className = 'mi-summary-note'; details.style.minWidth = '0';
-      label.textContent = 'Ver documentos seleccionados'; label.style.minHeight = '35px'; label.style.cursor = 'pointer';
+      label.textContent = mediaBatch ? 'Ver fotos y videos seleccionados' : 'Ver documentos seleccionados'; label.style.minHeight = '35px'; label.style.cursor = 'pointer';
       list.style.maxHeight = '180px'; list.style.overflow = 'auto'; list.style.paddingInlineStart = '1.2em';
       details.append(label, list); status.insertAdjacentElement('afterend', details);
       const warning = document.createElement('div');
@@ -86,23 +94,24 @@
         return result;
       };
       const validationMessage = files => {
-        if (files.invalid) return 'No se pudo comprobar el tamaño de los documentos. Revise la selección antes de guardar.';
+        if (files.invalid) return `No se pudo comprobar el tamaño de los ${mediaBatch ? 'archivos' : 'documentos'}. Revise la selección antes de guardar.`;
         if (maxFiles !== null && files.count > maxFiles) return `El sistema admite como máximo ${maxFiles} archivos por envío. Seleccionó ${files.count}. Sus datos y selección siguen en pantalla.`;
         if (files.total > maxBytes) {
           const excess = files.total - maxBytes;
           const amount = excess < 1024 ? `${excess} ${excess === 1 ? 'byte' : 'bytes'}` : excess < 1024 * 1024 ? `${Math.ceil(excess / 1024)} KB` : `${formatMB(excess)} MB`;
-          return `Los documentos superan el máximo de 200 MB en total por ${amount}. Seleccione menos archivos o documentos más pequeños. Sus datos y selección siguen en pantalla.`;
+          return `Los ${mediaBatch ? 'archivos' : 'documentos'} superan el máximo de 200 MB en total por ${amount}. Seleccione menos archivos o ${mediaBatch ? 'archivos' : 'documentos'} más pequeños. Sus datos y selección siguen en pantalla.`;
         }
         return '';
       };
       updatePolicy = () => {
         const files = collect(), message = validationMessage(files);
         const sending = pendingEvent && !pendingEvent.defaultPrevented;
+        const noun = mediaBatch ? 'archivo' : 'documento';
         status.hidden = false;
         summary.textContent = sending
-          ? `Enviando ${files.count} ${files.count === 1 ? 'documento' : 'documentos'} (${formatMB(files.total)} MB). No cierre esta pantalla ni repita el envío.`
-          : files.count ? `${files.count} ${files.count === 1 ? 'documento seleccionado' : 'documentos seleccionados'} · ${formatMB(files.total)} MB de 200 MB permitidos en total.`
-            : 'Puede seleccionar varios documentos. Máximo 200 MB en total por envío.';
+          ? `Enviando ${files.count} ${noun}${files.count === 1 ? '' : 's'} (${formatMB(files.total)} MB). No cierre esta pantalla ni repita el envío.`
+          : files.count ? `${files.count} ${noun}${files.count === 1 ? ' seleccionado' : 's seleccionados'} · ${formatMB(files.total)} MB de 200 MB permitidos en total.`
+            : mediaBatch ? 'Puede seleccionar varias fotos y videos. Máximo 200 MB entre ambos selectores por envío.' : 'Puede seleccionar varios documentos. Máximo 200 MB en total por envío.';
         warning.textContent = message; warning.hidden = !message;
         list.replaceChildren();
         files.names.forEach(file => {
@@ -146,15 +155,23 @@
   form.querySelectorAll('input[type=file]').forEach(input => {
     const status = [...form.querySelectorAll('[data-annex-file-state]')].find(node => node.dataset.annexFileState === input.id);
     if (!status) return;
-    if (input === policyInput && updatePolicy) {
+    if (status === policyStatus && updatePolicy) {
       status.querySelector('[data-annex-clear-file]').addEventListener('click', () => { input.value = ''; updatePolicy(); });
       return;
     }
     const update = () => {
-      const file = input.files[0]; status.hidden = !file;
-      status.querySelector('[data-annex-file-name]').textContent = file ? `${file.name} · ${(file.size / 1024 / 1024).toLocaleString('es-HN', { maximumFractionDigits: 2 })} MB seleccionado` : '';
+      const files = [...(input.files || [])]; status.hidden = !files.length;
+      const total = files.reduce((sum, file) => sum + (Number.isSafeInteger(file.size) && file.size >= 0 ? file.size : 0), 0);
+      const noun = mediaBatch && input.name === 'imagen' ? (files.length === 1 ? 'foto seleccionada' : 'fotos seleccionadas')
+        : mediaBatch && input.name === 'video' ? (files.length === 1 ? 'video seleccionado' : 'videos seleccionados')
+          : files.length === 1 ? 'archivo seleccionado' : 'archivos seleccionados';
+      status.querySelector('[data-annex-file-name]').textContent = files.length === 1
+        ? `${files[0].name} · ${(total / 1024 / 1024).toLocaleString('es-HN', { maximumFractionDigits: 2 })} MB seleccionado`
+        : files.length ? `${files.length} ${noun} · ${(total / 1024 / 1024).toLocaleString('es-HN', { maximumFractionDigits: 2 })} MB en este selector` : '';
     };
     input.addEventListener('change', update);
-    status.querySelector('[data-annex-clear-file]').addEventListener('click', () => { input.value = ''; update(); });
+    status.querySelector('[data-annex-clear-file]').addEventListener('click', () => { input.value = ''; update(); if (updatePolicy) updatePolicy(); });
+    form.addEventListener('reset', () => setTimeout(update, 0));
+    update();
   });
 })();

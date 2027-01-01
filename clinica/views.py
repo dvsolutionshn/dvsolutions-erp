@@ -5599,15 +5599,22 @@ def registrar_foto_evolucion(request, empresa_slug, paciente_id):
     empresa = _empresa_desde_slug(empresa_slug)
     autorizar_anexos_app(request, empresa, subir=True)
     paciente = get_object_or_404(Paciente, id=paciente_id, empresa=empresa)
-    form = PacienteFotoEvolucionForm(request.POST or None, request.FILES or None, empresa=empresa)
+    from .mobile_annex_uploads import guardar_lote, preparar_lote
+    form, lote = preparar_lote(request, empresa, PacienteFotoEvolucionForm, empresa=empresa)
     if request.method == "POST" and form.is_valid():
-        foto = form.save(commit=False)
-        foto.empresa = empresa
-        foto.paciente = paciente
-        foto.creado_por = request.user
-        foto.save()
-        tipo_archivo = "Video" if foto.video else "Foto"
-        messages.success(request, f"{tipo_archivo} de evolucion registrada correctamente.")
+        def guardar(formulario):
+            foto = formulario.save(commit=False)
+            foto.empresa = empresa
+            foto.paciente = paciente
+            foto.creado_por = request.user
+            foto.save()
+            return foto
+        registros = guardar_lote(lote, guardar)
+        if len(registros) == 1:
+            tipo_archivo = "Video" if registros[0].video else "Foto"
+            messages.success(request, f"{tipo_archivo} de evolucion registrada correctamente.")
+        else:
+            messages.success(request, f"{len(registros)} archivos de evolución registrados correctamente.")
         return volver_anexo_app(request, empresa, paciente, "evolucion")
     return render_anexos_app(request, empresa, paciente, "evolucion", "clinica/form.html", {
         "empresa": empresa,

@@ -54,7 +54,7 @@ def autorizar_anexos_app(request, empresa, subir=False):
 def url_anexo_app(empresa, paciente, clase, categoria=None, subir=False):
     args = [empresa.slug, paciente.pk] + ([categoria] if clase == "documento" else [])
     vista = RUTAS_ANEXOS[clase][2 if subir else 1]
-    if subir and clase in {"examen", "consentimiento", "documento"} and categoria != "incapacidad":
+    if subir and clase in {"examen", "evolucion", "consentimiento", "documento"} and categoria != "incapacidad":
         from core.clinical_permissions import EMPRESAS_CLINICAS_CON_ROLES
         if empresa.slug in EMPRESAS_CLINICAS_CON_ROLES:
             vista += "_app"

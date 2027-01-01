@@ -127,12 +127,13 @@ class MobileAnnexBatchPolicyTests(SimpleTestCase):
         form, _ = self.prepare([empty])
         self.assertFalse(form.is_valid())
 
-    def test_web_other_companies_evolution_and_structured_disability_keep_single_file_contract(self):
+    def test_web_other_companies_and_structured_disability_keep_single_file_contract(self):
         for form_class, slug, app in (
             (ExamenPacienteForm, "hospital_mia", False),
             (ExamenPacienteForm, "outside-clinics", True),
             (IncapacidadClinicaForm, "hospital_mia", True),
-            (PacienteFotoEvolucionForm, "hospital_mia", True),
+            (PacienteFotoEvolucionForm, "hospital_mia", False),
+            (PacienteFotoEvolucionForm, "outside-clinics", True),
         ):
             form, lote = self.prepare([upload(size=3 * 1024 * 1024)], form_class, slug=slug, app=app)
             self.assertEqual(lote, [form])
@@ -147,20 +148,21 @@ class MobileAnnexTransportAliasTests(SimpleTestCase):
     def test_only_supported_mobile_upload_links_use_dedicated_aliases(self):
         patient = SimpleNamespace(pk=123)
         cases = (("examen", None, "clinica_subir_examen_paciente_app"),
+                 ("evolucion", None, "clinica_registrar_foto_evolucion_app"),
                  ("consentimiento", None, "clinica_subir_consentimiento_paciente_app"),
                  ("documento", "documento", "clinica_subir_documento_categoria_paciente_app"))
         for slug in SLUGS:
             company = SimpleNamespace(slug=slug)
             for kind, category, route in cases:
                 url = url_anexo_app(company, patient, kind, category, subir=True)
-                self.assertTrue(url.endswith("/subir/app/?app=1"))
+                self.assertTrue(url.endswith("/app/?app=1"))
                 match = resolve(url.split("?", 1)[0])
                 self.assertEqual(match.url_name, route)
                 self.assertIs(match.func, subir_anexo_app)
                 self.assertEqual(match.kwargs["clase"], kind)
                 self.assertNotIn("/subir/app/", url_anexo_app(company, patient, kind, category))
             self.assertNotIn("/subir/app/", url_anexo_app(company, patient, "documento", "incapacidad", subir=True))
-            self.assertNotIn("/subir/app/", url_anexo_app(company, patient, "evolucion", subir=True))
+            self.assertIn("/evolucion/registrar/app/", url_anexo_app(company, patient, "evolucion", subir=True))
         other = SimpleNamespace(slug="outside-clinics")
         self.assertNotIn("/subir/app/", url_anexo_app(other, patient, "examen", subir=True))
 
@@ -177,6 +179,7 @@ class MobileAnnexTransportAliasTests(SimpleTestCase):
         request = Request()
         for slug in SLUGS:
             for kind, category, name in (("examen", None, "subir_examen_paciente"),
+                                         ("evolucion", None, "registrar_foto_evolucion"),
                                          ("consentimiento", None, "subir_consentimiento_paciente"),
                                          ("documento", "documento", "subir_documento_clinico_paciente")):
                 with patch("clinica.views." + name, return_value=HttpResponse("SYNTHETIC")) as original:
@@ -186,7 +189,7 @@ class MobileAnnexTransportAliasTests(SimpleTestCase):
 
     def test_transport_alias_rejects_non_app_other_tenants_and_unsupported_classes(self):
         request = SimpleNamespace(method="POST", GET=QueryDict("app=1"), user=SimpleNamespace(is_authenticated=True))
-        for slug, kind, category in (("outside-clinics", "examen", None), ("hospital_mia", "evolucion", None),
+        for slug, kind, category in (("outside-clinics", "examen", None), ("hospital_mia", "unknown", None),
                                      ("hospital_mia", "documento", "incapacidad"), ("hospital_mia", "documento", "unknown")):
             with self.assertRaises(Http404):
                 subir_anexo_app(request, slug, 123, kind, category)
@@ -197,6 +200,7 @@ class MobileAnnexTransportAliasTests(SimpleTestCase):
     def test_alias_retains_the_same_existing_granular_upload_permission(self):
         from core.clinical_permissions import permiso_clinica_granular
         for path in ("pacientes/123/examenes/subir/app/", "pacientes/123/consentimientos/subir/app/",
+                     "pacientes/123/evolucion/registrar/app/",
                      "pacientes/123/documentos/documento/subir/app/"):
             for method in ("GET", "POST"):
                 self.assertEqual(permiso_clinica_granular(path, method, v2=True), "puede_subir_anexos_clinicos")

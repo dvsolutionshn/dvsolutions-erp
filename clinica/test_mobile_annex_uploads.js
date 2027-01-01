@@ -28,15 +28,28 @@ function fixture(options = {}) {
     Object.defineProperty(input, "value", {set(value) { if (value === "") this.files = []; }, get() { return ""; }});
     return input;
   }
-  const input = fileInput("archivo", options.files || []);
+  const input = fileInput(options.media ? "imagen" : "archivo", options.files || []);
   if (!options.noPolicy) input.setAttribute("data-mobile-annex-max-bytes", options.marker || String(LIMIT));
   if (options.maxFiles !== undefined && options.maxFiles !== null) input.setAttribute("data-mobile-annex-max-files", options.maxFiles);
-  const other = options.extra ? fileInput(options.extra.name || "otro", options.extra.files, options.extra) : null;
-  const status = node(), summary = node("p"), clear = node("button");
-  status.dataset.annexFileState = input.id;
-  status.querySelector = selector => selector === "[data-annex-file-name]" ? summary : selector === "[data-annex-clear-file]" ? clear : null;
-  form.querySelectorAll = selector => selector === "input[type=datetime-local]" ? [] : selector === "[data-annex-file-state]" ? [status]
-    : selector === "input[type=file][data-mobile-annex-max-bytes]" ? (options.noPolicy ? [] : [input])
+  const other = options.media ? fileInput("video", options.videos || [], options.videoConfig || {})
+    : options.extra ? fileInput(options.extra.name || "otro", options.extra.files, options.extra) : null;
+  if (options.media && !options.noPolicy) {
+    other.setAttribute("data-mobile-annex-max-bytes", options.marker || String(LIMIT));
+    if (options.maxFiles !== undefined && options.maxFiles !== null) other.setAttribute("data-mobile-annex-max-files", options.maxFiles);
+  }
+  if (options.media && !options.inferMedia) form.setAttribute("data-mobile-annex-upload-kind", "media");
+  function selectionState(id) {
+    const status = node(), summary = node("p"), clear = node("button");
+    status.dataset.annexFileState = id;
+    status.querySelector = selector => selector === "[data-annex-file-name]" ? summary : selector === "[data-annex-clear-file]" ? clear : null;
+    return {status, summary, clear};
+  }
+  const primaryState = selectionState(input.id), secondaryState = options.media ? selectionState(other.id) : null;
+  const batchState = options.media ? selectionState("__batch") : null;
+  const {status, summary} = batchState || primaryState, clear = primaryState.clear;
+  const statuses = [primaryState.status, ...(secondaryState ? [secondaryState.status] : []), ...(batchState ? [batchState.status] : [])];
+  form.querySelectorAll = selector => selector === "input[type=datetime-local]" ? [] : selector === "[data-annex-file-state]" ? statuses
+    : selector === "input[type=file][data-mobile-annex-max-bytes]" ? (options.noPolicy ? [] : [input, ...(options.media ? [other] : [])])
       : selector === "input[type=file]" ? [input, ...(other ? [other] : [])] : [];
   const document = {body: node("body"), activeElement: null,
     querySelectorAll() { return []; }, querySelector() { return null; },
@@ -55,10 +68,11 @@ function fixture(options = {}) {
     if (!event.defaultPrevented) nativeSubmits += 1;
     return event;
   }
-  return {form, input, other, document, window, status, summary, clear, submit,
+  return {form, input, other, document, window, status, summary, clear, submit, primaryState, secondaryState,
     warning: () => form.children.find(child => child.attrs["data-annex-upload-error"] !== undefined),
     details: () => status.after, list: () => status.after.children[1],
-    change() { form.fire("change", input); }, clearFiles() { clear.fire("click"); },
+    change(target = input) { target.fire("change"); form.fire("change", target); }, clearFiles() { clear.fire("click"); },
+    clearVideos() { secondaryState.clear.fire("click"); }, rerun() { vm.runInContext(source, context); }, listeners: () => (windowEvents.submit || []).length,
     timers() { let limit = 0; while (timers.length) { timers.shift()(); assert.ok(++limit < 50); } },
     emit(name) { for (const fn of windowEvents[name] || []) fn(); },
     stats: () => ({nativeSubmits, originalListeners}),
@@ -86,5 +100,55 @@ check("a validation error clears with a corrected selection, preserving draft", 
 check("explicit clear action removes selection but leaves form data", () => { const f = fixture({files: [{name: "a.pdf", size: 1}]}); f.clearFiles(); assert.equal(f.input.files.length, 0); assert.equal(f.form.dataset.draft, "datos conservados"); assert.match(f.summary.textContent, /Puede seleccionar varios documentos/); });
 check("pageshow and explicit submit failure release only local lock", () => { for (const kind of ["pageshow", "clinical:submit-failed"]) { const files = [{name: "a.pdf", size: 1}], f = fixture({files}); f.submit(); f.timers(); if (kind === "pageshow") f.emit(kind); else f.form.fire(kind); assert.equal(f.input.files, files); assert.doesNotMatch(f.summary.textContent, /Enviando/); assert.equal(f.submit().defaultPrevented, false); } });
 check("other forms are not captured and no-file submits retain original behavior", () => { const f = fixture(); assert.equal(f.submit().defaultPrevented, false); assert.equal(f.submit().defaultPrevented, false); assert.equal(f.submit(null, {}).defaultPrevented, false); });
+check("two multiple media pickers keep local counts and exactly one combined summary and guard", () => {
+  const images = [{name: "one.jpg", size: 5 * MB}, {name: "two.jpg", size: 5 * MB}], videos = [{name: "one.mp4", size: 80 * MB}, {name: "two.mov", size: 100 * MB}];
+  const f = fixture({media: true, files: images, videos});
+  assert.equal(f.input.multiple, true); assert.equal(f.other.multiple, true); assert.equal(f.listeners(), 1);
+  assert.match(f.primaryState.summary.textContent, /2 fotos seleccionadas/); assert.match(f.secondaryState.summary.textContent, /2 videos seleccionados/);
+  assert.match(f.summary.textContent, /4 archivos seleccionados.*190[.,]00 MB/); assert.equal(f.list().children.length, 4);
+  assert.equal(f.input.files, images); assert.equal(f.other.files, videos); assert.equal(f.submit().defaultPrevented, false);
+});
+check("media kind can be inferred from the original imagen and video controls", () => {
+  const f = fixture({media: true, inferMedia: true, files: [{name: "one.jpg", size: 1}], videos: [{name: "two.mov", size: 1}]});
+  assert.match(f.summary.textContent, /2 archivos seleccionados/); assert.match(f.details().children[0].textContent, /fotos y videos/); assert.equal(f.listeners(), 1);
+});
+check("mixed media exact200 passes and one extra byte is blocked across both pickers", () => {
+  const images = Array.from({length: 8}, (_, index) => ({name: index + ".jpg", size: 10 * MB}));
+  const videos = [{name: "one.mp4", size: 60 * MB}, {name: "two.mov", size: 60 * MB}];
+  const exact = fixture({media: true, files: images, videos}); assert.equal(exact.submit().defaultPrevented, false); assert.match(exact.summary.textContent, /10 archivos.*200[.,]00 MB/);
+  const exceededVideos = [{...videos[0]}, {...videos[1], size: 60 * MB + 1}], exceeded = fixture({media: true, files: images, videos: exceededVideos});
+  assert.equal(exceeded.submit().defaultPrevented, true); assert.equal(exceeded.stats().originalListeners, 0);
+  assert.equal(exceeded.input.files, images); assert.equal(exceeded.other.files, exceededVideos); assert.equal(exceeded.form.dataset.draft, "datos conservados");
+  assert.match(exceeded.warning().textContent, /200 MB.*1 byte/);
+});
+check("clearing one picker preserves the other selection and updates the single aggregate", () => {
+  const images = [{name: "one.jpg", size: 5 * MB}, {name: "two.jpg", size: 5 * MB}], videos = [{name: "one.mov", size: 100 * MB}];
+  const f = fixture({media: true, files: images, videos}); f.clearFiles();
+  assert.equal(f.input.files.length, 0); assert.equal(f.other.files, videos); assert.equal(f.primaryState.status.hidden, true);
+  assert.match(f.secondaryState.summary.textContent, /one.mov/); assert.match(f.summary.textContent, /1 archivo seleccionado.*100[.,]00 MB/); assert.equal(f.list().children.length, 1);
+  f.clearVideos(); assert.equal(f.other.files.length, 0); assert.equal(f.secondaryState.status.hidden, true); assert.match(f.summary.textContent, /Máximo 200 MB entre ambos selectores/); assert.equal(f.form.dataset.draft, "datos conservados");
+});
+check("Django count is enforced once across image and video controls, not separately", () => {
+  const images = [{name: "one.jpg", size: 1}, {name: "two.jpg", size: 1}], videos = [{name: "one.mp4", size: 1}, {name: "two.mov", size: 1}];
+  const f = fixture({media: true, files: images, videos, maxFiles: 3}); assert.equal(f.submit().defaultPrevented, true); assert.match(f.warning().textContent, /máximo 3 archivos.*Seleccionó 4/); assert.equal(f.listeners(), 1);
+  assert.equal(f.input.files, images); assert.equal(f.other.files, videos);
+});
+check("unknown video size fails closed and retains both native FileLists", () => {
+  const images = [{name: "one.jpg", size: 1}], videos = [{name: "video.mov", size: NaN, get arrayBuffer() { throw Error("Forbidden read"); }}];
+  const f = fixture({media: true, files: images, videos}); assert.equal(f.submit().defaultPrevented, true);
+  assert.match(f.warning().textContent, /No se pudo comprobar.*archivos/); assert.equal(f.input.files, images); assert.equal(f.other.files, videos);
+});
+check("media cancelled preflight uses macrotask reset and does not double-install the guard", () => {
+  const f = fixture({media: true, files: [{name: "one.jpg", size: 1}], videos: [{name: "two.mov", size: 1}]});
+  f.rerun(); assert.equal(f.listeners(), 1); assert.equal(f.submit(event => event.preventDefault()).defaultPrevented, true);
+  assert.equal(f.submit().defaultPrevented, false); f.timers(); assert.equal(f.stats().nativeSubmits, 1); assert.match(f.summary.textContent, /Enviando 2 archivos/);
+  assert.equal(f.submit().defaultPrevented, true);
+});
+check("media form reset clears local and combined summaries after the native reset", () => {
+  const f = fixture({media: true, files: [{name: "one.jpg", size: 1}], videos: [{name: "two.mov", size: 1}]});
+  f.submit(); f.input.files = []; f.other.files = []; f.form.fire("reset"); f.timers();
+  assert.equal(f.primaryState.status.hidden, true); assert.equal(f.secondaryState.status.hidden, true); assert.match(f.summary.textContent, /Máximo 200 MB entre ambos selectores/);
+  assert.equal(f.submit().defaultPrevented, false); assert.equal(f.form.dataset.draft, "datos conservados");
+});
 check("guard has no AJAX, file reader, storage, retry or automatic submit", () => { const guard = source.slice(source.indexOf("  const maxBytes =")); assert.ok(!/fetch\(|XMLHttpRequest|FileReader|createObjectURL|\.arrayBuffer\(|localStorage|sessionStorage|requestSubmit\(|\.submit\(|Promise\.resolve/.test(guard)); });
 console.log(`${checks} annex-upload UI checks passed.`);

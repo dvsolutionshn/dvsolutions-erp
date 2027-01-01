@@ -271,14 +271,13 @@ class MobileAnnexesIntegrationTests(TestCase):
                 self.assertContains(response, data["titulo"])
                 self.assertEqual(self.conteos(), before)
 
-    def test_evolution_requires_exactly_one_file_and_keeps_notes_and_date_on_error(self):
+    def test_evolution_requires_a_valid_file_and_keeps_notes_and_date_on_error(self):
         before = self.conteos()
         no_file = self.datos_evolucion()
         del no_file["imagen"]
-        both = self.datos_evolucion(video=self.video_file())
         bad_video = self.datos_evolucion(video=self.video_file(mime="text/html"))
         del bad_video["imagen"]
-        for data in (no_file, both, bad_video):
+        for data in (no_file, bad_video):
             response = self.client.post(self.url("clinica_registrar_foto_evolucion"), data)
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.context["form"].errors)
